@@ -6,8 +6,8 @@
 // 2. The latest price must be fresh (under 3 minutes old): a feed that stopped is never a move.
 // 3. One alert per market per 30 minutes, unless the move keeps going to twice the size already reported.
 // 4. The cause is an economic release out in the last 10 minutes if there is one; otherwise a headline from the
-//    20 minutes before the move that is about that market itself. A headline about general news (the Fed, yields, a war)
-//    is only a possible cause. If nothing fits, it says there's no clear news yet.
+//    20 minutes before the move that is about that market itself and doesn't say the opposite of what price did.
+//    A headline about general news (the Fed, yields, a war) is only a possible cause. If nothing fits, it says there's no clear news yet.
 // Memecoin radar
 // 5. Taking off = up 20%+ in the last hour (or 50%+ in 6 hours and still up 5%+ this hour) with real trading behind it: $50K+ traded this hour,
 //    $25K+ liquidity and 40+ buys this hour. Anything smaller is noise.
@@ -59,6 +59,14 @@ function shouldAlert(move, lastAlert) {
   return Math.sign(move.pct) === Math.sign(lastAlert.pct) && Math.abs(move.pct) >= 2 * Math.abs(lastAlert.pct);
 }
 // rule 4: events [{title, time, actual}], heads [{title, time, source, themeLabel}]
+// which way a headline says things went (for the market it names)
+const UPW = /\b(rise[sn]?|rising|rose|jump(s|ed)?|surge[sd]?|soar(s|ed)?|rall(y|ies|ied)|climb(s|ed)?|gain(s|ed)?|rebound(s|ed)?|higher|record high|inflows?)\b/i;
+const DNW = /\b(fall(s|ing)?|fell|drop(s|ped)?|slide[sd]?|slid|sink(s)?|sank|slump(s|ed)?|tumble[sd]?|plunge[sd]?|decline[sd]?|lower|crash(es|ed)?|outflows?|sell-?off|liquidat\w*|pressure|hack(ed|s)?)\b/i;
+function against(title, pct) {
+  const up = UPW.test(title), dn = DNW.test(title);
+  if (up === dn) return false;
+  return pct > 0 ? dn : up;
+}
 // which countries' releases can move which market
 const REL_CUR = { NQ: ["USD"], ES: ["USD"], GC: ["USD"], CL: ["USD"], EURUSD: ["USD", "EUR"], USDJPY: ["USD", "JPY"], BTC: ["USD"], ETH: ["USD"] };
 const relFor = (key, cur) => !cur || (REL_CUR[key] || ["USD"]).includes(String(cur).toUpperCase());
@@ -72,7 +80,9 @@ function findCause(move, key, events, heads) {
     ? `${rel.title} came out at ${rel.actual}${rel.forecast ? ` (forecast ${rel.forecast})` : ""}`
     : `${rel.title} just came out${rel.forecast ? ` (forecast was ${rel.forecast})` : ""}` };
   const inWin = (heads || []).filter((h) => h && h.time && h.title && move.t - h.time >= -2 * 6e4 && move.t - h.time <= 20 * 6e4).sort((a, b) => b.time - a.time);
-  const strong = inWin.filter((h) => cfg.key.test(h.title)), weak = inWin.filter((h) => !cfg.key.test(h.title) && cfg.wide.test(h.title));
+  // a headline that says the opposite of what the price did ("prices drop" for a jump) never explains it
+  const fits = inWin.filter((h) => !against(h.title, move.pct));
+  const strong = fits.filter((h) => cfg.key.test(h.title)), weak = fits.filter((h) => !cfg.key.test(h.title) && cfg.wide.test(h.title));
   if (strong.length) return { kind: "headline", text: strong[0].title, source: strong[0].source || "", candidates: strong.concat(weak).slice(0, 6) };
   // only general news (the Fed, yields, a war) in the window: it might be why, so it's labelled as possible
   if (weak.length) return { kind: "maybe", text: weak[0].title, source: weak[0].source || "", candidates: weak.slice(0, 6) };

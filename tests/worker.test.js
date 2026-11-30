@@ -111,3 +111,11 @@ test("rule 4: with the site offline, a big release scheduled for that minute is 
   assert.equal(W.findCause(mv, "NQ", [{ ...ev[0], country: "EUR" }], []).kind, "none");
   assert.equal(W.findCause(mv, "EURUSD", [{ ...ev[0], country: "EUR" }], []).kind, "release");
 });
+
+test("rule 4: a headline saying the opposite of the move never explains it (Nov 29 cases)", () => {
+  const at = (title) => [{ title, time: NOW - 3 * 6e4, source: "Google News" }];
+  const up = { t: NOW, pct: 0.88 };
+  assert.notEqual(W.findCause(up, "BTC", [], at("Crypto corporate treasuries face pressure from token price drops and ETF outflows, risking liquidation")).kind, "headline");
+  assert.equal(W.findCause(up, "BTC", [], at("Bitcoin jumps as ETF inflows return")).kind, "headline");
+  assert.equal(W.findCause({ t: NOW, pct: -1 }, "BTC", [], at("Bitcoin jumps as ETF inflows return")).kind, "none");
+});

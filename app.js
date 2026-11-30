@@ -151,7 +151,7 @@ function mountStrip(force = false) {
     const row = items.map(t => `<span class="tk" data-k="${esc(t.k)}">${tkLogo(t)}<b>${esc(t.k)}</b><span class="tk-p">—</span><span class="tk-c"></span></span>`).join('');
     el.innerHTML = `<div class="tk-track" aria-hidden="true"><div class="tk-row">${row}</div><div class="tk-row">${row}</div></div><span class="sr-only">Live prices</span>`;
     el.style.setProperty('--tk-dur', Math.max(40, items.length * 6) + 's');
-    renderTape();
+    renderTape(); if (typeof markTape === 'function') markTape();
   }
   startTape();
 }
@@ -1502,7 +1502,7 @@ PAGES.today = () => {
     </div>
     <div class="since" id="since" hidden></div>
     <div class="ls-soon" id="liveSoon" hidden></div>
-    <section class="mv-strip" id="mvStrip" hidden></section><section class="th-strip" id="thStrip" hidden></section><section class="sec-ai th-ai-sec" id="thAiSec" hidden><button type="button" class="ai-btn" data-secai="stories" aria-expanded="false">${SPARK}AI read on the developing stories</button><div class="sec-ai-out"></div></section>
+    <section class="th-strip" id="thStrip" hidden></section><section class="sec-ai th-ai-sec" id="thAiSec" hidden><button type="button" class="ai-btn" data-secai="stories" aria-expanded="false">${SPARK}AI read on the developing stories</button><div class="sec-ai-out"></div></section><section class="mv-strip" id="mvStrip" hidden></section>
     <div class="front3">
       <div class="t-left">
         <section class="briefing t-news"><div class="sec-row"><h2 class="sec">Briefing for ${esc(sessionDay().long)}</h2><a href="/news">All news</a></div><ol class="bfeed" id="bfeed">${'<li>' + skel(3) + '</li>'}</ol></section>
@@ -1822,7 +1822,7 @@ PAGES.news = () => {
     <div class="chips" role="group" aria-label="Market"><span class="chips-label">Market</span>${[['all', 'Everything'], ['futures', 'Stocks and futures'], ['forex', 'Forex'], ['crypto', 'Crypto'], ['memes', 'Memecoins']].map(([k, l]) => `<button class="chip" data-mk="${k}" aria-pressed="${f.market === k}">${l}</button>`).join('')}</div>
     <div class="chips" role="group" aria-label="Topic"><span class="chips-label">Topic</span><button class="chip" data-tp="" aria-pressed="${!f.topic}">All topics</button>${Object.entries(SECTION_NAMES).map(([k, l]) => `<button class="chip" data-tp="${k}" aria-pressed="${f.topic === k}">${l}</button>`).join('')}</div>
     <div class="chips" role="group" aria-label="Show"><span class="chips-label">Show</span>${[['matters', 'Market-moving'], ['high', 'Big stories only'], ['all', 'Everything']].map(([k, l]) => `<button class="chip" data-im="${k}" aria-pressed="${f.impact === k}">${l}</button>`).join('')}<button class="chip" id="mineFirst" aria-pressed="${f.mine}">My markets first</button></div>
-    ${shellHTML({ noChart: true, left: '<a class="tn-slim" id="tradeNews" href="/calendar" hidden></a><section class="sec-ai"><button type="button" class="ai-btn" data-secai="news" aria-expanded="false">' + SPARK + 'AI read on today’s news</button><div class="sec-ai-out"></div></section><section class="mv-strip" id="mvStrip" hidden></section><section class="sp-sec" id="spSec" hidden></section><section class="th-strip" id="thStrip" hidden></section><section class="sec-ai th-ai-sec" id="thAiSec" hidden><button type="button" class="ai-btn" data-secai="stories" aria-expanded="false">' + SPARK + 'AI read on the developing stories</button><div class="sec-ai-out"></div></section><div class="newbar" id="newBar" hidden></div><div class="newsroom" id="wireList"></div><p class="stale-note" id="staleNote" hidden></p>' })}`);
+    ${shellHTML({ noChart: true, left: '<a class="tn-slim" id="tradeNews" href="/calendar" hidden></a><section class="sec-ai"><button type="button" class="ai-btn" data-secai="news" aria-expanded="false">' + SPARK + 'AI read on today’s news</button><div class="sec-ai-out"></div></section><section class="th-strip" id="thStrip" hidden></section><section class="sec-ai th-ai-sec" id="thAiSec" hidden><button type="button" class="ai-btn" data-secai="stories" aria-expanded="false">' + SPARK + 'AI read on the developing stories</button><div class="sec-ai-out"></div></section><section class="mv-strip" id="mvStrip" hidden></section><div class="newbar" id="newBar" hidden></div><div class="newsroom" id="wireList"></div><p class="stale-note" id="staleNote" hidden></p><section class="sp-sec" id="spSec" hidden></section>' })}`);
   startNow();
   mountTradeSlim('tradeNews');
   const rer = () => { store.set('newsFilter', f); refreshing = false; PAGES.news(); };
@@ -3379,12 +3379,44 @@ function moveHTML(m) {
     <p class="mv-h"><b>${esc(m.name)}</b> <span class="${up ? 'up' : 'down'}">${up ? 'jumped' : 'dropped'} ${Math.abs(m.pct).toFixed(2)}%</span> in 5 minutes <span class="mv-x">${m.ratio}× a normal 5 minutes</span></p>
     <p class="mv-c">${cause}</p></li>`;
 }
+// Sudden moves: a slim one-line bar, only for the reader's markets in the last 6 hours (weekends: only big ones),
+// plus a ⚡ on that market's price in the top bar for an hour. Nothing shows when nothing happened.
+const MV_SYMS = { NQ: ['NQ=F', 'MNQ=F'], ES: ['ES=F', 'MES=F', '^GSPC'], GC: ['GC=F', 'MGC=F'], CL: ['CL=F', 'MCL=F'], EURUSD: ['EURUSD=X'], USDJPY: ['JPY=X', 'USDJPY=X'], BTC: ['BTC-USD'], ETH: ['ETH-USD'] };
+function myMoves() {
+  if (!WATCH.d) return [];
+  const mine = new Set(alertDefaults().markets), now = Date.now();
+  const wd = new Date().toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'short' });
+  const weekend = wd === 'Sat' || wd === 'Sun';
+  return WATCH.d.moves.filter(m => mine.has(m.mkt) && now - m.t < 6 * 36e5 && (!weekend || m.ratio >= 8));
+}
 function renderMoves() {
   const el = $('#mvStrip'); if (!el || !WATCH.d) return;
-  const list = WATCH.d.moves.slice(0, shownPage === 'news' ? 8 : 4);
-  el.innerHTML = `<div class="sec-row"><h2 class="sec">Sudden moves</h2><span class="faint small">${WATCH.d.on ? '<i class="live-dot"></i>Watching 8 markets every minute' : 'Watcher offline'}</span></div>
-    ${list.length ? `<ul class="mv-list">${list.map(moveHTML).join('')}</ul>` : '<p class="small faint mv-none">No sudden moves in the last 24 hours. When Nasdaq, the S&amp;P, gold, oil, EUR/USD, USD/JPY, Bitcoin or Ethereum moves 5× more than normal in 5 minutes, it shows up here with the news behind it.</p>'}`;
-  el.hidden = !WATCH.d.on && !list.length;
+  const list = myMoves();
+  if (!list.length) { el.hidden = true; el.innerHTML = ''; return; }
+  const m = list[0], open = el.dataset.open === '1';
+  el.innerHTML = `<button type="button" class="mvb" aria-expanded="${open}" aria-controls="mvList"><span class="mvb-ic">⚡</span>
+      <span class="mvb-tx"><b>${list.length} sudden move${list.length > 1 ? 's' : ''}</b> in your markets · latest: <b>${esc(m.name.replace(/ futures$/, ''))} <span class="${m.pct > 0 ? 'up' : 'down'}">${m.pct > 0 ? '+' : '−'}${Math.abs(m.pct).toFixed(2)}%</span></b> at ${esc(wHM(m.t))}</span>
+      <span class="mvb-more">${open ? 'Hide' : 'Show'}</span></button>
+    <ul class="mv-list" id="mvList" ${open ? '' : 'hidden'}>${list.slice(0, 6).map(moveHTML).join('')}</ul>`;
+  el.querySelector('.mvb').onclick = () => { el.dataset.open = open ? '0' : '1'; renderMoves(); };
+  el.hidden = false;
+}
+function markTape() {
+  if (!WATCH.d) return;
+  const now = Date.now(), recent = WATCH.d.moves.filter(m => now - m.t < 36e5);
+  document.querySelectorAll('#strip .tk-mv').forEach(x => x.remove());
+  recent.forEach(m => {
+    const t = tape.items.find(i => (MV_SYMS[m.mkt] || []).includes(i.y || i.cb));
+    if (!t) return;
+    document.querySelectorAll(`#strip .tk[data-k="${CSS.escape(t.k)}"]`).forEach(n => {
+      if (n.querySelector('.tk-mv')) return;
+      const b = document.createElement('span');
+      b.className = 'tk-mv ' + (m.pct > 0 ? 'up' : 'down');
+      b.textContent = '⚡';
+      b.title = `${m.name} ${m.pct > 0 ? 'jumped' : 'dropped'} ${Math.abs(m.pct).toFixed(2)}% in 5 minutes at ${wHM(m.t)} ET`;
+      n.querySelector('b').after(b);
+    });
+  });
 }
 const TONE_TXT = { hawkish: 'Leans to higher rates', dovish: 'Leans to rate cuts', neutral: 'No clear lean' };
 function renderSpeeches() {
@@ -3409,7 +3441,7 @@ function renderRadar() {
       <div class="rd-foot"><span class="faint">Spotted ${esc(ago(r.t))}</span><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener">Chart on DexScreener</a></div></article>`).join('')}</div>`
       : '<p class="empty">Nothing is taking off right now. Coins show up here when they’re up 20%+ in an hour with real money trading.</p>'}`;
 }
-function renderWatch() { renderMoves(); renderSpeeches(); renderRadar(); }
+function renderWatch() { renderMoves(); renderSpeeches(); renderRadar(); markTape(); }
 async function loadWatch() { try { WATCH.d = await api('watch', 30e3); renderWatch(); } catch {} }
 async function loadThreads() {
   try { const d = await api('threads', 5 * 60e3); TH.list = d.threads || []; TH.byStory = {}; TH.list.forEach(t => (t.live || []).forEach(id => { if (!TH.byStory[id]) TH.byStory[id] = t; })); TH.loaded = true; } catch {}
