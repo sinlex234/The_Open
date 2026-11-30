@@ -92,3 +92,11 @@ test("rule 3: a fresh headline newer than the last bar counts as open when that 
   assert.equal(T.openAt(bars, now), true, "headline 3 minutes after the last 5-minute bar");
   assert.equal(T.openAt(bars, now + 36e5), false, "an hour past the last bar: the feed stopped, so closed");
 });
+
+test("rule 1c: when stories are scarce, three headlines can make a story", () => {
+  const pool = [];
+  for (let i = 0; i < 3; i++) pool.push(H("Bank of Japan item " + i, ["boj", "ueda"], i, "rates"));
+  for (let i = 0; i < 20; i++) pool.push(H("Other " + i, ["x" + i], i, "macro"));
+  assert.equal(T.findThreads(pool, new Set()).length, 0, "needs 4 normally");
+  assert.equal(T.findThreads(pool, new Set(), 3).length, 1);
+});

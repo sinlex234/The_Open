@@ -3798,13 +3798,32 @@ async function threadPool() {
 // Words too broad to name a story on their own (they're the topic, not the story)
 var TH_BROAD = new Set("january drives drive driven driving leads lead leading turns turn moves move says report february march april june july august september october november december steady hold holds held following follows post posts amid toward towards across within without another other ahead behind latest concerns concern worries worry fears fear victory sweep pressure pressures center centers financial data wobbles wobble outlook rally rallies soar soars tumble tumbles sink sinks plunge plunges selloff rout boost boosts lifts weighs weigh hopes hope bets bet focus parse watch strong weak big small top best worst oil crude energy earnings beat beats misses miss results profit revenue tech chip chips chipmaker semiconductor crypto bitcoin cryptocurrency inflation gold dollar yield yields treasury treasuries bond bonds economy economic growth fed rate rates hike hikes cutting policy central bank banks trump president government wall street nasdaq dow equity equities index indexes trade jobs labor unemployment consumer prices outlook forecast guidance demand supply sales spending investors value valuation financialjuice reuters bloomberg cnbc".split(" "));
 var THREADS = require("./threads.js");
-var findThreads = (pool) => THREADS.findThreads(pool, TH_BROAD);
+var findThreads = (pool, _broad, minSize) => THREADS.findThreads(pool, TH_BROAD, minSize);
 var cap1 = (w) => ["ai", "fed", "ecb", "boj", "boe", "gdp", "cpi", "ppi", "pce", "sec", "etf", "opec", "gop", "uk", "eu"].includes(w) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1);
+// Stories found in the pool; when it's thin (fewer than 3 stories, e.g. after a gap in saved headlines) a story
+// needs only 3 headlines instead of 4
+function threadsOf(pool) {
+  const th = findThreads(pool);
+  return th.length >= 3 ? th : findThreads(pool, undefined, 3);
+}
+// A short, plain name for a story ("Bank of Japan rate hike" rather than "Governor and Ueda"), written by AI from its
+// headlines and kept for 6 hours; falls back to the built-in names
+async function threadName(th) {
+  const fallback = TH_TITLE[th.keys[0]] || th.keys.slice(0, 2).map(cap1).join(" and ");
+  if (!hasAI()) return fallback;
+  return memo("thname:" + th.keys[0] + ":" + hashKey(th.members.slice(-3).map((h) => h.title).join("|")), 6 * 36e5, async () => {
+    const raw = await claudeRaw({ maxTokens: 30, system: "Name this news story in 2 to 5 plain words, the way a newspaper would label it (for example: Bank of Japan rate hike, Nvidia CEO under review, Iran oil talks). Use the main person, company or country. Reply with the name only: no quotes, no full stop.",
+      messages: [{ role: "user", content: th.members.slice(0, 10).map((h) => "- " + h.title).join("\n") }] }).catch(() => null);
+    const n = String(raw && raw.text || "").replace(/["“”.]/g, "").replace(/\s+/g, " ").trim();
+    return n && n.length <= 42 && n.split(" ").length >= 2 && n.split(" ").length <= 6 ? n : fallback;
+  }).catch(() => fallback);
+}
 async function buildThreads() {
   const pool = await threadPool();
   const now = Date.now();
   const charts = await settle(Object.fromEntries(["NQ", "BTC", "EURUSD"].map((k) => [k, yahooChart(CALL_MKTS[k].sym, { interval: "15m", range: "1mo" })])));
-  const out = findThreads(pool).map((th) => {
+  const found = threadsOf(pool), names = await Promise.all(found.map(threadName));
+  const out = found.map((th, ti) => {
     const m = th.members, last = m[0], run = m.filter((h) => now - h.t < 72 * 36e5), first = run.length >= 3 ? run[run.length - 1] : m[m.length - 1];
     const themeDef = THEMES.find((x) => x.id === th.theme), mk = TH_MK[(themeDef && themeDef.markets || [])[0]] || "NQ";
     const recent3h = m.filter((h) => now - h.t < 3 * 36e5).length, recent24 = m.filter((h) => now - h.t < 24 * 36e5).length;
@@ -3817,7 +3836,7 @@ async function buildThreads() {
     const c = CALL_MKTS[mk], bars = charts.res[mk] && charts.res[mk].bars || [];
     const p0 = bars.length && first.t >= bars[0].t ? priceAt(bars, first.t) : null, p1 = bars.length ? bars[bars.length - 1].c : null;
     const since = p0 != null && p1 != null ? { mk, change: c.pip ? Math.round((p1 - p0) / c.pip) : +(p1 - p0).toFixed(c.dp), unit: c.unit, pct: +((p1 - p0) / p0 * 100).toFixed(2) } : null;
-    const title = TH_TITLE[th.keys[0]] || th.keys.slice(0, 2).map(cap1).join(" and ");
+    const title = names[ti];
     const id = th.keys[0];
     return { id, title, kicker: th.label, theme: th.theme, mk, count: m.length, first: first.t, last: last.t, status, statusTxt, since, live: m.filter((h) => h.live).map((h) => h.id).slice(0, 40), score: recent24 * 2 + recent3h * 3 + m.length * 0.3 - (now - last.t) / 36e5 * 0.05,
       latest: { title: last.title, source: last.source, t: last.t }, start: { title: first.title, source: first.source, t: first.t } };
@@ -3826,7 +3845,7 @@ async function buildThreads() {
 }
 async function buildThread(id) {
   const pool = await threadPool();
-  const th = findThreads(pool).find((t) => t.keys[0] === id);
+  const th = threadsOf(pool).find((t) => t.keys[0] === id);
   if (!th) return { id, missing: true };
   const themeDef = THEMES.find((x) => x.id === th.theme), mk = TH_MK[(themeDef && themeDef.markets || [])[0]] || "NQ";
   const now = Date.now(), m = th.members.slice(0, 40), run = th.members.filter((h) => now - h.t < 72 * 36e5), first = run.length >= 3 ? run[run.length - 1] : th.members[th.members.length - 1];
@@ -3846,7 +3865,7 @@ async function buildThread(id) {
     p0 != null && p1 != null ? `${name} is ${p1 >= p0 ? "up" : "down"} ${c.pip ? Math.abs(Math.round((p1 - p0) / c.pip)) + " pips" : c.unit === "$" ? "$" + Math.abs(Math.round(p1 - p0)).toLocaleString("en-US") : Math.abs(p1 - p0).toFixed(1) + " pts"} since this round began.` : "",
     graded >= 3 ? `${moved} of the ${graded} headlines that came out while ${name} was trading moved it noticeably in the hour after.` : ""
   ].filter(Boolean).join(" ");
-  return { lean: storyLean(th.members), id, title: TH_TITLE[th.keys[0]] || th.keys.slice(0, 2).map(cap1).join(" and "), kicker: themeDef ? themeDef.label : th.theme, mk, name, unit: c.unit, dp: c.dp, summary, items, series, breaks: ts.breaks, updated: Date.now() };
+  return { lean: storyLean(th.members), id, title: await threadName(th), kicker: themeDef ? themeDef.label : th.theme, mk, name, unit: c.unit, dp: c.dp, summary, items, series, breaks: ts.breaks, updated: Date.now() };
 }
 
 // ---------- Session recap: once your trading window is over, what happened and what each strategy's rules would have done ----------

@@ -35,7 +35,7 @@ function dedupe(list) {
 }
 
 // pool: [{ id, title, t, theme, label, words: [...] }]; broad: words too general to name a story
-function findThreads(pool, broad) {
+function findThreads(pool, broad, minSize = 4) {
   const N = pool.length, freq = {};
   pool.forEach((h) => h.words.forEach((w) => { freq[w] = (freq[w] || 0) + 1; }));
   const keys = Object.entries(freq).filter(([w, n]) => n >= 3 && n <= Math.max(8, N * 0.35) && !(broad && broad.has(w))).sort((x, y) => y[1] - x[1]).map(([w]) => w).slice(0, 40);
@@ -54,7 +54,7 @@ function findThreads(pool, broad) {
   groups.forEach((g) => {
     const mem = dedupe(pool.filter((h) => !used.has(h.id) && g.keys.some((k) => h.words.includes(k))).sort((x, y) => y.t - x.t));
     pool.filter((h) => g.keys.some((k) => h.words.includes(k))).forEach((h) => used.add(h.id));
-    if (mem.length < 4) return;
+    if (mem.length < minSize) return;
     const tc = {}; mem.forEach((h) => { tc[h.theme] = (tc[h.theme] || 0) + 1; });
     const theme = Object.entries(tc).sort((x, y) => y[1] - x[1])[0][0];
     const label = (mem.find((h) => h.theme === theme) || {}).label || theme;
