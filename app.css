@@ -2016,3 +2016,6 @@ img,svg,video,canvas,iframe,table{max-width:100%}
 #thStrip .sec-ai-out.air-box{margin:0 0 0.75rem}
 @media (max-width:760px){.th-list{grid-template-columns:1fr}.th-item:nth-child(odd){border-right:0}.th-item:nth-child(2){border-top:1px solid var(--rule)}}
 @media (max-width:560px){.th-ai-x{display:none}}
+.t-more-below{margin-top:1.75rem}
+.t-more-below .outlook{grid-template-columns:repeat(auto-fill,minmax(15rem,1fr))}
+.t-more-below .tabset .mgrid{grid-template-columns:repeat(auto-fill,minmax(17rem,1fr))}
