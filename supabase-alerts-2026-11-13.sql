@@ -74,7 +74,7 @@ create or replace function public.open_alert_link(secret text, code text, chat b
 language plpgsql security definer set search_path = public as $$
 declare uid uuid;
 begin
-  if secret is null or secret is distinct from (select value from public.open_secrets where name = 'stripe_sync') then raise exception 'Not allowed'; end if;
+  if secret is null or secret is distinct from (select s.value from public.open_secrets s where s.name = 'stripe_sync') then raise exception 'Not allowed'; end if;
   select user_id into uid from public.open_alert_codes where open_alert_codes.code = open_alert_link.code and expires > now();
   if uid is null then return false; end if;
   delete from public.open_alert_codes where user_id = uid;
