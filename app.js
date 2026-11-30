@@ -1502,7 +1502,6 @@ PAGES.today = () => {
     </div>
     <div class="since" id="since" hidden></div>
     <div class="ls-soon" id="liveSoon" hidden></div>
-    <section class="th-strip" id="thStrip" hidden></section><section class="sec-ai th-ai-sec" id="thAiSec" hidden><button type="button" class="ai-btn" data-secai="stories" aria-expanded="false">${SPARK}AI read on the developing stories</button><div class="sec-ai-out"></div></section><section class="mv-strip" id="mvStrip" hidden></section>
     <div class="front3">
       <div class="t-left">
         <section class="briefing t-news"><div class="sec-row"><h2 class="sec">Briefing for ${esc(sessionDay().long)}</h2><a href="/news">All news</a></div><ol class="bfeed" id="bfeed">${'<li>' + skel(3) + '</li>'}</ol></section>
@@ -1525,6 +1524,7 @@ PAGES.today = () => {
         <section class="t-prices card" id="myPrices"></section>
       </div>
     </div>
+    <section class="th-strip th-below" id="thStrip" hidden></section><section class="mv-strip" id="mvStrip" hidden></section>
 `)) {
     chartPicker('todayChart', 'todayChartPick', todayChartOptions());
     const gx = $('#guideX'); if (gx) gx.onclick = () => { store.set('guideDone', true); const g = $('#guide'); if (g) g.remove(); };
@@ -1822,7 +1822,7 @@ PAGES.news = () => {
     <div class="chips" role="group" aria-label="Market"><span class="chips-label">Market</span>${[['all', 'Everything'], ['futures', 'Stocks and futures'], ['forex', 'Forex'], ['crypto', 'Crypto'], ['memes', 'Memecoins']].map(([k, l]) => `<button class="chip" data-mk="${k}" aria-pressed="${f.market === k}">${l}</button>`).join('')}</div>
     <div class="chips" role="group" aria-label="Topic"><span class="chips-label">Topic</span><button class="chip" data-tp="" aria-pressed="${!f.topic}">All topics</button>${Object.entries(SECTION_NAMES).map(([k, l]) => `<button class="chip" data-tp="${k}" aria-pressed="${f.topic === k}">${l}</button>`).join('')}</div>
     <div class="chips" role="group" aria-label="Show"><span class="chips-label">Show</span>${[['matters', 'Market-moving'], ['high', 'Big stories only'], ['all', 'Everything']].map(([k, l]) => `<button class="chip" data-im="${k}" aria-pressed="${f.impact === k}">${l}</button>`).join('')}<button class="chip" id="mineFirst" aria-pressed="${f.mine}">My markets first</button></div>
-    ${shellHTML({ noChart: true, left: '<a class="tn-slim" id="tradeNews" href="/calendar" hidden></a><section class="sec-ai"><button type="button" class="ai-btn" data-secai="news" aria-expanded="false">' + SPARK + 'AI read on today’s news</button><div class="sec-ai-out"></div></section><section class="th-strip" id="thStrip" hidden></section><section class="sec-ai th-ai-sec" id="thAiSec" hidden><button type="button" class="ai-btn" data-secai="stories" aria-expanded="false">' + SPARK + 'AI read on the developing stories</button><div class="sec-ai-out"></div></section><section class="mv-strip" id="mvStrip" hidden></section><div class="newbar" id="newBar" hidden></div><div class="newsroom" id="wireList"></div><p class="stale-note" id="staleNote" hidden></p><section class="sp-sec" id="spSec" hidden></section>' })}`);
+    ${shellHTML({ noChart: true, left: '<a class="tn-slim" id="tradeNews" href="/calendar" hidden></a><section class="sec-ai"><button type="button" class="ai-btn" data-secai="news" aria-expanded="false">' + SPARK + 'AI read on today’s news</button><div class="sec-ai-out"></div></section><div class="newbar" id="newBar" hidden></div><div class="newsroom" id="wireList"></div><p class="stale-note" id="staleNote" hidden></p><section class="th-strip th-below" id="thStrip" hidden></section><section class="mv-strip" id="mvStrip" hidden></section><section class="sp-sec" id="spSec" hidden></section>' })}`);
   startNow();
   mountTradeSlim('tradeNews');
   const rer = () => { store.set('newsFilter', f); refreshing = false; PAGES.news(); };
@@ -2725,7 +2725,7 @@ function sectionAIHTML(x) {
 document.addEventListener('click', async e => {
   const b = e.target.closest && e.target.closest('[data-secai]'); if (!b) return;
   e.preventDefault();
-  const out = b.parentElement.querySelector('.sec-ai-out'); if (!out) return;
+  const out = (b.closest('section') || b.parentElement).querySelector('.sec-ai-out'); if (!out) return;
   if (out.classList.contains('air-box')) { out.className = 'sec-ai-out'; out.innerHTML = ''; b.setAttribute('aria-expanded', 'false'); return; }
   out.className = 'sec-ai-out air-box'; b.setAttribute('aria-expanded', 'true');
   if (!signedIn()) { out.innerHTML = upsellHTML('signin'); return; }
@@ -3449,15 +3449,18 @@ async function loadThreads() {
 }
 function renderThreadStrip() {
   const el = $('#thStrip'); if (!el) return;
-  const n = shownPage === 'news' ? 6 : 4, list = TH.list.slice(0, n);
+  const list = TH.list.slice(0, shownPage === 'news' ? 8 : 6);
   if (!list.length) { el.hidden = true; return; }
-  el.innerHTML = `<div class="sec-row"><h2 class="sec">Developing stories</h2></div><div class="th-row">${list.map(t => `<button type="button" class="th-card ${esc(t.status)}" data-th="${esc(t.id)}">
-      <span class="th-k">${esc(t.kicker)}${thFollowing(t.id) ? ' · ★' : ''}</span><b class="th-t">${esc(t.title)}</b>
-      <span class="th-s"><i class="th-dot"></i>${esc(t.statusTxt.split('. ')[0])}</span>
-      <span class="th-l">${esc(t.latest.title)}</span>
-      <span class="th-f"><span>${t.count} updates</span>${t.since ? `<span class="${t.since.change > 0 ? 'up' : t.since.change < 0 ? 'down' : ''}">${esc(thMoveTxt(t.since))}</span>` : ''}</span></button>`).join('')}</div>`;
+  const open = el.querySelector('.sec-ai-out.air-box');
+  el.innerHTML = `<div class="sec-row th-head"><h2 class="sec">Developing stories</h2><button type="button" class="ai-btn sm" data-secai="stories" aria-expanded="false">${SPARK}AI read<span class="th-ai-x"> on all of them</span></button></div>
+    <div class="sec-ai-out"></div>
+    <div class="th-list">${list.map(t => `<button type="button" class="th-item ${esc(t.status)}" data-th="${esc(t.id)}" aria-label="Open the story: ${esc(t.title)}">
+      <i class="th-dot" aria-hidden="true"></i>
+      <span class="th-main"><b>${esc(t.title)}${thFollowing(t.id) ? ' ★' : ''}</b><span class="th-l">${esc(t.latest.title)}</span></span>
+      <span class="th-side"><span class="th-st">${esc(t.statusTxt.split('. ')[0].replace(/^Heating up: /, '').replace(/ new headlines? in the last 3 hours/, ' new in 3h'))}</span>${t.since ? `<span class="th-mv ${t.since.change > 0 ? 'up' : t.since.change < 0 ? 'down' : ''}">${esc(thMoveTxt(t.since).replace(/ since this round began/, ''))}</span>` : ''}</span>
+      <span class="th-go" aria-hidden="true">›</span></button>`).join('')}</div>`;
+  if (open) el.querySelector('.sec-ai-out').replaceWith(open);
   el.hidden = false;
-  const ai = $('#thAiSec'); if (ai) ai.hidden = false;
 }
 function markThreads() {
   if (!TH.loaded) return;
