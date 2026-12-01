@@ -143,4 +143,24 @@ function htmlText(html) {
     .replace(/[ \t]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{2,}/g, "\n\n").trim();
 }
 
-module.exports = { MOVERS, detectMove, shouldAlert, findCause, radarScore, radarFlags, keepQuotes, parseFeed, htmlText, median };
+// ---------- regional Fed presidents (Dec 1) ----------
+// Dallas and Minneapolis post speeches to their own feeds the same day; Fed in Print (the Fed's own index of
+// everything the 12 regional banks publish) covers all 12 and marks which items are speeches.
+const FED_BANKS = { atlanta: "Atlanta", boston: "Boston", chicago: "Chicago", cleveland: "Cleveland", dallas: "Dallas", kansascity: "Kansas City", minneapolis: "Minneapolis", newyork: "New York", philadelphia: "Philadelphia", richmond: "Richmond", stlouis: "St. Louis", sanfrancisco: "San Francisco" };
+// presidents who vote on rates in 2026 (New York always votes): their speeches count as "normal" alerts, the rest "minor"
+const VOTERS_2026 = new Set(["New York", "Cleveland", "Philadelphia", "Dallas", "Minneapolis"]);
+const regionalLevel = (city) => VOTERS_2026.has(city) ? "normal" : "minor";
+// a Fed in Print item page: is it a speech, and where is the full text?
+function fipSpeech(html) {
+  const h = String(html || "");
+  if (!/hasparentname_literal_array:Speech|>\s*Speech\s*</i.test(h)) return null;
+  const hrefs = [...h.matchAll(/href="(https?:\/\/[^"]+)"/gi)].map((m) => m[1].replace(/&amp;/g, "&"));
+  const fed = hrefs.filter((u) => /(newyorkfed|clevelandfed|dallasfed|minneapolisfed|bostonfed|chicagofed|kansascityfed|philadelphiafed|richmondfed|stlouisfed|frbsf|atlantafed)\.org/i.test(u)
+    && !/\/(publications|pubs\.aspx|research-and-data\/publications|economic-research|our-research|search-results|publications-and-data)/i.test(u));
+  const page = fed.find((u) => /speech|\/sp-|\.pdf$/i.test(u)) || fed[0] || hrefs.find((u) => /doi\.org/i.test(u)) || null;
+  return page ? { url: page, pdf: /\.pdf(\?|$)/i.test(page) } : null;
+}
+// Minneapolis's feed links to an internal server name; readers get the public address
+const publicLink = (u) => String(u || "").replace(/^https?:\/\/[^/]*mplsfed[^/]*\.net/i, "https://www.minneapolisfed.org");
+
+module.exports = { FED_BANKS, VOTERS_2026, regionalLevel, fipSpeech, publicLink, MOVERS, detectMove, shouldAlert, findCause, radarScore, radarFlags, keepQuotes, parseFeed, htmlText, median };

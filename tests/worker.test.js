@@ -119,3 +119,14 @@ test("rule 4: a headline saying the opposite of the move never explains it (Nov 
   assert.equal(W.findCause(up, "BTC", [], at("Bitcoin jumps as ETF inflows return")).kind, "headline");
   assert.equal(W.findCause({ t: NOW, pct: -1 }, "BTC", [], at("Bitcoin jumps as ETF inflows return")).kind, "none");
 });
+
+test("regional Fed speeches: Fed in Print items that are speeches, with the full text link (Dec 1)", () => {
+  const page = `<a href="https://www.newyorkfed.org/newsevents/speeches/2026/wil261123">Full text</a><a href="https://www.newyorkfed.org/research/publication_annuals">x</a><a href="https://fedinprint.org/search?facets%5B%5D=hasparentname_literal_array:Speech">Speech</a>`;
+  assert.deepEqual(W.fipSpeech(page), { url: "https://www.newyorkfed.org/newsevents/speeches/2026/wil261123", pdf: false });
+  const pdf = `<a href="https://fedinprint.org/search?facets%5B%5D=hasparentname_literal_array:Speech">Speech</a><a href="https://www.clevelandfed.org/-/media/x/sp-20261117-lessons-from-a-burning-river.pdf">PDF</a><a href="https://www.clevelandfed.org/our-research/publications.aspx">x</a>`;
+  assert.equal(W.fipSpeech(pdf).pdf, true);
+  assert.equal(W.fipSpeech(`<a href="https://www.newyorkfed.org/x">Liberty Street Economics</a>`), null, "not a speech");
+  assert.equal(W.regionalLevel("Cleveland"), "normal");
+  assert.equal(W.regionalLevel("Atlanta"), "minor");
+  assert.equal(W.publicLink("https://sc103-mplsfed-prod-cd.mac-p-sitecore-ase-6.appserviceenvironment.net/speeches/2026/x"), "https://www.minneapolisfed.org/speeches/2026/x");
+});

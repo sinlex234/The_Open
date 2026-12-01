@@ -5,7 +5,7 @@
 // Every 15 minutes: the watchdog warns the admins on Telegram when accuracy drops under 60% or records stop saving.
 // Every minute on weekdays: checks the Fed's live page. When a broadcast is live, it transcribes it (Deepgram) and
 // the AI flags the lines that can move markets, every 30 seconds.
-// Every 2 minutes: reads new Fed and ECB speeches and statements as soon as they're posted and flags the lines
+// Every 2 minutes: reads new Fed (Board and all 12 regional presidents) and ECB speeches and statements as soon as they're posted and flags the lines
 // that can move markets. Everything is saved to Supabase, and the site shows it.
 // Settings (Railway > Variables): OPEN_SYNC_SECRET (required, same as Vercel), ANTHROPIC_API_KEY (for causes and
 // speech flags), DEEPGRAM_API_KEY (live Fed transcript), SITE_URL (optional, defaults to the live site).
@@ -186,38 +186,62 @@ async function radarTick() {
 
 // ---------- speech scanner ----------
 const FEEDS = [
-  ["Federal Reserve", "speech", "https://www.federalreserve.gov/feeds/speeches.xml"],
-  ["Federal Reserve", "statement", "https://www.federalreserve.gov/feeds/press_monetary.xml"],
-  ["European Central Bank", "statement", "https://www.ecb.europa.eu/rss/press.html"]
+  { bank: "Federal Reserve", kind: "speech", url: "https://www.federalreserve.gov/feeds/speeches.xml" },
+  { bank: "Federal Reserve", kind: "statement", url: "https://www.federalreserve.gov/feeds/press_monetary.xml" },
+  { bank: "European Central Bank", kind: "statement", url: "https://www.ecb.europa.eu/rss/press.html" },
+  // regional Fed presidents: two banks post to their own feeds the same day, Fed in Print covers the other ten
+  { bank: "Federal Reserve Bank of Dallas", city: "Dallas", kind: "speech", url: "https://www.dallasfed.org/rss/speeches" },
+  { bank: "Federal Reserve Bank of Minneapolis", city: "Minneapolis", kind: "speech", url: "https://minneapolisfed.org/speeches/rss" },
+  ...Object.entries(L.FED_BANKS).filter(([, c]) => c !== "Dallas" && c !== "Minneapolis")
+    .map(([k, c]) => ({ bank: "Federal Reserve Bank of " + c, city: c, kind: "speech", url: `https://fedinprint.org/rss/${k}.rss`, fip: true }))
 ];
-const seen = new Set();
+const seen = new Set(), polled = {};
+let pdfParse = null; try { pdfParse = require("pdf-parse/lib/pdf-parse.js"); } catch {}
+async function pdfText(url) {
+  if (!pdfParse) throw new Error("PDF reader not installed");
+  const r = await fetch(url, { headers: { "User-Agent": UA } });
+  if (!r.ok) throw new Error(`${r.status} ${url.slice(0, 80)}`);
+  return (await pdfParse(Buffer.from(await r.arrayBuffer()))).text.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n");
+}
+// the speech's text and where readers can read it
+async function speechSource(f, it) {
+  if (!f.fip) return { url: L.publicLink(it.link), text: L.htmlText(await get(it.link, { json: false })) };
+  const s = L.fipSpeech(await get(it.link, { json: false }));
+  if (!s) return null; // research paper, not a speech
+  return { url: s.url, text: s.pdf ? await pdfText(s.url) : L.htmlText(await get(s.url, { json: false })) };
+}
 async function speechTick() {
   if (!AI_KEY) return;
-  for (const [bank, kind, url] of FEEDS) {
+  for (const f of FEEDS) {
+    // Fed in Print is a shared index: every 10 minutes is plenty
+    if (f.fip && Date.now() - (polled[f.url] || 0) < 10 * 6e4) continue;
+    polled[f.url] = Date.now();
     let items = [];
-    try { items = L.parseFeed(await get(url, { json: false })); } catch (e) { oops("feed " + bank, e); log("feed", bank, e.message); continue; }
+    try { items = L.parseFeed(await get(f.url, { json: false })); } catch (e) { oops("feed " + (f.city || f.bank), e); log("feed", f.bank, e.message); continue; }
     for (const it of items.filter((x) => x.t && Date.now() - x.t < 48 * 36e5 && !seen.has(x.link)).slice(0, 3)) {
       seen.add(it.link);
       const have = await fetch(`${SB_URL}/rest/v1/open_speech?select=id&id=eq.${encodeURIComponent(it.link)}`, { headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY } }).then((r) => r.ok ? r.json() : []).catch(() => []);
       if (have.length) continue;
-      let text = "";
-      try { text = L.htmlText(await get(it.link, { json: false })).slice(0, 60000); } catch (e) { log("speech page", e.message); continue; }
+      let src = null;
+      try { src = await speechSource(f, it); } catch (e) { log("speech page", e.message); continue; }
+      if (!src) continue;
+      const text = src.text.slice(0, 60000);
       if (text.length < 800) continue;
       const out = await ask(VOICE + `
 You read central bank speeches and statements for traders the moment they are posted.
 Return JSON only:
-{"speaker": "who is speaking or which body issued it", "summary": "2 short sentences: the message and what it means for rates",
+{"speaker": "who is speaking or which body issued it (name and role, e.g. Beth Hammack, Cleveland Fed president)", "summary": "2 short sentences: the message and what it means for rates",
  "tone": "hawkish (leaning to higher rates or holding them high), dovish (leaning to cuts), or neutral",
  "lines": [{"quote": "copy the sentence WORD FOR WORD from the text", "means": "one short sentence in plain English", "markets": ["which of: US stocks, Treasury yields, US dollar, euro, gold, Bitcoin"], "dir": "hawkish or dovish or neutral"}]}
-Pick at most 4 lines that could move markets: hints about the next rate decision, inflation, jobs, the balance sheet, or financial stability. Skip greetings, history and thanks. If nothing in it matters for markets, return "lines": [].`,
-        `${bank} ${kind}: ${it.title}\n\n${text}`, 1400).catch((e) => { oops("speech AI", e); log("speech AI", e.message); return null; });
+Pick at most 4 lines that could move markets: hints about the next rate decision, inflation, jobs, the balance sheet, or financial stability. Skip greetings, history and thanks. If nothing in it matters for markets (for example a talk about community banking or local history), return "lines": [].`,
+        `${f.bank} ${f.kind}: ${it.title}\n\n${text}`, 1400).catch((e) => { oops("speech AI", e); log("speech AI", e.message); return null; });
       if (!out) continue;
       const lines = L.keepQuotes(out.lines, text).slice(0, 4).map((l) => ({ quote: l.quote.slice(0, 400), means: String(l.means || "").slice(0, 240), markets: (Array.isArray(l.markets) ? l.markets : []).slice(0, 4), dir: /hawk/i.test(l.dir) ? "hawkish" : /dov/i.test(l.dir) ? "dovish" : "neutral" }));
       const tone = /hawk/i.test(out.tone) ? "hawkish" : /dov/i.test(out.tone) ? "dovish" : "neutral";
-      const sp = { id: it.link, t: new Date(it.t).toISOString(), bank, kind, title: it.title.slice(0, 240), speaker: String(out.speaker || "").slice(0, 120), url: it.link, summary: String(out.summary || "").slice(0, 500), tone, lines };
+      const sp = { id: it.link, t: new Date(it.t).toISOString(), bank: f.bank, kind: f.kind, title: it.title.slice(0, 240), speaker: String(out.speaker || "").slice(0, 120), url: src.url, summary: String(out.summary || "").slice(0, 500), tone, lines };
       const n = await save("open_speech", [sp]); stats.speeches += n;
-      if (n) alertSpeech(sp).catch((e) => oops("alert speech", e));
-      log("SPEECH", bank, tone, lines.length, "lines:", it.title.slice(0, 60));
+      if (n) alertSpeech(sp, f.city).catch((e) => oops("alert speech", e));
+      log("SPEECH", f.bank, tone, lines.length, "lines:", it.title.slice(0, 60));
     }
   }
 }
@@ -277,12 +301,15 @@ async function alertMove(m) {
   const html = `${m.pct > 0 ? "🟢" : "🔻"} <b>${E(m.name)} ${m.pct > 0 ? "jumped" : "dropped"} ${Math.abs(m.pct).toFixed(2)}% in 5 minutes</b> (${m.ratio}× a normal move)\n${cause}`;
   await dispatch({ key: "move:" + m.id, kind: "moves", level: big ? "big" : "normal", markets: [m.mkt], title: `${m.name} ${m.pct}%` }, html, () => [[openBtn("/"), muteBtn(m.mkt)]]);
 }
-async function alertSpeech(sp) {
+async function alertSpeech(sp, city) {
   const statement = /statement|decision|fomc/i.test(sp.title);
+  const mkts = AL.BANK_MKTS[sp.bank] || (/^Federal Reserve/.test(sp.bank) ? AL.BANK_MKTS["Federal Reserve"] : []);
+  // a regional president who doesn't vote on rates this year moves markets less
+  const level = statement ? "big" : sp.tone === "neutral" || !(sp.lines || []).length ? "minor" : city ? L.regionalLevel(city) : "normal";
   const lean = sp.tone === "hawkish" ? "leans to higher rates" : sp.tone === "dovish" ? "leans to rate cuts" : "no clear lean on rates";
   const lines = (sp.lines || []).slice(0, 2).map((l) => `“${E(l.quote)}”\n${E(l.means)}`).join("\n\n");
   const html = `🏛 <b>${E(sp.speaker || sp.bank)}: ${E(lean)}</b>\n${E(sp.summary)}${lines ? "\n\n" + lines : ""}`;
-  await dispatch({ key: "speech:" + sp.id, kind: "speeches", level: statement ? "big" : sp.tone === "neutral" || !(sp.lines || []).length ? "minor" : "normal", markets: AL.BANK_MKTS[sp.bank] || [], title: sp.title },
+  await dispatch({ key: "speech:" + sp.id, kind: "speeches", level, markets: mkts, title: sp.title },
     html, () => [[{ text: "Read it", url: sp.url }, openBtn("/news")]]);
 }
 async function alertMeme(r) {
