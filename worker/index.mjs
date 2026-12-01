@@ -524,6 +524,7 @@ async function runLive({ id, videoId, title, hls, test, speed }) {
   const tick = setInterval(() => liveFlush(S).catch((e) => oops("fed live save", e)), 30e3);
   const code = await new Promise((done) => ff.on("close", done));
   if (code) oops("ffmpeg", `exit ${code}: ${S.ffErr || "no message"}`);
+  stats.fedLiveLast = { id, code, bytesMB: +(S.bytes / 1e6).toFixed(1), dgMsgs: S.dgMsgs, lines: S.seq, ffErr: S.ffErr, host: (hls.match(/^https?:\/\/([^/]+)/) || [])[1], secs: Math.round((Date.now() - S.started) / 1e3) };
   clearTimeout(kill);
   try { ws.send(JSON.stringify({ type: "CloseStream" })); } catch {}
   await new Promise((r) => setTimeout(r, 4000));
@@ -567,6 +568,17 @@ async function liveTestReport(S) {
   const html = `🧪 <b>Live transcript practice run finished</b>\n${E(S.title)}: ${S.seq} lines transcribed, ${S.flagged} flagged as market-moving.`;
   for (const a of admins || []) await tg("sendMessage", { chat_id: a.chat, text: html, parse_mode: "HTML", reply_markup: kb([[openBtn("/fed-live")]]) }).catch((e) => oops("fed live report", e));
 }
+// Startup check: is the audio tool there and working? (saved in the heartbeat as stats.ffmpeg)
+function ffmpegCheck() {
+  try {
+    const p = spawn(FFMPEG, ["-version"]);
+    let out = "";
+    p.stdout.on("data", (d) => { out += d; });
+    p.on("error", (e) => { stats.ffmpeg = "missing: " + e.message + " (" + FFMPEG + ")"; });
+    p.on("close", (c) => { if (c === 0) stats.ffmpeg = out.split("\n")[0].slice(0, 80); else if (!stats.ffmpeg) stats.ffmpeg = "exit " + c; });
+  } catch (e) { stats.ffmpeg = "missing: " + e.message; }
+}
+ffmpegCheck();
 // One practice run on the Oct 28 press conference recording (4x speed). It counts as done only once a practice run
 // has finished (an end row); one cut off by a restart is started again with a fresh id.
 const PRACTICE = { id: "6407552581112", account: FL.ACCOUNT };
@@ -574,7 +586,7 @@ let practiced = false;
 async function livePractice() {
   if (!DG_KEY || live || practiced) return;
   const H = { headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY } };
-  const ends = await get(`${SB_URL}/rest/v1/open_live_ends?select=session&session=like.test-*`, H).catch(() => null);
+  const ends = await get(`${SB_URL}/rest/v1/open_live_ends?select=session&session=like.test-*&lines=gt.0`, H).catch(() => null);
   if (!ends) return; // the tables aren't there yet: try again later
   if (ends.length) { practiced = true; return; }
   practiced = true;
