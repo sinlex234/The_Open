@@ -492,7 +492,7 @@ async function fedLiveTick() {
   runLive({ id: `${v.id}-${new Date().toISOString().slice(0, 10)}`, videoId: v.id, title: video.name || "Federal Reserve live", hls, test: false }).catch((e) => { oops("fed live", e); live = null; });
 }
 async function runLive({ id, videoId, title, hls, test, speed }) {
-  live = { id, title, test, seq: 0, lines: [], sent: 0, flagged: 0, alerts: 0, aiAt: 0, started: Date.now() };
+  live = { id, title, test, seq: 0, lines: [], sent: 0, flagged: 0, alerts: 0, aiAt: 0, started: Date.now(), bytes: 0, dgMsgs: 0, ffErr: "" };
   const S = live;
   await save("open_live_sessions", [{ id, title: title.slice(0, 200), video_id: videoId, url: FL.LIVE_PAGE, test }]);
   log("FED LIVE start", id, title, test ? "(practice run)" : "");
@@ -505,20 +505,25 @@ async function runLive({ id, videoId, title, hls, test, speed }) {
   ws.onmessage = (m) => {
     try {
       const j = JSON.parse(typeof m.data === "string" ? m.data : Buffer.from(m.data).toString());
+      S.dgMsgs++;
+      if (j.type === "Error" || j.err_code) { oops("deepgram", j.description || j.err_msg || JSON.stringify(j).slice(0, 120)); return; }
       if (j.type !== "Results" || !j.is_final) return;
       addLines(liner.add(j.channel && j.channel.alternatives && j.channel.alternatives[0] && j.channel.alternatives[0].transcript, j.speech_final));
     } catch (e) { oops("deepgram message", e); }
   };
   ws.onerror = (e) => oops("deepgram", e.message || "socket error");
+  ws.onclose = (e) => { if (e.code !== 1000) oops("deepgram closed", `${e.code} ${e.reason || ""}`); };
   const args = ["-loglevel", "error", ...(speed ? ["-readrate", String(speed)] : []), "-i", hls, "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1"];
   const ff = spawn(FFMPEG, args, { stdio: ["ignore", "pipe", "pipe"] });
-  ff.stdout.on("data", (chunk) => { if (ws.readyState === 1) ws.send(chunk); else if (ws.readyState === 0) queue.push(chunk); });
-  ff.stderr.on("data", (d) => log("ffmpeg", String(d).slice(0, 200)));
+  ff.on("error", (e) => oops("ffmpeg start", e));
+  ff.stdout.on("data", (chunk) => { S.bytes += chunk.length; if (ws.readyState === 1) ws.send(chunk); else if (ws.readyState === 0) queue.push(chunk); });
+  ff.stderr.on("data", (d) => { S.ffErr = String(d).slice(0, 200); log("ffmpeg", S.ffErr); });
   const stopAt = Date.now() + 3 * 36e5;
   const kill = setTimeout(() => ff.kill("SIGTERM"), 3 * 36e5);
   // every 30 seconds: save new lines, then let the AI read them
   const tick = setInterval(() => liveFlush(S).catch((e) => oops("fed live save", e)), 30e3);
-  await new Promise((done) => ff.on("close", done));
+  const code = await new Promise((done) => ff.on("close", done));
+  if (code) oops("ffmpeg", `exit ${code}: ${S.ffErr || "no message"}`);
   clearTimeout(kill);
   try { ws.send(JSON.stringify({ type: "CloseStream" })); } catch {}
   await new Promise((r) => setTimeout(r, 4000));
@@ -562,24 +567,27 @@ async function liveTestReport(S) {
   const html = `🧪 <b>Live transcript practice run finished</b>\n${E(S.title)}: ${S.seq} lines transcribed, ${S.flagged} flagged as market-moving.`;
   for (const a of admins || []) await tg("sendMessage", { chat_id: a.chat, text: html, parse_mode: "HTML", reply_markup: kb([[openBtn("/fed-live")]]) }).catch((e) => oops("fed live report", e));
 }
-// One practice run on the Oct 28 press conference recording (4x speed), once, the first time the key is there
+// One practice run on the Oct 28 press conference recording (4x speed). It counts as done only once a practice run
+// has finished (an end row); one cut off by a restart is started again with a fresh id.
 const PRACTICE = { id: "6407552581112", account: FL.ACCOUNT };
 let practiced = false;
 async function livePractice() {
   if (!DG_KEY || live || practiced) return;
-  const have = await get(`${SB_URL}/rest/v1/open_live_sessions?select=id&id=eq.test-${PRACTICE.id}`, { headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY } }).catch(() => null);
-  if (!have) return; // the tables aren't there yet: try again later
-  if (have.length) { practiced = true; return; }
+  const H = { headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY } };
+  const ends = await get(`${SB_URL}/rest/v1/open_live_ends?select=session&session=like.test-*`, H).catch(() => null);
+  if (!ends) return; // the tables aren't there yet: try again later
+  if (ends.length) { practiced = true; return; }
   practiced = true;
   const video = await bcVideo(PRACTICE.account, PRACTICE.id);
   const hls = FL.pickHls(video.sources);
   if (!hls) throw new Error("no stream address for the practice video");
-  runLive({ id: "test-" + PRACTICE.id, videoId: PRACTICE.id, title: video.name || "FOMC Press Conference (recording)", hls, test: true, speed: 4 }).catch((e) => { oops("fed live practice", e); live = null; });
+  runLive({ id: `test-${PRACTICE.id}-${Date.now().toString(36)}`, videoId: PRACTICE.id, title: video.name || "FOMC Press Conference (recording)", hls, test: true, speed: 4 })
+    .catch((e) => { oops("fed live practice", e); live = null; practiced = false; });
 }
 
 // ---------- loop ----------
 async function beat() {
-  await save("open_beat", [{ id: new Date(Math.floor(Date.now() / 6e5) * 6e5).toISOString(), t: new Date().toISOString(), stats: { ...stats, ai: !!AI_KEY, deepgram: !!DG_KEY, liveNow: live ? { id: live.id, lines: live.seq, flags: live.flagged } : null } }]).catch((e) => log("beat", e.message));
+  await save("open_beat", [{ id: new Date(Math.floor(Date.now() / 6e5) * 6e5).toISOString(), t: new Date().toISOString(), stats: { ...stats, ai: !!AI_KEY, deepgram: !!DG_KEY, liveNow: live ? { id: live.id, lines: live.seq, flags: live.flagged, audioMB: +(live.bytes / 1e6).toFixed(1), dgMsgs: live.dgMsgs, ffErr: live.ffErr } : null } }]).catch((e) => log("beat", e.message));
 }
 function every(ms, name, fn) {
   let busy = false;
