@@ -381,10 +381,18 @@ async function handleUpdate(up) {
 // Release calls: the site saves its call when it builds the results. If that save fails, the results hand the rows
 // back and the watcher saves them (the table ignores duplicates, so saving twice is harmless).
 const relSeen = new Map(); // event key -> what happened, for the watchdog
+// ForexFactory sometimes rate-limits the watcher; the site's own calendar is the fallback
+let siteCal = [], siteCalAt = 0;
+async function releaseCalendar() {
+  const own = await ownCalendar();
+  if (own.length) return own;
+  if (Date.now() - siteCalAt > 30 * 6e4) { siteCalAt = Date.now(); siteCal = ((await get(`${SITE}/api/data?fn=calendar`).catch(() => null)) || {}).events || []; }
+  return siteCal;
+}
 async function recordTick() {
   // only around big US / euro-area releases (the hour after), so this doesn't run the site's results every minute
   const now = Date.now();
-  if (!(await ownCalendar()).some((e) => e.impact === "High" && (e.country === "USD" || e.country === "EUR") && now >= e.time && now - e.time <= 60 * 6e4)) return;
+  if (!(await releaseCalendar()).some((e) => e.impact === "High" && (e.country === "USD" || e.country === "EUR") && now >= e.time && now - e.time <= 60 * 6e4)) return;
   const d = await get(`${SITE}/api/data?fn=results&w=${Math.floor(Date.now() / 6e4)}`, { timeout: 25e3 });
   if (d.relRows && d.relRows.length) {
     const n = await save("open_relcalls", d.relRows);
