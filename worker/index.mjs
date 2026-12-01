@@ -3,15 +3,19 @@
 // Every 3 minutes: scans DexScreener for memecoins taking off, with their warning signs.
 // Every minute after a big release: makes sure the site's release calls are saved (saves them itself if not).
 // Every 15 minutes: the watchdog warns the admins on Telegram when accuracy drops under 60% or records stop saving.
+// Every minute on weekdays: checks the Fed's live page. When a broadcast is live, it transcribes it (Deepgram) and
+// the AI flags the lines that can move markets, every 30 seconds.
 // Every 2 minutes: reads new Fed and ECB speeches and statements as soon as they're posted and flags the lines
 // that can move markets. Everything is saved to Supabase, and the site shows it.
 // Settings (Railway > Variables): OPEN_SYNC_SECRET (required, same as Vercel), ANTHROPIC_API_KEY (for causes and
-// speech flags), SITE_URL (optional, defaults to the live site).
+// speech flags), DEEPGRAM_API_KEY (live Fed transcript), SITE_URL (optional, defaults to the live site).
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const L = require("./logic.js");
 const AL = require("./alerts.js");
 const WD = require("./watch.js");
+const FL = require("./fedlive.js");
+const { spawn } = require("node:child_process");
 
 const SB_URL = "https://jcuimqwbhxzwrnpukgra.supabase.co";
 const SB_KEY = "sb_publishable__TMrzNDk1EE7EZI0gv0xaQ_KyDcGH6r";
@@ -429,9 +433,126 @@ async function watchTick() {
   }
 }
 
+// ---------- live Fed transcript ----------
+const DG_KEY = process.env.DEEPGRAM_API_KEY;
+let FFMPEG = "ffmpeg"; try { FFMPEG = require("ffmpeg-static") || "ffmpeg"; } catch {}
+let live = null;                 // the broadcast being transcribed right now
+const liveChecked = new Map();   // video id -> { live, at }
+async function bcVideo(account, id) {
+  if (!bcVideo.pk || Date.now() - bcVideo.at > 6 * 36e5) {
+    const c = await get(`https://players.brightcove.net/${account}/default_default/config.json`);
+    bcVideo.pk = c.video_cloud && c.video_cloud.policy_key; bcVideo.at = Date.now();
+  }
+  return get(`https://edge.api.brightcove.com/playback/v1/accounts/${account}/videos/${id}`, { headers: { Accept: `application/json;pk=${bcVideo.pk}` } });
+}
+// New York weekday working hours (Fed events are 8 AM to 6 PM ET)
+function fedHours() {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", hourCycle: "h23" }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+  return !["Sat", "Sun"].includes(p.weekday) && +p.hour >= 8 && +p.hour < 18;
+}
+async function fedLiveTick() {
+  if (!DG_KEY || live || !fedHours()) return;
+  const v = FL.liveVideoId(await get(FL.LIVE_PAGE, { json: false }));
+  if (!v) return;
+  const c = liveChecked.get(v.id);
+  if (c && !c.live && Date.now() - c.at < 10 * 6e4) return;
+  const video = await bcVideo(v.account, v.id);
+  const isLive = FL.isLive(video);
+  liveChecked.set(v.id, { live: isLive, at: Date.now() });
+  if (!isLive) return;
+  const hls = FL.pickHls(video.sources);
+  if (!hls) { oops("fed live", "no stream address for " + v.id); return; }
+  runLive({ id: `${v.id}-${new Date().toISOString().slice(0, 10)}`, videoId: v.id, title: video.name || "Federal Reserve live", hls, test: false }).catch((e) => { oops("fed live", e); live = null; });
+}
+async function runLive({ id, videoId, title, hls, test, speed }) {
+  live = { id, title, test, seq: 0, lines: [], sent: 0, flagged: 0, alerts: 0, aiAt: 0, started: Date.now() };
+  const S = live;
+  await save("open_live_sessions", [{ id, title: title.slice(0, 200), video_id: videoId, url: FL.LIVE_PAGE, test }]);
+  log("FED LIVE start", id, title, test ? "(practice run)" : "");
+  const liner = FL.makeLiner();
+  const addLines = (arr) => arr.forEach((text) => S.lines.push({ seq: ++S.seq, t: new Date().toISOString(), text }));
+  const ws = new WebSocket("wss://api.deepgram.com/v1/listen?model=nova-3&language=en-US&encoding=linear16&sample_rate=16000&channels=1&smart_format=true&punctuate=true&endpointing=300", ["token", DG_KEY]);
+  ws.binaryType = "arraybuffer";
+  const queue = [];
+  ws.onopen = () => { while (queue.length) ws.send(queue.shift()); };
+  ws.onmessage = (m) => {
+    try {
+      const j = JSON.parse(typeof m.data === "string" ? m.data : Buffer.from(m.data).toString());
+      if (j.type !== "Results" || !j.is_final) return;
+      addLines(liner.add(j.channel && j.channel.alternatives && j.channel.alternatives[0] && j.channel.alternatives[0].transcript, j.speech_final));
+    } catch (e) { oops("deepgram message", e); }
+  };
+  ws.onerror = (e) => oops("deepgram", e.message || "socket error");
+  const args = ["-loglevel", "error", ...(speed ? ["-readrate", String(speed)] : []), "-i", hls, "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1"];
+  const ff = spawn(FFMPEG, args, { stdio: ["ignore", "pipe", "pipe"] });
+  ff.stdout.on("data", (chunk) => { if (ws.readyState === 1) ws.send(chunk); else if (ws.readyState === 0) queue.push(chunk); });
+  ff.stderr.on("data", (d) => log("ffmpeg", String(d).slice(0, 200)));
+  const stopAt = Date.now() + 3 * 36e5;
+  const kill = setTimeout(() => ff.kill("SIGTERM"), 3 * 36e5);
+  // every 30 seconds: save new lines, then let the AI read them
+  const tick = setInterval(() => liveFlush(S).catch((e) => oops("fed live save", e)), 30e3);
+  await new Promise((done) => ff.on("close", done));
+  clearTimeout(kill);
+  try { ws.send(JSON.stringify({ type: "CloseStream" })); } catch {}
+  await new Promise((r) => setTimeout(r, 4000));
+  try { ws.close(); } catch {}
+  clearInterval(tick);
+  addLines(liner.flush());
+  await liveFlush(S, true).catch((e) => oops("fed live save", e));
+  await save("open_live_ends", [{ session: id, lines: S.seq, flags: S.flagged }]).catch((e) => oops("fed live end", e));
+  log("FED LIVE end", id, S.seq, "lines,", S.flagged, "flagged", Date.now() > stopAt ? "(3-hour limit)" : "");
+  stats.fedLive = { id, lines: S.seq, flags: S.flagged, at: new Date().toISOString() };
+  if (test) await liveTestReport(S).catch((e) => oops("fed live report", e));
+  live = null;
+}
+async function liveFlush(S, last) {
+  const fresh = S.lines.slice(S.sent);
+  if (fresh.length) { await save("open_live_lines", fresh.map((l) => ({ session: S.id, seq: l.seq, t: l.t, text: l.text.slice(0, 2000) }))); S.sent += fresh.length; }
+  // the AI reads what's new since its last look, with the 4 lines before it for context
+  const from = S.aiAt, upto = S.lines.length;
+  if (!AI_KEY || upto <= from || (!last && upto - from < 2)) return;
+  S.aiAt = upto;
+  const ctx = S.lines.slice(Math.max(0, from - 4), upto);
+  const out = await ask(VOICE + `
+You are listening to a live ${S.title} for traders. Below is the newest part of the transcript, one numbered line each.
+Flag only lines that could move markets right now: hints about the next rate decision, inflation or jobs, the balance sheet, or a surprise versus what markets expect. Most lines are not worth flagging; an empty list is normal.
+Return JSON only: {"flags": [{"seq": line number, "quote": "copy the words WORD FOR WORD from that line (one sentence or part of one)", "means": "one short sentence in plain English: what it means for rates", "dir": "hawkish (higher or longer rates) or dovish (cuts) or neutral", "level": "big (a clear hint about the next move, or a surprise) or normal"}]}`,
+    ctx.map((l) => `${l.seq}. ${l.text}`).join("\n"), 900).catch((e) => { oops("fed live AI", e); return null; });
+  const flags = FL.keepFlags(out && out.flags, ctx).filter((f) => f.seq > (S.lines[from - 1] || { seq: 0 }).seq);
+  if (!flags.length) return;
+  const n = await save("open_live_flags", flags.map((f) => ({ session: S.id, ...f })));
+  S.flagged += n;
+  for (const f of flags) if (FL.shouldAlert(f, S)) {
+    S.alerts++;
+    const lean = f.dir === "hawkish" ? "leans to higher rates" : "leans to rate cuts";
+    dispatch({ key: `live:${S.id}:${f.seq}`, kind: "speeches", level: "big", markets: AL.BANK_MKTS["Federal Reserve"], title: S.title }, `🔴 <b>Live: ${E(S.title)}</b>\n“${E(f.quote)}”\n${E(f.means)} (${lean})`, () => [[openBtn("/fed-live")]]).catch((e) => oops("fed live alert", e));
+  }
+}
+// The practice run on a recording: the admins get one message with what it caught
+async function liveTestReport(S) {
+  if (!TG) return;
+  const admins = await rpc("open_admin_chats", {}).catch(() => []);
+  const html = `🧪 <b>Live transcript practice run finished</b>\n${E(S.title)}: ${S.seq} lines transcribed, ${S.flagged} flagged as market-moving.`;
+  for (const a of admins || []) await tg("sendMessage", { chat_id: a.chat, text: html, parse_mode: "HTML", reply_markup: kb([[openBtn("/fed-live")]]) }).catch((e) => oops("fed live report", e));
+}
+// One practice run on the Oct 28 press conference recording (4x speed), once, the first time the key is there
+const PRACTICE = { id: "6407552581112", account: FL.ACCOUNT };
+let practiced = false;
+async function livePractice() {
+  if (!DG_KEY || live || practiced) return;
+  const have = await get(`${SB_URL}/rest/v1/open_live_sessions?select=id&id=eq.test-${PRACTICE.id}`, { headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY } }).catch(() => null);
+  if (!have) return; // the tables aren't there yet: try again later
+  if (have.length) { practiced = true; return; }
+  practiced = true;
+  const video = await bcVideo(PRACTICE.account, PRACTICE.id);
+  const hls = FL.pickHls(video.sources);
+  if (!hls) throw new Error("no stream address for the practice video");
+  runLive({ id: "test-" + PRACTICE.id, videoId: PRACTICE.id, title: video.name || "FOMC Press Conference (recording)", hls, test: true, speed: 4 }).catch((e) => { oops("fed live practice", e); live = null; });
+}
+
 // ---------- loop ----------
 async function beat() {
-  await save("open_beat", [{ id: new Date(Math.floor(Date.now() / 6e5) * 6e5).toISOString(), t: new Date().toISOString(), stats: { ...stats, ai: !!AI_KEY } }]).catch((e) => log("beat", e.message));
+  await save("open_beat", [{ id: new Date(Math.floor(Date.now() / 6e5) * 6e5).toISOString(), t: new Date().toISOString(), stats: { ...stats, ai: !!AI_KEY, deepgram: !!DG_KEY, liveNow: live ? { id: live.id, lines: live.seq, flags: live.flagged } : null } }]).catch((e) => log("beat", e.message));
 }
 function every(ms, name, fn) {
   let busy = false;
@@ -450,5 +571,7 @@ every(60e3, "records", recordTick);
 every(15 * 60e3, "watchdog", watchTick);
 every(5 * 60e3, "summary", summaryTick);
 every(20e3, "tests", testTick);
+every(60e3, "fed live", fedLiveTick);
+every(10 * 60e3, "fed live practice", livePractice);
 botLoop();
 process.on("unhandledRejection", (e) => { oops("unhandled", e); log("unhandled", e && e.message); });

@@ -3164,6 +3164,44 @@ async function levelRows() {
 }
 
 
+// ---------- Live from the Fed: the transcript as it's spoken, with the market-moving lines flagged ----------
+const FL_DIR = { hawkish: ['Hawkish', 'Leans to higher rates for longer'], dovish: ['Dovish', 'Leans to rate cuts'], neutral: ['Neutral', 'No clear lean on rates'] };
+let flPoll = null;
+PAGES['fed-live'] = () => {
+  layout(`<div class="fl-page"><h1 class="page-h">Live from the Fed</h1>
+    <p class="page-intro">When the Fed goes live (rate decisions and the chair’s press conference), the transcript shows up here as it’s spoken. Lines that could move markets are flagged and explained in plain English.</p>
+    <div id="flBody">${skel(5)}</div></div>`);
+  clearInterval(flPoll);
+  const draw = async (force) => {
+    const el = $('#flBody'); if (!el) { clearInterval(flPoll); return; }
+    let d; try { d = await api('fedlive', force ? 0 : 8e3); } catch { el.innerHTML = '<p class="muted">Couldn’t load the transcript. It will try again in a moment.</p>'; return; }
+    const S = d.session || (plan.admin ? d.practice : null);
+    if (!S) { el.innerHTML = `<div class="fl-empty"><p><b>Nothing live right now.</b> The next Fed press conference is on the <a href="/calendar">calendar</a>. Turn on speech alerts in <a href="/alerts">Alerts</a> to get the big lines on Telegram the moment they’re said.</p></div>`; return; }
+    const flags = new Map(S.flags.map(f => [f.seq, f]));
+    const atBottom = window.innerHeight + window.scrollY > document.body.scrollHeight - 160;
+    const when = S.ended ? `Ended ${fmtTime(Date.parse(S.ended))}` : S.live ? 'Live now' : `Started ${fmtTime(Date.parse(S.started))}`;
+    el.innerHTML = `
+      <div class="fl-head">${S.live ? '<span class="ls-dot"></span>' : ''}<div><b>${esc(S.title)}</b><span>${S.test ? 'Practice run on a recording (only admins see this) · ' : ''}${when} · ${S.lines.length} lines</span></div></div>
+      <section class="fl-keys"><h2 class="sec">Key lines</h2>${S.flags.length ? `<ol class="fl-klist">${S.flags.slice().reverse().map(f => `<li class="fl-k ${f.dir}"><a href="#fl${f.seq}"><q>${esc(f.quote)}</q></a><span><b>${FL_DIR[f.dir][0]}${f.level === 'big' ? ' · Big' : ''}.</b> ${esc(f.means)}</span></li>`).join('')}</ol>` : `<p class="muted">${S.live ? 'Nothing market-moving yet. Most of a press conference isn’t.' : 'Nothing was flagged as market-moving.'}</p>`}</section>
+      <section class="fl-tx"><h2 class="sec">Transcript</h2><div class="fl-lines">${S.lines.map(l => { const f = flags.get(l.seq); return `<p id="fl${l.seq}" class="${f ? 'fl-hit ' + f.dir : ''}"><time>${fmtTime(Date.parse(l.t))}</time>${esc(l.text)}</p>`; }).join('')}</div>
+      <p class="sc-fine">Transcribed automatically as it’s spoken, so a word can be off. Flagged quotes are checked word for word against the transcript. Education, not advice.</p></section>`;
+    if (S.live && atBottom && !force) window.scrollTo({ top: document.body.scrollHeight });
+    if (!S.live) clearInterval(flPoll);
+  };
+  draw(true);
+  flPoll = setInterval(() => draw(false), 10e3);
+};
+// The live bar on every page while the Fed is live
+async function fedLiveBar() {
+  let d; try { d = await api('fedlive', 20e3); } catch { return; }
+  const S = d && d.session, on = S && S.live;
+  let bar = $('#flBar');
+  if (!on) { if (bar) bar.parentNode.remove(); return; }
+  if (!bar) { const w = document.createElement('div'); w.className = 'wrap fl-wrap'; w.innerHTML = '<a id="flBar" class="fl-bar" href="/fed-live"></a>'; const at = $('#released') || main; at.parentNode.insertBefore(w, at); bar = $('#flBar'); }
+  const big = S.flags.filter(f => f.level === 'big').length;
+  bar.innerHTML = `<span class="ls-dot"></span><span class="fl-bar-tx"><b>Live: ${esc(S.title)}</b> ${S.flags.length ? `· ${S.flags.length} key line${S.flags.length === 1 ? '' : 's'} so far${big ? `, ${big} big` : ''}` : '· transcript as it’s spoken'}</span><span class="fl-bar-go">Read along</span>`;
+}
+
 // ---------- Live: livestreams, the floating player and the release room ----------
 // Only red (high-impact) events for the user's currencies get a stream or a release room.
 const LS = { ch: {}, cal: [], room: null, tick: null, loaded: false };
@@ -3583,6 +3621,7 @@ initMe(() => {
   new MutationObserver(() => { if (LS.loaded && main.querySelector('.ff-row[data-k]:not([data-lsd])')) { main.querySelectorAll('.ff-row[data-k]').forEach(r => r.dataset.lsd = 1); lsMarkCalendar(); } if (WATCH.d) { const w = main.querySelector('#mvStrip:not([data-done]), #spSec:not([data-done]), #mRadar:not([data-done])'); if (w) { main.querySelectorAll('#mvStrip, #spSec, #mRadar').forEach(x => x.dataset.done = 1); renderWatch(); } } if (TH.loaded) { if (main.querySelector('[data-id]:not([data-thd])')) markThreads(); const st = $('#thStrip'); if (st && st.hidden && TH.list.length && !st.dataset.done) { st.dataset.done = 1; renderThreadStrip(); } } }).observe(main, { childList: true, subtree: true });
   loadThreads(); setInterval(() => { if (document.visibilityState === 'visible') loadThreads(); }, 5 * 60e3);
   loadWatch(); setInterval(() => { if (document.visibilityState === 'visible') loadWatch(); }, 60e3);
+  fedLiveBar(); setInterval(() => { if (document.visibilityState === 'visible') fedLiveBar(); }, 60e3);
   api('calendar', 10 * 60e3).then(d => { calendarCache = d.events; }).catch(() => {});
   startAlerts({ threads: () => TH.list, openThread, calendar: () => (LS.cal && LS.cal.length ? LS.cal : calendarCache), live: lsFor, open: x => { if (x.kind === 'stream') { const ch = lsChan(x.src); openPlayer(x.src, { title: `${x.ev.name || x.ev.title} · ${ch.name}` }); } else openRoom(x); }, wire: () => api('wire?section=all', 60e3).then(d => d.items), levels: levelRows });
 });

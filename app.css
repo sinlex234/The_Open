@@ -2020,3 +2020,34 @@ img,svg,video,canvas,iframe,table{max-width:100%}
 .t-more-below .outlook{grid-template-columns:repeat(auto-fill,minmax(15rem,1fr))}
 .t-more-below .tabset .mgrid{grid-template-columns:repeat(auto-fill,minmax(17rem,1fr))}
 a.pill.paused{text-decoration:none}
+/* Live from the Fed */
+.fl-page{max-width:52rem}
+.fl-head{display:flex;align-items:center;gap:0.75rem;padding:0.875rem 1rem;border:1px solid var(--rule);border-radius:var(--r);background:var(--panel);margin-bottom:1.5rem}
+.fl-head div{display:flex;flex-direction:column;gap:0.125rem;min-width:0}
+.fl-head b{font-weight:600;color:var(--ink)}
+.fl-head span{font-size:0.8125rem;color:var(--ink-3)}
+.fl-keys{margin-bottom:1.75rem}
+.fl-klist{list-style:none;margin:0;padding:0;display:grid;gap:0.625rem}
+.fl-k{border-left:2px solid var(--rule-2);padding:0.125rem 0 0.125rem 0.875rem;display:flex;flex-direction:column;gap:0.25rem}
+.fl-k.hawkish{border-left-color:var(--down)}
+.fl-k.dovish{border-left-color:var(--up)}
+.fl-k a{text-decoration:none}
+.fl-k q{font:italic 400 0.9375rem/1.5 var(--sans);color:var(--ink)}
+.fl-k span{font-size:0.8438rem;line-height:1.5;color:var(--ink-2)}
+.fl-k span b{color:var(--ink);font-weight:600}
+.fl-lines{display:flex;flex-direction:column;gap:0.125rem;border-top:1px solid var(--rule);padding-top:0.75rem}
+.fl-lines p{margin:0;padding:0.375rem 0.625rem;border-radius:var(--r-sm);font-size:0.9375rem;line-height:1.6;color:var(--ink-2);display:grid;grid-template-columns:4.25rem 1fr;gap:0.75rem;scroll-margin-top:6rem}
+.fl-lines time{font:400 0.75rem/1.9 var(--mono);color:var(--ink-3)}
+.fl-lines p.fl-hit{color:var(--ink);background:var(--panel-2)}
+.fl-lines p.fl-hit.hawkish{box-shadow:inset 2px 0 0 var(--down)}
+.fl-lines p.fl-hit.dovish{box-shadow:inset 2px 0 0 var(--up)}
+.fl-lines p.fl-hit.neutral{box-shadow:inset 2px 0 0 var(--acc)}
+.fl-empty{padding:1rem 1.125rem;border:1px dashed var(--rule-2);border-radius:var(--r);color:var(--ink-2)}
+.fl-empty p{margin:0}
+.fl-wrap{padding-top:0.75rem}
+.fl-bar{display:flex;align-items:center;gap:0.625rem;padding:0.5rem 0.875rem;border:1px solid rgba(244,63,94,.35);border-radius:0.75rem;background:var(--down-bg);color:var(--ink-2);font-size:0.8438rem;text-decoration:none}
+.fl-bar b{color:var(--ink);font-weight:600}
+.fl-bar-tx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fl-bar-go{flex:none;color:var(--ink);font-weight:500}
+@media (max-width:640px){.fl-lines p{grid-template-columns:1fr;gap:0}.fl-lines time{line-height:1.4}}
+body:has(main[data-page="fed-live"]) .fl-wrap{display:none}

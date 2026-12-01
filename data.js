@@ -3504,6 +3504,33 @@ async function buildPulse() {
   const relLog = justOut ? await memo("results:cron", 60e3, () => build16()).then((x) => x && x.relLog).catch((e) => "release calls not logged: " + String(e.message || e).slice(0, 80)) : "no release";
   return { reads: reads.map(({ stories: st, ...r }) => ({ ...r, stories: st.map(({ wt, ...s }) => s) })), next: Math.floor(now / 6e4) * 6e4 + 6e4, aiStatus, log, dayLog, relLog, updated: now };
 }
+// ---------- Live from the Fed: the transcript the watcher writes while a Fed broadcast is live ----------
+// Returns the broadcast to show: one live right now, else the latest real one from the last 24 hours, plus the
+// latest practice run (the page shows that one to admins only).
+async function liveSession(id) {
+  const [lines, flags, end] = await Promise.all([
+    sb(`open_live_lines?select=seq,t,text&session=eq.${encodeURIComponent(id)}&order=seq.asc&limit=1500`),
+    sb(`open_live_flags?select=seq,quote,means,dir,level&session=eq.${encodeURIComponent(id)}&order=seq.asc`),
+    sb(`open_live_ends?select=ended_at&session=eq.${encodeURIComponent(id)}`)
+  ]);
+  return { lines, flags, ended: end[0] ? end[0].ended_at : null };
+}
+async function buildFedLive() {
+  let rows;
+  try { rows = await sb("open_live_sessions?select=id,title,test,started_at&order=started_at.desc&limit=20"); }
+  catch (e) { return { ready: false, session: null, practice: null, updated: Date.now() }; }
+  const real = rows.find((r) => !r.test && Date.now() - Date.parse(r.started_at) < 24 * 36e5);
+  const test = rows.find((r) => r.test);
+  const pack = async (r) => {
+    if (!r) return null;
+    const d = await liveSession(r.id);
+    const lastAt = d.lines.length ? Date.parse(d.lines[d.lines.length - 1].t) : Date.parse(r.started_at);
+    return { id: r.id, title: r.title, test: r.test, started: r.started_at, ended: d.ended, live: !d.ended && Date.now() - lastAt < 10 * 6e4, lines: d.lines, flags: d.flags };
+  };
+  const [session, practice] = await Promise.all([pack(real), pack(test)]);
+  return { ready: true, session, practice, updated: Date.now() };
+}
+
 // ---------- Accuracy guard (Nov 30): nothing the site calls stays up if it's right under 60% of the time ----------
 // A "lean" is counted once: the same market leaning the same way across back-to-back 5-minute reads (gaps up to
 // 15 minutes) is one lean, graded from its first read. Counting every 5-minute repeat made long right or wrong runs
@@ -4607,6 +4634,7 @@ var ROUTES = {
   pulse: [() => buildPulse(), 90],
   pulsescore: [() => buildPulseScore(), 300],
   guard: [() => guardGet(), 300],
+  fedlive: [() => buildFedLive(), 10],
   dayscore: [() => buildDayScore(), 300],
   streams: [() => buildStreams(), 90],
   callaudit: [() => buildCallAudit(), 600]
