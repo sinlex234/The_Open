@@ -498,22 +498,36 @@ async function runLive({ id, videoId, title, srcs, test, speed }) {
   log("FED LIVE start", id, title, test ? "(practice run)" : "");
   const liner = FL.makeLiner();
   const addLines = (arr) => arr.forEach((text) => S.lines.push({ seq: ++S.seq, t: new Date().toISOString(), text }));
-  const ws = new WebSocket("wss://api.deepgram.com/v1/listen?model=nova-3&language=en-US&encoding=linear16&sample_rate=16000&channels=1&smart_format=true&punctuate=true&endpointing=300", ["token", DG_KEY]);
-  ws.binaryType = "arraybuffer";
+  // Deepgram connection; if it drops while audio is still coming, a new one is opened (up to 30 times)
   const queue = [];
-  ws.onopen = () => { while (queue.length) ws.send(queue.shift()); };
-  ws.onmessage = (m) => {
-    try {
-      const j = JSON.parse(typeof m.data === "string" ? m.data : Buffer.from(m.data).toString());
-      S.dgMsgs++;
-      if (j.type === "Error" || j.err_code) { oops("deepgram", j.description || j.err_msg || JSON.stringify(j).slice(0, 120)); return; }
-      if (j.type !== "Results" || !j.is_final) return;
-      addLines(liner.add(j.channel && j.channel.alternatives && j.channel.alternatives[0] && j.channel.alternatives[0].transcript, j.speech_final));
-    } catch (e) { oops("deepgram message", e); }
+  let ws = null, finishing = false, dgClosed;
+  const dgDone = new Promise((r) => { dgClosed = r; });
+  S.dgCloses = [];
+  const openDG = () => {
+    const sock = new WebSocket("wss://api.deepgram.com/v1/listen?model=nova-3&language=en-US&encoding=linear16&sample_rate=16000&channels=1&smart_format=true&punctuate=true&endpointing=300", ["token", DG_KEY]);
+    sock.binaryType = "arraybuffer";
+    sock.onopen = () => { while (queue.length && sock.readyState === 1) sock.send(queue.shift()); };
+    sock.onmessage = (m) => {
+      try {
+        const j = JSON.parse(typeof m.data === "string" ? m.data : Buffer.from(m.data).toString());
+        S.dgMsgs++;
+        if (j.type === "Error" || j.err_code) { oops("deepgram", j.description || j.err_msg || JSON.stringify(j).slice(0, 120)); return; }
+        if (j.type !== "Results" || !j.is_final) return;
+        addLines(liner.add(j.channel && j.channel.alternatives && j.channel.alternatives[0] && j.channel.alternatives[0].transcript, j.speech_final));
+      } catch (e) { oops("deepgram message", e); }
+    };
+    sock.onerror = (e) => oops("deepgram", e.message || "socket error");
+    sock.onclose = (e) => {
+      S.dgCloses.push(`${Math.round((Date.now() - S.started) / 1e3)}s:${e.code}${e.reason ? " " + String(e.reason).slice(0, 60) : ""}`);
+      if (finishing) { dgClosed(); return; }
+      oops("deepgram closed", `${e.code} ${e.reason || ""} (reconnecting)`);
+      if (S.dgCloses.length > 30) { dgClosed(); return; }
+      setTimeout(() => { if (!finishing) ws = openDG(); else dgClosed(); }, 1000);
+    };
+    return sock;
   };
-  ws.onerror = (e) => oops("deepgram", e.message || "socket error");
-  let dgClosed; const dgDone = new Promise((r) => { dgClosed = r; });
-  ws.onclose = (e) => { if (e.code !== 1000) oops("deepgram closed", `${e.code} ${e.reason || ""}`); dgClosed(); };
+  ws = openDG();
+  const sendAudio = (chunk) => { if (ws.readyState === 1) ws.send(chunk); else { queue.push(chunk); if (queue.length > 4000) queue.shift(); } };
   const stopAt = Date.now() + 3 * 36e5;
   const kill = setTimeout(() => { if (S.ff) S.ff.kill("SIGTERM"); }, 3 * 36e5 + 6e4);
   // every 30 seconds: save new lines, then let the AI read them
@@ -524,7 +538,7 @@ async function runLive({ id, videoId, title, srcs, test, speed }) {
   S.ff = ff;
   ff.on("error", (e) => { S.ffErr = "start: " + e.message; oops("ffmpeg start", e); });
   ff.stdin.on("error", () => {}); // ffmpeg closing early shows up as its exit code
-  ff.stdout.on("data", (chunk) => { S.bytes += chunk.length; if (ws.readyState === 1) ws.send(chunk); else if (ws.readyState === 0) queue.push(chunk); });
+  ff.stdout.on("data", (chunk) => { S.bytes += chunk.length; sendAudio(chunk); });
   ff.stderr.on("data", (d) => { S.ffErr = String(d).slice(0, 200); log("ffmpeg", S.ffErr); });
   const closed = new Promise((done) => ff.on("close", (c, sig) => done(c == null ? "signal " + sig : c)));
   S.pump = await FL.hlsPump(srcs.find((u) => /m3u8/i.test(u)) || srcs[0], ff.stdin, { speed, stop: () => Date.now() > stopAt || ff.exitCode != null, S, ua: UA }).catch((e) => { oops("fed live stream", e); return { error: e.message }; });
@@ -532,11 +546,12 @@ async function runLive({ id, videoId, title, srcs, test, speed }) {
   const code = await closed;
   const tries = [{ host: (srcs[0].match(/^https?:\/\/([^/]+)/) || [])[1], code, pump: S.pump, err: S.ffErr.slice(0, 120) }];
   if (code) oops("ffmpeg", `exit ${code}: ${S.ffErr || "no message"}`);
-  stats.fedLiveLast = { id, code, bytesMB: +(S.bytes / 1e6).toFixed(1), dgMsgs: S.dgMsgs, lines: S.seq, tries, secs: Math.round((Date.now() - S.started) / 1e3) };
+  stats.fedLiveLast = { id, code, bytesMB: +(S.bytes / 1e6).toFixed(1), dgMsgs: S.dgMsgs, dgCloses: S.dgCloses.slice(0, 10), lines: S.seq, tries, secs: Math.round((Date.now() - S.started) / 1e3) };
   clearTimeout(kill);
   // Deepgram may still be working through audio it was sent (a practice run sends it faster than real time):
   // ask it to finish, then wait until it has sent everything and hung up (up to 15 minutes)
-  try { ws.send(JSON.stringify({ type: "CloseStream" })); } catch {}
+  finishing = true;
+  try { if (ws.readyState === 1) ws.send(JSON.stringify({ type: "CloseStream" })); else dgClosed(); } catch { dgClosed(); }
   await Promise.race([dgDone, new Promise((r) => setTimeout(r, 15 * 6e4))]);
   try { ws.close(); } catch {}
   clearInterval(tick);
@@ -574,7 +589,7 @@ Return JSON only: {"flags": [{"seq": line number, "quote": "copy the words WORD 
 }
 // The practice run on a recording: the admins get one message with what it caught
 async function liveTestReport(S) {
-  if (!TG || !S.seq) return; // a run that got nothing is retried, not reported
+  if (!TG || S.seq <= 40) return; // a run that got (almost) nothing is retried, not reported
   const admins = await rpc("open_admin_chats", {}).catch(() => []);
   const html = `🧪 <b>Live transcript practice run finished</b>\n${E(S.title)}: ${S.seq} lines transcribed, ${S.flagged} flagged as market-moving.`;
   for (const a of admins || []) await tg("sendMessage", { chat_id: a.chat, text: html, parse_mode: "HTML", reply_markup: kb([[openBtn("/fed-live")]]) }).catch((e) => oops("fed live report", e));
@@ -590,10 +605,10 @@ function ffmpegCheck() {
   } catch (e) { stats.ffmpeg = "missing: " + e.message; }
 }
 ffmpegCheck();
-// One practice run on the Oct 28 press conference recording (4x speed). It counts as done only once a practice run
+// One practice run on the Oct 28 press conference recording, at normal speed like a real broadcast. It counts as done only once a practice run
 // has finished (an end row); one cut off by a restart is started again with a fresh id.
 // v2: the first finished run (Dec 1) lost most of its transcript by hanging up on Deepgram too early
-const PRACTICE = { id: "6407552581112", account: FL.ACCOUNT, v: "v2" };
+const PRACTICE = { id: "6407552581112", account: FL.ACCOUNT, v: "v3" };
 let practiceTries = 0;
 let practiced = false;
 async function livePractice() {
@@ -607,7 +622,7 @@ async function livePractice() {
   const srcs = FL.pickSources(video.sources);
   if (!srcs.length) throw new Error("no stream address for the practice video");
   practiceTries++;
-  runLive({ id: `test-${PRACTICE.id}-${PRACTICE.v}-${Date.now().toString(36)}`, videoId: PRACTICE.id, title: video.name || "FOMC Press Conference (recording)", srcs, test: true, speed: 4 })
+  runLive({ id: `test-${PRACTICE.id}-${PRACTICE.v}-${Date.now().toString(36)}`, videoId: PRACTICE.id, title: video.name || "FOMC Press Conference (recording)", srcs, test: true, speed: 1 })
     .catch((e) => { oops("fed live practice", e); live = null; practiced = false; });
 }
 
