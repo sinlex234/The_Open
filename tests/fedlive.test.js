@@ -48,3 +48,22 @@ test("rule 4: only big, one-sided lines alert, at most 3 a broadcast, never on a
   assert.equal(F.shouldAlert({ level: "normal", dir: "hawkish" }, { test: false }), false);
   assert.equal(F.shouldAlert({ level: "big", dir: "neutral" }, { test: false }), false);
 });
+
+test("stream addresses: live HLS first, then the smallest MP4 (recordings only)", () => {
+  const src = [{ type: "application/x-mpegURL", src: "http://a/m.m3u8" }, { type: "application/x-mpegURL", src: "https://a/m.m3u8" }, { container: "MP4", src: "https://a/big.mp4", size: 900 }, { container: "MP4", src: "https://a/small.mp4", size: 100 }, { type: "application/dash+xml", src: "https://a/d.mpd" }];
+  assert.deepEqual(F.pickSources(src), ["https://a/m.m3u8", "https://a/small.mp4"]);
+  assert.deepEqual(F.pickSources([{ type: "application/x-mpegURL", src: "https://live/x.m3u8" }]), ["https://live/x.m3u8"]);
+});
+
+test("stream reading: smallest stream or the audio-only one, then its segments in order", () => {
+  const master = `#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1280x720\nhi/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=400000,RESOLUTION=416x234\nlo/index.m3u8\n`;
+  assert.equal(F.pickVariant(master, "https://a.net/x/master.m3u8"), "https://a.net/x/lo/index.m3u8");
+  const withAudio = `#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="en",DEFAULT=YES,URI="aud/en.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=400000,AUDIO="a"\nlo.m3u8\n`;
+  assert.equal(F.pickVariant(withAudio, "https://a.net/x/m.m3u8"), "https://a.net/x/aud/en.m3u8");
+  assert.equal(F.pickVariant("#EXTM3U\n#EXTINF:6,\ns1.ts\n", "https://a.net/m.m3u8"), null, "already a media playlist");
+  const media = F.parseMedia(`#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:41\n#EXT-X-MAP:URI="init.mp4"\n#EXTINF:6.0,\nseg41.m4s\n#EXTINF:5.5,\nhttps://cdn.b/seg42.m4s\n#EXT-X-ENDLIST\n`, "https://a.net/p/media.m3u8");
+  assert.equal(media.init, "https://a.net/p/init.mp4");
+  assert.deepEqual(media.segments.map((x) => [x.seq, x.dur, x.url]), [[41, 6, "https://a.net/p/seg41.m4s"], [42, 5.5, "https://cdn.b/seg42.m4s"]]);
+  assert.equal(media.end, true);
+  assert.equal(F.parseMedia(`#EXT-X-KEY:METHOD=AES-128,URI="k"\n#EXTINF:6,\na.ts\n`, "https://a/").key, "AES-128");
+});

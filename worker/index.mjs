@@ -487,11 +487,11 @@ async function fedLiveTick() {
   const isLive = FL.isLive(video);
   liveChecked.set(v.id, { live: isLive, at: Date.now() });
   if (!isLive) return;
-  const hls = FL.pickHls(video.sources);
-  if (!hls) { oops("fed live", "no stream address for " + v.id); return; }
-  runLive({ id: `${v.id}-${new Date().toISOString().slice(0, 10)}`, videoId: v.id, title: video.name || "Federal Reserve live", hls, test: false }).catch((e) => { oops("fed live", e); live = null; });
+  const srcs = FL.pickSources(video.sources);
+  if (!srcs.length) { oops("fed live", "no stream address for " + v.id); return; }
+  runLive({ id: `${v.id}-${new Date().toISOString().slice(0, 10)}`, videoId: v.id, title: video.name || "Federal Reserve live", srcs, test: false }).catch((e) => { oops("fed live", e); live = null; });
 }
-async function runLive({ id, videoId, title, hls, test, speed }) {
+async function runLive({ id, videoId, title, srcs, test, speed }) {
   live = { id, title, test, seq: 0, lines: [], sent: 0, flagged: 0, alerts: 0, aiAt: 0, started: Date.now(), bytes: 0, dgMsgs: 0, ffErr: "" };
   const S = live;
   await save("open_live_sessions", [{ id, title: title.slice(0, 200), video_id: videoId, url: FL.LIVE_PAGE, test }]);
@@ -513,18 +513,25 @@ async function runLive({ id, videoId, title, hls, test, speed }) {
   };
   ws.onerror = (e) => oops("deepgram", e.message || "socket error");
   ws.onclose = (e) => { if (e.code !== 1000) oops("deepgram closed", `${e.code} ${e.reason || ""}`); };
-  const args = ["-loglevel", "error", ...(speed ? ["-readrate", String(speed)] : []), "-i", hls, "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1"];
-  const ff = spawn(FFMPEG, args, { stdio: ["ignore", "pipe", "pipe"] });
-  ff.on("error", (e) => oops("ffmpeg start", e));
-  ff.stdout.on("data", (chunk) => { S.bytes += chunk.length; if (ws.readyState === 1) ws.send(chunk); else if (ws.readyState === 0) queue.push(chunk); });
-  ff.stderr.on("data", (d) => { S.ffErr = String(d).slice(0, 200); log("ffmpeg", S.ffErr); });
   const stopAt = Date.now() + 3 * 36e5;
-  const kill = setTimeout(() => ff.kill("SIGTERM"), 3 * 36e5);
+  const kill = setTimeout(() => { if (S.ff) S.ff.kill("SIGTERM"); }, 3 * 36e5 + 6e4);
   // every 30 seconds: save new lines, then let the AI read them
   const tick = setInterval(() => liveFlush(S).catch((e) => oops("fed live save", e)), 30e3);
-  const code = await new Promise((done) => ff.on("close", done));
+  // the audio: the watcher reads the stream itself and hands ffmpeg the raw bytes (ffmpeg only decodes)
+  const args = ["-loglevel", "error", "-i", "pipe:0", "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1"];
+  const ff = spawn(FFMPEG, args, { stdio: ["pipe", "pipe", "pipe"] });
+  S.ff = ff;
+  ff.on("error", (e) => { S.ffErr = "start: " + e.message; oops("ffmpeg start", e); });
+  ff.stdin.on("error", () => {}); // ffmpeg closing early shows up as its exit code
+  ff.stdout.on("data", (chunk) => { S.bytes += chunk.length; if (ws.readyState === 1) ws.send(chunk); else if (ws.readyState === 0) queue.push(chunk); });
+  ff.stderr.on("data", (d) => { S.ffErr = String(d).slice(0, 200); log("ffmpeg", S.ffErr); });
+  const closed = new Promise((done) => ff.on("close", (c, sig) => done(c == null ? "signal " + sig : c)));
+  S.pump = await FL.hlsPump(srcs.find((u) => /m3u8/i.test(u)) || srcs[0], ff.stdin, { speed, stop: () => Date.now() > stopAt || ff.exitCode != null, S, ua: UA }).catch((e) => { oops("fed live stream", e); return { error: e.message }; });
+  try { ff.stdin.end(); } catch {}
+  const code = await closed;
+  const tries = [{ host: (srcs[0].match(/^https?:\/\/([^/]+)/) || [])[1], code, pump: S.pump, err: S.ffErr.slice(0, 120) }];
   if (code) oops("ffmpeg", `exit ${code}: ${S.ffErr || "no message"}`);
-  stats.fedLiveLast = { id, code, bytesMB: +(S.bytes / 1e6).toFixed(1), dgMsgs: S.dgMsgs, lines: S.seq, ffErr: S.ffErr, host: (hls.match(/^https?:\/\/([^/]+)/) || [])[1], secs: Math.round((Date.now() - S.started) / 1e3) };
+  stats.fedLiveLast = { id, code, bytesMB: +(S.bytes / 1e6).toFixed(1), dgMsgs: S.dgMsgs, lines: S.seq, tries, secs: Math.round((Date.now() - S.started) / 1e3) };
   clearTimeout(kill);
   try { ws.send(JSON.stringify({ type: "CloseStream" })); } catch {}
   await new Promise((r) => setTimeout(r, 4000));
@@ -591,15 +598,15 @@ async function livePractice() {
   if (ends.length) { practiced = true; return; }
   practiced = true;
   const video = await bcVideo(PRACTICE.account, PRACTICE.id);
-  const hls = FL.pickHls(video.sources);
-  if (!hls) throw new Error("no stream address for the practice video");
-  runLive({ id: `test-${PRACTICE.id}-${Date.now().toString(36)}`, videoId: PRACTICE.id, title: video.name || "FOMC Press Conference (recording)", hls, test: true, speed: 4 })
+  const srcs = FL.pickSources(video.sources);
+  if (!srcs.length) throw new Error("no stream address for the practice video");
+  runLive({ id: `test-${PRACTICE.id}-${Date.now().toString(36)}`, videoId: PRACTICE.id, title: video.name || "FOMC Press Conference (recording)", srcs, test: true, speed: 4 })
     .catch((e) => { oops("fed live practice", e); live = null; practiced = false; });
 }
 
 // ---------- loop ----------
 async function beat() {
-  await save("open_beat", [{ id: new Date(Math.floor(Date.now() / 6e5) * 6e5).toISOString(), t: new Date().toISOString(), stats: { ...stats, ai: !!AI_KEY, deepgram: !!DG_KEY, liveNow: live ? { id: live.id, lines: live.seq, flags: live.flagged, audioMB: +(live.bytes / 1e6).toFixed(1), dgMsgs: live.dgMsgs, ffErr: live.ffErr } : null } }]).catch((e) => log("beat", e.message));
+  await save("open_beat", [{ id: new Date(Math.floor(Date.now() / 6e5) * 6e5).toISOString(), t: new Date().toISOString(), stats: { ...stats, ai: !!AI_KEY, deepgram: !!DG_KEY, liveNow: live ? { id: live.id, lines: live.seq, flags: live.flagged, segs: live.segs || 0, audioMB: +(live.bytes / 1e6).toFixed(1), dgMsgs: live.dgMsgs, ffErr: live.ffErr } : null } }]).catch((e) => log("beat", e.message));
 }
 function every(ms, name, fn) {
   let busy = false;
