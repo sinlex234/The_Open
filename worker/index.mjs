@@ -512,7 +512,8 @@ async function runLive({ id, videoId, title, srcs, test, speed }) {
     } catch (e) { oops("deepgram message", e); }
   };
   ws.onerror = (e) => oops("deepgram", e.message || "socket error");
-  ws.onclose = (e) => { if (e.code !== 1000) oops("deepgram closed", `${e.code} ${e.reason || ""}`); };
+  let dgClosed; const dgDone = new Promise((r) => { dgClosed = r; });
+  ws.onclose = (e) => { if (e.code !== 1000) oops("deepgram closed", `${e.code} ${e.reason || ""}`); dgClosed(); };
   const stopAt = Date.now() + 3 * 36e5;
   const kill = setTimeout(() => { if (S.ff) S.ff.kill("SIGTERM"); }, 3 * 36e5 + 6e4);
   // every 30 seconds: save new lines, then let the AI read them
@@ -533,8 +534,10 @@ async function runLive({ id, videoId, title, srcs, test, speed }) {
   if (code) oops("ffmpeg", `exit ${code}: ${S.ffErr || "no message"}`);
   stats.fedLiveLast = { id, code, bytesMB: +(S.bytes / 1e6).toFixed(1), dgMsgs: S.dgMsgs, lines: S.seq, tries, secs: Math.round((Date.now() - S.started) / 1e3) };
   clearTimeout(kill);
+  // Deepgram may still be working through audio it was sent (a practice run sends it faster than real time):
+  // ask it to finish, then wait until it has sent everything and hung up (up to 15 minutes)
   try { ws.send(JSON.stringify({ type: "CloseStream" })); } catch {}
-  await new Promise((r) => setTimeout(r, 4000));
+  await Promise.race([dgDone, new Promise((r) => setTimeout(r, 15 * 6e4))]);
   try { ws.close(); } catch {}
   clearInterval(tick);
   addLines(liner.flush());
@@ -543,6 +546,7 @@ async function runLive({ id, videoId, title, srcs, test, speed }) {
   log("FED LIVE end", id, S.seq, "lines,", S.flagged, "flagged", Date.now() > stopAt ? "(3-hour limit)" : "");
   stats.fedLive = { id, lines: S.seq, flags: S.flagged, at: new Date().toISOString() };
   if (test) await liveTestReport(S).catch((e) => oops("fed live report", e));
+  if (test && S.seq <= 40) practiced = false; // too little came through: try again (at most 3 times)
   live = null;
 }
 async function liveFlush(S, last) {
@@ -570,7 +574,7 @@ Return JSON only: {"flags": [{"seq": line number, "quote": "copy the words WORD 
 }
 // The practice run on a recording: the admins get one message with what it caught
 async function liveTestReport(S) {
-  if (!TG) return;
+  if (!TG || !S.seq) return; // a run that got nothing is retried, not reported
   const admins = await rpc("open_admin_chats", {}).catch(() => []);
   const html = `🧪 <b>Live transcript practice run finished</b>\n${E(S.title)}: ${S.seq} lines transcribed, ${S.flagged} flagged as market-moving.`;
   for (const a of admins || []) await tg("sendMessage", { chat_id: a.chat, text: html, parse_mode: "HTML", reply_markup: kb([[openBtn("/fed-live")]]) }).catch((e) => oops("fed live report", e));
@@ -588,19 +592,22 @@ function ffmpegCheck() {
 ffmpegCheck();
 // One practice run on the Oct 28 press conference recording (4x speed). It counts as done only once a practice run
 // has finished (an end row); one cut off by a restart is started again with a fresh id.
-const PRACTICE = { id: "6407552581112", account: FL.ACCOUNT };
+// v2: the first finished run (Dec 1) lost most of its transcript by hanging up on Deepgram too early
+const PRACTICE = { id: "6407552581112", account: FL.ACCOUNT, v: "v2" };
+let practiceTries = 0;
 let practiced = false;
 async function livePractice() {
-  if (!DG_KEY || live || practiced) return;
+  if (!DG_KEY || live || practiced || practiceTries >= 3) return;
   const H = { headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY } };
-  const ends = await get(`${SB_URL}/rest/v1/open_live_ends?select=session&session=like.test-*&lines=gt.0`, H).catch(() => null);
+  const ends = await get(`${SB_URL}/rest/v1/open_live_ends?select=session&session=like.test-*-${PRACTICE.v}-*&lines=gt.40`, H).catch(() => null);
   if (!ends) return; // the tables aren't there yet: try again later
   if (ends.length) { practiced = true; return; }
   practiced = true;
   const video = await bcVideo(PRACTICE.account, PRACTICE.id);
   const srcs = FL.pickSources(video.sources);
   if (!srcs.length) throw new Error("no stream address for the practice video");
-  runLive({ id: `test-${PRACTICE.id}-${Date.now().toString(36)}`, videoId: PRACTICE.id, title: video.name || "FOMC Press Conference (recording)", srcs, test: true, speed: 4 })
+  practiceTries++;
+  runLive({ id: `test-${PRACTICE.id}-${PRACTICE.v}-${Date.now().toString(36)}`, videoId: PRACTICE.id, title: video.name || "FOMC Press Conference (recording)", srcs, test: true, speed: 4 })
     .catch((e) => { oops("fed live practice", e); live = null; practiced = false; });
 }
 
