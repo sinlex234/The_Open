@@ -1391,7 +1391,7 @@ function pulseOrder(reads) {
 const unitAmt = (n, u) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${u === '$' ? '$' : ''}${num(Math.abs(n), u === 'pts' ? (Math.abs(n) >= 100 ? 0 : 1) : 0)}${u === 'pts' ? ' pts' : u === 'pips' ? ' pips' : ''}`;
 function pulseCard(r) {
   const lean = r.lean === 'up' ? '<i class="up">↑</i> Leaning up' : r.lean === 'down' ? '<i class="down">↓</i> Leaning down' : r.closed ? 'Market closed' : r.gate ? 'Waiting for the release' : 'No clear lean';
-  const conf = r.conf ? `<span class="pill ${r.conf === 'low' ? '' : 'acc'}"${r.capped ? ` title="${esc(r.capped)}"` : ''}>${r.conf === 'high' ? 'High' : r.conf === 'medium' ? 'Medium' : 'Low'} confidence${r.capped ? ' ⓘ' : ''}</span>` : '';
+  const conf = r.paused ? `<a class="pill paused" href="/scorecard#scGuard" title="Leans only show when they've been right at least 60% of the time lately">Leans paused</a>` : r.conf ? `<span class="pill ${r.conf === 'low' ? '' : 'acc'}"${r.capped ? ` title="${esc(r.capped)}"` : ''}>${r.conf === 'high' ? 'High' : r.conf === 'medium' ? 'Medium' : 'Low'} confidence${r.capped ? ' ⓘ' : ''}</span>` : '';
   const mv = r.move ? `<small class="${r.move.ch60 > 0 ? 'up' : r.move.ch60 < 0 ? 'down' : 'faint'}">${unitAmt(r.move.ch60, r.move.unit)} last hour</small>` : '';
   const why = r.closed && r.reopens ? `Reads restart when it reopens, ${new Date(r.reopens).toLocaleString('en-US', { timeZone: TZ, weekday: 'short', hour: 'numeric', minute: '2-digit' })}.` : r.why;
   return `<article class="pl-card pl-${r.lean}${r.closed ? ' pl-closed' : ''}">
@@ -2539,7 +2539,8 @@ function gradeCell(g) {
 }
 PAGES.scorecard = () => {
   layout(`<h1 class="page-h">Scorecard</h1>
-    <p class="page-intro">Every “Likely up” and “Likely down” call in the briefing is saved the moment it’s made, with the price at that time. We check it against what price actually did an hour later and at the 4 PM New York close. Nothing is deleted, so the misses stay here too.</p>
+    <p class="page-intro">Every “Likely up” and “Likely down” call in the briefing is saved the moment it’s made, with the price at that time, and checked against what price actually did an hour later. Nothing is deleted, so the misses stay here too.</p>
+    <section class="block" id="scGuard"><div class="sec-row"><h2 class="sec">Accuracy check</h2></div><div id="scGuardB">${skel(2)}</div></section>
     <div id="scBody">${skel(3)}</div><section class="block"><div class="sec-row"><h2 class="sec">Your day bias, by confidence</h2></div><div id="scDay">${skel(2)}</div></section><section class="block"><div class="sec-row"><h2 class="sec">Live read, every 5 minutes</h2></div><div id="scPulse">${skel(2)}</div></section><section class="block"><div class="sec-row"><h2 class="sec">Release calls</h2></div><div id="scRel">${skel(2)}</div></section><section class="block"><div class="sec-row"><h2 class="sec">Crowd vs the bot</h2></div><div id="scCrowd">${skel(2)}</div><div id="scMine"></div></section><section class="block"><div class="sec-row"><h2 class="sec">Automatic adjustments</h2></div><div id="scAdj">${skel(1)}</div></section>`);
   fill('scRel', 'the release-call record', api('relscore', 5 * 60e3), d => {
     if (!d.ready) return `<div class="sc-empty"><p><b>Release-call tracking is being set up.</b></p></div>`;
@@ -2597,24 +2598,28 @@ PAGES.scorecard = () => {
   fill('scPulse', 'the live read score', api('pulsescore', 5 * 60e3), d => {
     if (!d.ready || !d.total) return `<div class="sc-empty"><p><b>No live reads graded yet.</b> Each “Leaning up” or “Leaning down” read is checked one hour later.</p></div>`;
     return `<div class="sc-tiles sc4">${scoreTile('All leans', d.summary)}${scoreTile('High confidence', d.byConf.high, 'News and price strongly agree')}${scoreTile('Medium confidence', d.byConf.medium)}${scoreTile('Low confidence', d.byConf.low)}</div>
-      <p class="sc-fine">Last ${d.days} days, ${d.total} leans, each checked one hour later. “No clear lean” reads aren’t graded. Confidence only means something if high beats medium and medium beats low.</p>
+      <p class="sc-fine">Last ${d.days} days, ${d.total} leans readers saw, each checked one hour later. A lean that holds across back-to-back reads counts once. “No clear lean” and paused leans aren’t counted here. Confidence only means something if high beats medium and medium beats low.</p>
       ${Object.keys(d.byMarket).length ? `<div class="sc-mk">${Object.entries(d.byMarket).map(([k, t]) => `<div class="sc-mrow"><b>${esc(CALL_NAME[k] || k)}</b><span>1 hour: ${hitRate(t) == null ? '—' : hitRate(t) + '%'} <small>(${t.right + t.wrong} graded)</small></span><span></span></div>`).join('')}</div>` : ''}`;
+  });
+  fill('scGuardB', 'the accuracy check', api('guard', 5 * 60e3), d => {
+    const pct = x => `${Math.round(x.rate * 100)}%`;
+    return `<p class="sc-fine">Every kind of call is checked against a ${Math.round(d.rule.rate * 100)}% bar over the last ${d.rule.days} days. Live read leans only show for a market once they’ve cleared it (${d.rule.min}+ graded). Below it they’re hidden but still tracked, and they come back on their own when the numbers do.</p>
+      <div class="sc-mk">${d.checks.map(c => `<div class="sc-mrow"><b>${esc(c.area)} · ${esc(c.market)}</b><span>${c.n ? `${pct(c)} <small>(${c.right} of ${c.n})</small>` : '<small>Nothing graded yet</small>'}</span>${c.ok ? `<span class="up">${c.area === 'Live read' ? 'Shown' : 'OK'}</span>` : c.area === 'Live read' && c.n < d.rule.min ? `<span class="faint">Hidden: needs ${d.rule.min} graded</span>` : `<span class="down">${c.area === 'Live read' ? 'Paused' : 'Under 60%'}</span>`}</div>`).join('')}</div>${stamp(d)}`;
   });
   fill('scBody', 'the scorecard', api('calls', 5 * 60e3), d => {
     if (!d.ready) return `<div class="sc-empty"><p><b>The scorecard is being set up.</b> Calls will start showing here once tracking is switched on.</p></div>`;
     if (!d.total) return `<div class="sc-empty"><p><b>New record started November 2.</b> The call rules were improved: no calls against the last hour of price, fresh stories only, graded at the close. Earlier calls came from the old rules and no longer count. New calls show up here as they are graded.</p></div>`;
     const s = d.summary;
-    return `<div class="sc-tiles">${scoreTile('Right by the close', s.close, 'The main grade: news plays out over the session, not the first hour')}${scoreTile('Right after 1 hour', s.hour, 'The first hour is mostly noise and fake-outs')}</div>
+    return `<div class="sc-tiles sc3">${scoreTile('Right after 1 hour', s.hour, 'How the story calls are graded')}</div>
       <p class="sc-fine">Last ${d.days} days, ${d.total} calls. “Barely moved” means price moved less than a normal hourly wiggle (0.1% for NQ, 0.3% for Bitcoin, 0.05% for EUR/USD), so it isn’t counted either way. Calls made while a market is closed are checked from when it reopens.</p>
-      ${d.byMarket.length > 1 ? `<h2 class="sec">By market</h2><div class="sc-mk">${d.byMarket.map(b => `<div class="sc-mrow"><b>${esc(CALL_NAME[b.market] || b.market)}</b><span>By the close: ${hitRate(b.close) == null ? '—' : hitRate(b.close) + '%'} <small>(${b.close.right + b.close.wrong} graded)</small></span><span>1 hour: ${hitRate(b.hour) == null ? '—' : hitRate(b.hour) + '%'} <small>(${b.hour.right + b.hour.wrong} graded)</small></span></div>`).join('')}</div>` : ''}
+      ${d.byMarket.length > 1 ? `<h2 class="sec">By market</h2><div class="sc-mk">${d.byMarket.map(b => `<div class="sc-mrow"><b>${esc(CALL_NAME[b.market] || b.market)}</b><span>1 hour: ${hitRate(b.hour) == null ? '—' : hitRate(b.hour) + '%'} <small>(${b.hour.right + b.hour.wrong} graded)</small></span><span></span></div>`).join('')}</div>` : ''}
       <h2 class="sec">Latest calls</h2>
       <div class="sc-list" role="table" aria-label="Latest calls">
-        <div class="sc-row sc-head" role="row"><span role="columnheader">Call</span><span role="columnheader">Story</span><span role="columnheader">After 1 hour</span><span role="columnheader">At the close</span></div>
+        <div class="sc-row sc-head" role="row"><span role="columnheader">Call</span><span role="columnheader">Story</span><span role="columnheader">After 1 hour</span></div>
         ${d.calls.map(c => `<div class="sc-row" role="row">
           <span role="cell"><span class="pill ${c.dir}"><b>${esc(c.market === 'EURUSD' ? 'EUR/USD' : c.market)}</b> ${c.dir === 'up' ? '↑ Likely up' : '↓ Likely down'}</span><small>${new Date(c.time).toLocaleDateString('en-US', { timeZone: TZ, month: 'short', day: 'numeric' })}, ${fmtTime(c.time)}${c.price != null ? ` · at ${num(c.price, c.market === 'EURUSD' ? 4 : c.market === 'BTC' ? 0 : 2)}` : ''}</small></span>
           <span role="cell" class="sc-story"><a href="${esc(safeUrl(c.link))}" target="_blank" rel="noopener">${esc(c.headline)}</a><small>${esc(c.source || '')}${c.outlets > 1 ? ` and ${c.outlets - 1} more` : ' · one outlet'}</small></span>
-          <span role="cell" class="sc-g">${gradeCell(c.hour)}</span>
-          <span role="cell" class="sc-g">${gradeCell(c.close)}</span></div>`).join('')}
+          <span role="cell" class="sc-g">${gradeCell(c.hour)}</span></div>`).join('')}
       </div>${stamp(d)}`;
   });
 };

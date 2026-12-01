@@ -3149,9 +3149,12 @@ async function build16(date) {
     miss.forEach(([, i], j) => { if (vals[j]) out[i] = mk(evs[i], vals[j]); });
   }
   await addMeters(out, now, isToday).catch(() => null);
-  const relLog = isToday ? await logRelCalls(out).catch((e) => "not logged: " + String(e.message || e).slice(0, 80)) : "not today";
+  // The rows are handed back too, so the always-on watcher can save them itself if this save fails
+  const relRows = isToday ? relCallsToLog(out) : [];
+  const relLog = isToday ? await logRelCalls(out).catch((e) => "not logged: " + String(e.message || e).slice(0, 160)) : "not today";
   await addCrowd(out).catch(() => null);
-  return { relLog, events: out, matched: out.filter((x) => x.actual).length, updated: now };
+  const relDiag = isToday ? out.filter((x) => x.impact === "High" && (x.country === "USD" || x.country === "EUR")).map((x) => ({ key: x.key, released: !!x.released, dir: x.dir || null, actual: x.actual || null, forecast: x.forecast || null, mins: Math.round((now - x.time) / 6e4) })) : [];
+  return { relLog, relRows: /^logged/.test(relLog) ? [] : relRows, relDiag, events: out, matched: out.filter((x) => x.actual).length, updated: now };
 }
 // The site's saved call and the readers' totals on each big USD/EUR release (Crowd vs the bot)
 async function addCrowd(out) {
@@ -3358,6 +3361,7 @@ async function buildTiming(key) {
 // An AI double-checks the lean when credits are available; it can agree or step back to "no lean", never flip it.
 var PULSE_MKTS = { NQ: { ccy: ["USD"] }, BTC: { ccy: ["USD"] }, EURUSD: { ccy: ["USD", "EUR"] } };
 var PULSE_SLOT = 5 * 6e4;
+var PULSE_MIN = 0.45;
 // The bot reads the briefing: the 3 strongest headlines for this market, in the same order the briefing shows them
 function pulseNews(stories, key, px, upcoming) {
   const c = CALL_MKTS[key], prof = [{ m: c.m, assets: c.assets, strats: [], hold: [] }], now = Date.now();
@@ -3422,7 +3426,8 @@ function pulseRead(key, stories, px, events, now, upcoming) {
   else reasons.push("None of the strongest headlines points clearly either way.");
   reasons.push(Math.abs(price.ch60) < 1e-9 ? "Price is flat over the last hour." : `${name} is ${PX_WORD(price.ch60, price.unit)} in the last hour${Math.sign(price.ch30) !== Math.sign(price.ch60) && price.ch30 ? `, but ${PX_WORD(price.ch30, price.unit)} in the last 30 minutes` : ""}.`);
   if (hasNews && news.score * price.score < 0 && Math.abs(news.score) > 0.3 && Math.abs(price.score) > 0.3) return none("News and price disagree, so there’s no edge either way right now.", { reasons, score: +total.toFixed(2) });
-  if (Math.abs(total) < 0.35) return none("Nothing pushing hard enough either way. Most of the time this is the honest answer.", { reasons, score: +total.toFixed(2) });
+  // Nov 30 check: leans under 0.45 were right less than half the time, so they're not leans
+  if (Math.abs(total) < PULSE_MIN) return none("Nothing pushing hard enough either way. Most of the time this is the honest answer.", { reasons, score: +total.toFixed(2) });
   const both = hasNews && Math.sign(news.score) === Math.sign(price.score) && Math.abs(news.score) >= 0.3 && Math.abs(price.score) >= 0.3;
   return { ...base, lean: total > 0 ? "up" : "down", conf: confOf(total, both), score: +total.toFixed(2), why: hasNews ? (Math.abs(price.score) < 0.15 ? "The headlines are doing the work. Price hasn’t really moved yet." : Math.sign(news.score) === Math.sign(price.score) ? "News and price point the same way." : "News is doing most of the work; price hasn’t confirmed yet.") : "Price momentum only, with no news behind it, so treat it lightly.", reasons };
 }
@@ -3438,7 +3443,8 @@ async function pulseAI(reads, events, now) {
   return ai && Array.isArray(ai.reads) ? ai.reads : null;
 }
 async function pulseLog(reads) {
-  const rows = reads.filter((r) => r.price != null && !r.closed).map((r) => ({ market: r.key, slot: r.slot, lean: r.lean, conf: r.conf, score: r.score, price: r.price, note: r.note ? String(r.note).slice(0, 400) : null, engine: r.engine }));
+  // lean = what the read would have said (graded either way); shown = whether readers saw it
+  const rows = reads.filter((r) => r.price != null && !r.closed).map((r) => ({ market: r.key, slot: r.slot, lean: r.cand || r.lean, conf: r.cand && r.cand !== "none" ? (r.conf || confOf(r.score, false)) : null, score: r.score, price: r.price, note: r.note ? String(r.note).slice(0, 400) : null, engine: r.engine, shown: r.lean !== "none" }));
   if (!rows.length) return "none";
   try {
     await sbLog("open_pulse", "market,slot", rows);
@@ -3475,6 +3481,20 @@ async function buildPulse() {
       if (r.lean !== "none" && a.lean !== r.lean) { r.lean = "none"; r.conf = null; r.why = a.lean === "none" ? "The AI check saw no clear edge, so no lean." : "The rules and the AI check disagree, so no lean."; }
     });
   }
+  // The accuracy guard (Nov 30): a lean is only shown when the AI agreed AND that market's recent leans
+  // have been right at least 60% of the time. Everything else is still saved (shown = false) and graded,
+  // so a paused market comes back on its own once its hidden leans prove themselves.
+  const G = await guardGet().catch(() => null);
+  reads.forEach((r) => {
+    r.cand = r.lean;
+    if (r.lean === "none") return;
+    if (r.engine !== "ai") { r.lean = "none"; r.conf = null; r.why = "The AI check isn’t available right now, and the rules alone have been a coin flip, so no lean."; return; }
+    const g = G && G.pulse && G.pulse[r.key];
+    if (!g || !g.on) {
+      r.lean = "none"; r.conf = null; r.paused = g ? { right: g.right, n: g.n, rate: g.rate } : null;
+      r.why = !g ? "Leans are paused while the accuracy check loads." : g.n < GUARD.min ? `Leans for ${r.name} are paused until they prove themselves: ${g.right} of ${g.n} right so far (needs ${GUARD.min} graded at ${Math.round(GUARD.rate * 100)}%+).` : `Leans for ${r.name} are paused: right ${g.right} of ${g.n} times lately (${Math.round(g.rate * 100)}%). They come back on their own at ${Math.round(GUARD.rate * 100)}%+.`;
+    }
+  });
   // Reads refresh every minute; the Scorecard log and the AI check stay on 5-minute slots
   const log = now - reads[0].slot < 90e3 ? await pulseLog(reads) : "between slots";
   const dayLog = await logDayBias(now, reads).catch((e) => "day bias not logged: " + String(e.message || e).slice(0, 80));
@@ -3484,26 +3504,73 @@ async function buildPulse() {
   const relLog = justOut ? await memo("results:cron", 60e3, () => build16()).then((x) => x && x.relLog).catch((e) => "release calls not logged: " + String(e.message || e).slice(0, 80)) : "no release";
   return { reads: reads.map(({ stories: st, ...r }) => ({ ...r, stories: st.map(({ wt, ...s }) => s) })), next: Math.floor(now / 6e4) * 6e4 + 6e4, aiStatus, log, dayLog, relLog, updated: now };
 }
-// Grade each lean after one hour (the Scorecard's "Live read" section)
-async function buildPulseScore() {
-  const since = new Date(Date.now() - 14 * 864e5).getTime();
-  let rows;
-  try { rows = await sb(`open_pulse?select=market,slot,lean,conf,score,price&slot=gte.${since}&lean=neq.none&order=slot.desc&limit=3000`); }
-  catch (e) { return { ready: false, error: String(e.message || e).slice(0, 120) }; }
-  const charts = await settle(Object.fromEntries(Object.keys(PULSE_MKTS).map((k) => [k, yahooChart(CALL_MKTS[k].sym, { interval: "15m", range: "1mo" })])));
+// ---------- Accuracy guard (Nov 30): nothing the site calls stays up if it's right under 60% of the time ----------
+// A "lean" is counted once: the same market leaning the same way across back-to-back 5-minute reads (gaps up to
+// 15 minutes) is one lean, graded from its first read. Counting every 5-minute repeat made long right or wrong runs
+// look like many calls.
+var GUARD = { rate: 0.6, min: 20, days: 30, gap: 15 * 6e4, warnRate: 0.6, warnMin: 15 };
+function leanEpisodes(rows) {
+  const last = {}, out = [];
+  rows.slice().sort((a, b) => +a.slot - +b.slot).forEach((x) => {
+    if (x.lean !== "up" && x.lean !== "down") return;
+    const l = last[x.market];
+    if (l && l.lean === x.lean && +x.slot - l.end <= GUARD.gap) { l.end = +x.slot; return; }
+    const e = { ...x, slot: +x.slot, end: +x.slot }; out.push(e); last[x.market] = e;
+  });
+  return out;
+}
+function gradeEpisodes(eps, charts) {
   const tally = () => ({ right: 0, wrong: 0, flat: 0, pending: 0 });
-  const sum = tally(), byConf = { high: tally(), medium: tally(), low: tally() }, by = {}, byMkConf = {};
-  const reads = rows.map((r) => {
-    const c = CALL_MKTS[r.market], bars = charts.res[r.market] && charts.res[r.market].bars;
-    if (!c) return null;
-    const g = grade(bars, +r.slot, (s) => s + 36e5, { ...c, flat: c.flat / 2 }, r.lean);
-    if (!sum.hasOwnProperty(g.result)) return null;
-    const cf = confBand(r.score); sum[g.result]++; byConf[cf][g.result]++;
-    (by[r.market] = by[r.market] || tally())[g.result]++;
-    const mc = byMkConf[r.market] = byMkConf[r.market] || { high: tally(), medium: tally(), low: tally() }; mc[cf][g.result]++;
-    return { market: r.market, time: +r.slot, lean: r.lean, conf: confBand(r.score), hour: g };
-  }).filter(Boolean);
-  return { ready: true, days: 14, total: reads.length, summary: sum, byConf, byMarket: by, byMkConf, reads: reads.slice(0, 30), updated: Date.now() };
+  const sum = tally(), by = {}, list = [];
+  eps.forEach((e) => {
+    const c = CALL_MKTS[e.market], bars = charts.res[e.market] && charts.res[e.market].bars;
+    if (!c) return;
+    const g = grade(bars, e.slot, (s) => s + 36e5, { ...c, flat: c.flat / 2 }, e.lean);
+    if (!sum.hasOwnProperty(g.result)) return;
+    sum[g.result]++; (by[e.market] = by[e.market] || tally())[g.result]++;
+    list.push({ ...e, hour: g });
+  });
+  return { sum, by, list };
+}
+var pulseCharts = () => memo("pulsecharts", 10 * 6e4, () => settle(Object.fromEntries(Object.keys(PULSE_MKTS).map((k) => [k, yahooChart(CALL_MKTS[k].sym, { interval: "15m", range: "1mo" })]))));
+// open_pulse rows; `shown` only exists once the Nov 30 SQL has run (older rows: what was saved is what readers saw)
+async function pulseRows(since, extra = "") {
+  const q = (cols) => sb(`open_pulse?select=${cols}&slot=gte.${since}&lean=neq.none${extra}&order=slot.desc&limit=12000`);
+  return q("market,slot,lean,conf,score,price,engine,shown").catch(() => q("market,slot,lean,conf,score,price,engine"));
+}
+async function computeGuard() {
+  const since = Date.now() - GUARD.days * 864e5;
+  const [rows, charts, calls, day] = await Promise.all([pulseRows(since, "&engine=eq.ai"), pulseCharts(), buildCalls().catch(() => null), buildDayScore().catch(() => null)]);
+  // Only leans made the way the site makes them now: AI-checked, strong enough
+  const g = gradeEpisodes(leanEpisodes(rows.filter((r) => Math.abs(+r.score || 0) >= PULSE_MIN)), charts);
+  const NAME = { NQ: "NQ", BTC: "Bitcoin", EURUSD: "EUR/USD" };
+  const pulse = {}, checks = [];
+  Object.keys(PULSE_MKTS).forEach((k) => {
+    const t = g.by[k] || { right: 0, wrong: 0 }, n = t.right + t.wrong, rate = n ? t.right / n : 0;
+    const on = n >= GUARD.min && rate >= GUARD.rate;
+    pulse[k] = { right: t.right, n, rate: +rate.toFixed(3), on, status: on ? "on" : n < GUARD.min ? "learning" : "paused" };
+    checks.push({ area: "Live read", market: NAME[k], right: t.right, n, rate: pulse[k].rate, ok: on, action: on ? "Shown" : "Hidden until 60%+" });
+  });
+  // Story calls (1 hour) and the 9:30 day bias aren't hidden automatically, but a drop under 60% is flagged
+  if (calls && calls.ready) calls.byMarket.forEach((b) => { const n = b.hour.right + b.hour.wrong; if (n) checks.push({ area: "Story calls (1 hour)", market: NAME[b.market] || b.market, right: b.hour.right, n, rate: +(b.hour.right / n).toFixed(3), ok: n < GUARD.warnMin || b.hour.right / n >= GUARD.warnRate, action: "Flagged under 60%" }); });
+  if (day && day.ready) { const t = day.summary, n = t.right + t.wrong; if (n) checks.push({ area: "Day bias", market: "All markets", right: t.right, n, rate: +(t.right / n).toFixed(3), ok: n < GUARD.warnMin || t.right / n >= GUARD.warnRate, action: "Flagged under 60%" }); }
+  return { rule: { rate: GUARD.rate, min: GUARD.min, days: GUARD.days }, pulse, checks, updated: Date.now() };
+}
+var guardGet = () => memo("guard", 10 * 6e4, computeGuard);
+// The Scorecard's Live read section: only leans readers actually saw, each counted once, graded an hour later
+async function buildPulseScore() {
+  const since = Date.now() - GUARD.days * 864e5;
+  let rows;
+  try { rows = await pulseRows(since); }
+  catch (e) { return { ready: false, error: String(e.message || e).slice(0, 120) }; }
+  const shown = rows.filter((r) => r.shown !== false);
+  const charts = await pulseCharts();
+  const g = gradeEpisodes(leanEpisodes(shown), charts);
+  const tally = () => ({ right: 0, wrong: 0, flat: 0, pending: 0 });
+  const byConf = { high: tally(), medium: tally(), low: tally() }, byMkConf = {};
+  g.list.forEach((e) => { const cf = confBand(e.score); byConf[cf][e.hour.result]++; const mc = byMkConf[e.market] = byMkConf[e.market] || { high: tally(), medium: tally(), low: tally() }; mc[cf][e.hour.result]++; });
+  const reads = g.list.sort((a, b) => b.slot - a.slot).slice(0, 30).map((e) => ({ market: e.market, time: e.slot, lean: e.lean, conf: confBand(e.score), hour: e.hour }));
+  return { ready: true, days: GUARD.days, total: g.list.length, summary: g.sum, byConf, byMarket: g.by, byMkConf, reads, updated: Date.now() };
 }
 
 
@@ -4539,6 +4606,7 @@ var ROUTES = {
   timing: [(q) => buildTiming(String(q.m || "NQ").toUpperCase()), 900],
   pulse: [() => buildPulse(), 90],
   pulsescore: [() => buildPulseScore(), 300],
+  guard: [() => guardGet(), 300],
   dayscore: [() => buildDayScore(), 300],
   streams: [() => buildStreams(), 90],
   callaudit: [() => buildCallAudit(), 600]

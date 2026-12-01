@@ -1,6 +1,8 @@
 // The Open One's always-on watcher (runs on Railway, not Vercel).
 // Every minute: checks 8 markets for sudden moves and finds the news behind them.
 // Every 3 minutes: scans DexScreener for memecoins taking off, with their warning signs.
+// Every minute after a big release: makes sure the site's release calls are saved (saves them itself if not).
+// Every 15 minutes: the watchdog warns the admins on Telegram when accuracy drops under 60% or records stop saving.
 // Every 2 minutes: reads new Fed and ECB speeches and statements as soon as they're posted and flags the lines
 // that can move markets. Everything is saved to Supabase, and the site shows it.
 // Settings (Railway > Variables): OPEN_SYNC_SECRET (required, same as Vercel), ANTHROPIC_API_KEY (for causes and
@@ -9,6 +11,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const L = require("./logic.js");
 const AL = require("./alerts.js");
+const WD = require("./watch.js");
 
 const SB_URL = "https://jcuimqwbhxzwrnpukgra.supabase.co";
 const SB_KEY = "sb_publishable__TMrzNDk1EE7EZI0gv0xaQ_KyDcGH6r";
@@ -374,6 +377,50 @@ async function handleUpdate(up) {
   return tg("sendMessage", { chat_id: chat, parse_mode: "HTML", text: "I only send alerts. Change them on the Alerts page, or send /stop to turn them off.", reply_markup: kb([[openBtn("/alerts")]]) });
 }
 
+// ---------- records + watchdog ----------
+// Release calls: the site saves its call when it builds the results. If that save fails, the results hand the rows
+// back and the watcher saves them (the table ignores duplicates, so saving twice is harmless).
+const relSeen = new Map(); // event key -> what happened, for the watchdog
+async function recordTick() {
+  // only around big US / euro-area releases (the hour after), so this doesn't run the site's results every minute
+  const now = Date.now();
+  if (!(await ownCalendar()).some((e) => e.impact === "High" && (e.country === "USD" || e.country === "EUR") && now >= e.time && now - e.time <= 60 * 6e4)) return;
+  const d = await get(`${SITE}/api/data?fn=results&w=${Math.floor(Date.now() / 6e4)}`, { timeout: 25e3 });
+  if (d.relRows && d.relRows.length) {
+    const n = await save("open_relcalls", d.relRows);
+    stats.relSaved = (stats.relSaved || 0) + n;
+    log("release calls saved by the watcher:", n, "(site said:", d.relLog + ")");
+  }
+  (d.relDiag || []).forEach((x) => relSeen.set(x.key, { ...x, t0: now - x.mins * 6e4, title: x.key.split("|")[1], saved: (relSeen.get(x.key) || {}).saved, log: d.relLog }));
+}
+const sbRead = (path) => get(`${SB_URL}/rest/v1/${path}`, { headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY } });
+let guardFailed = 0;
+async function watchTick() {
+  let guard = null;
+  try { guard = await get(`${SITE}/api/data?fn=guard`, { timeout: 40e3 }); guardFailed = 0; } catch (e) { guardFailed++; oops("watch guard", e); }
+  const last = await sbRead("open_pulse?select=slot&order=slot.desc&limit=1").catch(() => []);
+  const rel = [];
+  for (const [key, x] of relSeen) {
+    x.mins = Math.round((Date.now() - x.t0) / 6e4);
+    if (x.mins > 240) { relSeen.delete(key); continue; }
+    if (x.released && (x.dir === "up" || x.dir === "down") && x.mins >= 35 && !x.saved) {
+      const rows = await sbRead(`open_relcalls?select=market&event_key=eq.${encodeURIComponent(key)}`).catch(() => null);
+      if (rows && rows.length) x.saved = true;
+    }
+    rel.push(x);
+  }
+  const probs = WD.watchProblems({ guard, guardFailed, pulseLast: last[0] ? +last[0].slot : null, rel });
+  stats.watch = probs.map((p) => p.key);
+  if (!probs.length || !TG) return;
+  const admins = await rpc("open_admin_chats", {}).catch((e) => { oops("admin chats", e); return []; });
+  const day = new Date().toISOString().slice(0, 10);
+  for (const a of admins || []) for (const p of probs) {
+    const fresh = await save("open_alert_sent", [{ id: `${a.user}:watch:${p.key}:${day}`.slice(0, 200), user_id: a.user, kind: "watch", title: p.key.slice(0, 200) }]).catch((e) => { oops("watch log", e); return 0; });
+    if (!fresh) continue;
+    await tg("sendMessage", { chat_id: a.chat, text: `⚠️ <b>The Open One check</b>\n${E(p.text)}`, parse_mode: "HTML", disable_web_page_preview: true, reply_markup: kb([[openBtn("/scorecard#scGuard")]]) }).catch((e) => oops("watch send", e));
+  }
+}
+
 // ---------- loop ----------
 async function beat() {
   await save("open_beat", [{ id: new Date(Math.floor(Date.now() / 6e5) * 6e5).toISOString(), t: new Date().toISOString(), stats: { ...stats, ai: !!AI_KEY } }]).catch((e) => log("beat", e.message));
@@ -391,6 +438,8 @@ every(120e3, "speeches", speechTick);
 every(600e3, "beat", beat);
 every(20 * 60e3, "explainers", explainTick);
 every(60e3, "releases", releaseTick);
+every(60e3, "records", recordTick);
+every(15 * 60e3, "watchdog", watchTick);
 every(5 * 60e3, "summary", summaryTick);
 every(20e3, "tests", testTick);
 botLoop();

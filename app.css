@@ -904,7 +904,7 @@ table.t,.mytable,.wm-g table{max-width:100%}
 .sc-mrow{display:grid;grid-template-columns:minmax(0,1.4fr) 1fr 1fr;gap:0.75rem;padding:0.75rem 1rem;background:var(--panel);font-size:0.875rem}
 .sc-mrow small{color:var(--ink-3)}
 .sc-list{border:1px solid var(--rule);border-radius:var(--r);overflow:hidden}
-.sc-row{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,2.4fr) minmax(0,.9fr) minmax(0,.9fr);gap:0.875rem;padding:0.75rem 1rem;border-top:1px solid var(--rule);align-items:start;font-size:0.875rem}
+.sc-row{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,2.4fr) minmax(0,.9fr);gap:0.875rem;padding:0.75rem 1rem;border-top:1px solid var(--rule);align-items:start;font-size:0.875rem}
 .sc-row:first-child{border-top:none}
 .sc-head{font-size:0.75rem;color:var(--ink-3);background:var(--bg-2)}
 .sc-row small{display:block;font-size:0.75rem;color:var(--ink-3);margin-top:0.25rem}
@@ -2019,3 +2019,4 @@ img,svg,video,canvas,iframe,table{max-width:100%}
 .t-more-below{margin-top:1.75rem}
 .t-more-below .outlook{grid-template-columns:repeat(auto-fill,minmax(15rem,1fr))}
 .t-more-below .tabset .mgrid{grid-template-columns:repeat(auto-fill,minmax(17rem,1fr))}
+a.pill.paused{text-decoration:none}
