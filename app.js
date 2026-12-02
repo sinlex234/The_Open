@@ -1569,6 +1569,7 @@ PAGES.today = () => {
       const c = await callsP;
       bf.innerHTML = briefingHTML(d, { rec: c, fresh: sinceStart(d) });
       const ol = $('#outlook'); if (ol && !busy(ol)) ol.innerHTML = nextHTML(d);
+      const tp = $('#todayPlay'); if (tp && !busy(tp)) tp.innerHTML = playbookHTML(d);
     }).catch(() => { const x = main.querySelector('.ai-pending'); if (x) x.remove(); });
   }
   fill('outlook', 'what’s next', firstDeskP, nextHTML);
@@ -1583,12 +1584,12 @@ PAGES.today = () => {
     };
     draw();
   }
-  if (!shut) fill('todayPlay', 'your game plan', deskP, playbookHTML);
+  if (!shut) fill('todayPlay', 'your game plan', firstDeskP, playbookHTML);
   main.querySelectorAll('[data-edit]').forEach(b => b.onclick = editSetup);
   fill('myPrices', 'your prices', personalData(), pricesHTML).then(() => {
     const e = $('#briefEdit'); if (e) e.onclick = editSetup; const al = $('#briefAlerts'); if (al) al.onclick = openAlerts;
   });
-  if (!shut) fill('topics', 'news sections', Promise.all([wireP, deskP.catch(() => null)]), ([d, desk]) => {
+  if (!shut) fill('topics', 'news sections', Promise.all([wireP, firstDeskP.catch(() => null)]), ([d, desk]) => {
     const used = new Set(desk ? (desk.briefing || []).map(b => b.link) : []);
     return topicsHTML(usefulOnly(d.items, myMarkets()).keep.filter(i => !used.has(i.link)));
   });
