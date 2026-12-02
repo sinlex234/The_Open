@@ -57,8 +57,12 @@ function spark(vals, w = 64, h = 20) {
 // ---------- data ----------
 const cache = new Map();
 // { free: true } asks for the shared (cached, instant) version even for a paid reader
-function api(path, maxAgeMs = 90e3, { free = false } = {}) {
+// what the page on screen asked for: the 1-minute refresh only throws these away, so data loaded ahead for the
+// other tabs stays ready
+const pageKeys = new Set();
+function api(path, maxAgeMs = 90e3, { free = false, ahead = false } = {}) {
   const key = (free ? 'free:' : '') + path;
+  if (!ahead) pageKeys.add(key);
   const hit = cache.get(key);
   if (hit && Date.now() - hit.t < maxAgeMs) return hit.p;
   const planRoute = !free && isPaid() && /^(desk|brief|explain|memedesk|recap)\b/.test(path);
@@ -72,6 +76,13 @@ function api(path, maxAgeMs = 90e3, { free = false } = {}) {
   p.catch(() => cache.delete(key));
   return p;
 }
+// Paid readers get an AI-written version of some data, which can take 15+ seconds. Show the shared (instant)
+// version first and hand back the AI one to swap in when it's ready. Free readers just get the one request.
+function twoStep(path, ttl) {
+  const full = api(path, ttl);
+  return isPaid() ? { first: api(path, ttl, { free: true }), full } : { first: full, full: null };
+}
+const AI_PENDING = `<li class="ai-pending"><span class="ls-dot ai"></span>Writing your AI briefing. It replaces this one when it’s ready, usually within 20 seconds.</li>`;
 const errBox = (what, m) => `<div class="err" role="alert"><span>Couldn’t load ${esc(what)} (${esc(m)}). It will try again in two minutes.</span><button class="btn-ghost" onclick="location.reload()">Reload now</button></div>`;
 const skel = (n = 4) => Array.from({ length: n }, (_, i) => `<div class="skel" style="width:${92 - i * 13}%"></div>`).join('');
 // Something the reader opened or is typing in: an AI read, an explanation, past headlines, a report form
@@ -85,6 +96,7 @@ async function bootFinish() {
   await Promise.race([wait, new Promise(r => setTimeout(r, 9000))]);
   bootFills = null;
   if (window.bootDone) window.bootDone();
+  setTimeout(() => prefetchAll(true), 400);
 }
 async function fill(el, what, promise, render) {
   if (typeof el === 'string') el = document.getElementById(el);
@@ -896,6 +908,9 @@ function timingKeys() {
 }
 function unitTxt(v, u) { return u === '$' ? '$' + num(v, 0) : num(v, 0) + (u === 'pips' ? ' pips' : ' pts'); }
 function timingHTML(d) {
+  // the same release can be listed twice (e.g. CPI month and year figures share a name): show it once
+  d = { ...d, slots: d.slots.map(x => ({ ...x, events: x.events.filter((e, i, a) => a.findIndex(o => o.name === e.name) === i) })) };
+  d.best = d.best.map(b => d.slots.find(x => x.time === b.time) || b);
   const sl = d.slots.filter(x => x.typical != null);
   if (!sl.length) return '<p class="empty">Not enough price history yet.</p>';
   const mx = Math.max(...sl.map(x => x.typical)), now = Date.now();
@@ -905,20 +920,59 @@ function timingHTML(d) {
   const big = evs.filter(e => e.impact === 'High');
   const dayName = new Date(d.slots[0].time).toLocaleDateString('en-US', { timeZone: TZ, weekday: 'long' });
   const lead = `<p class="tm-lead">${esc(TIMING_NAME[d.key] || d.name)} usually moves most <b>${best.slice(0, 2).join('</b> and <b>')}</b>${best[2] ? ` and <b>${best[2]}</b>` : ''} ${tzAbbr()}.${big.length ? ` ${dayName} also has <b>${big.map(e => `${esc(e.name)} at ${fmtTime(e.time)}`).join('</b> and <b>')}</b>, which can be bigger than any normal half hour.` : evs.length ? ` ${dayName}’s scheduled releases: ${evs.slice(0, 3).map(e => `${esc(e.name)} at ${fmtTime(e.time)}`).join(', ')}.` : ` No big scheduled releases ${dayName}.`}</p>`;
+  // open on the slot happening now, else the next busy one, else the busiest
+  const pick = d.slots.findIndex(x => now >= x.time && now < x.time + d.step * 6e4) >= 0 ? d.slots.findIndex(x => now >= x.time && now < x.time + d.step * 6e4)
+    : Math.max(0, d.slots.findIndex(x => x.time > now && (x.level === 'big' || x.events.length)));
   const hourMark = (x, i) => new Date(x.time).getUTCMinutes() === 0 && i % (d.step === 60 ? 3 : 2) === 0;
   const bars = d.slots.map((x, i) => {
     const h = x.typical ? Math.max(6, x.typical / mx * 100) : 2, live = now >= x.time && now < x.time + d.step * 6e4, past = now >= x.time + d.step * 6e4;
     const tip = `${fmtTime(x.time)}–${fmtTime(x.time + d.step * 6e4)}: usually about ${x.typical != null ? unitTxt(x.typical, d.unit) : '—'} from high to low${x.tag ? '. ' + x.tag : ''}${x.events.length ? '. Today: ' + x.events.map(e => e.name).join(', ') : ''}`;
-    return `<div class="tm-col${live ? ' now' : ''}${past ? ' past' : ''}" title="${esc(tip)}"><div class="tm-ev">${x.events.length ? `<i class="${x.events.some(e => e.impact === 'High') ? 'hi' : ''}"></i>` : ''}</div><div class="tm-bar"><span class="${x.level}" style="height:${h}%"></span></div><div class="tm-t">${hourMark(x, i) ? esc(fmtTime(x.time).replace(':00', '').replace(/ ?([AP])M/, (m, a) => a.toLowerCase())) : ''}</div></div>`;
+    return `<div class="tm-col${live ? ' now' : ''}${past ? ' past' : ''}${i === pick ? ' sel' : ''}" data-tmi="${i}" role="button" tabindex="0" aria-label="${esc(tip)}"><div class="tm-ev">${x.events.length ? `<i class="${x.events.some(e => e.impact === 'High') ? 'hi' : ''}"></i>` : ''}</div><div class="tm-bar"><span class="${x.level}" style="height:${h}%"></span></div><div class="tm-t${hourMark(x, i) && (i / (d.step === 60 ? 3 : 2)) % 2 ? ' odd' : ''}">${hourMark(x, i) ? esc(fmtTime(x.time).replace(':00', '')) : ''}</div></div>`;
   }).join('');
   const list = [...d.best.map(x => ({ x, why: 'One of the 3 busiest windows' })), ...evs.filter(e => !d.best.includes(e.slot)).map(e => ({ x: e.slot, why: 'Scheduled release' }))]
     .sort((a, b) => a.x.time - b.x.time)
     .map(({ x, why }) => `<li><span class="tm-when">${fmtTime(x.time)}</span><span><b>${x.events.length ? esc(x.events.map(e => e.name).join(', ')) : esc(x.tag || why)}</b> · usually ${unitTxt(x.typical || 0, d.unit)} high to low</span></li>`).join('');
-  return `${lead}<div class="tm-chart" role="img" aria-label="Typical move size for each ${d.step === 60 ? 'hour' : 'half hour'} of the day">${bars}</div>
+  const key = 't' + Math.random().toString(36).slice(2, 8);
+  TMC.set(key, d);
+  return `${lead}<div class="tm-box" data-tmc="${key}"><div class="tm-chart" role="group" aria-label="Typical move size for each ${d.step === 60 ? 'hour' : 'half hour'} of the day. Choose a bar for details.">${bars}</div>
+    <div class="tm-detail" aria-live="polite">${tmDetailHTML(d, pick)}</div></div>
     <div class="tm-key"><span><i class="big"></i>Busiest</span><span><i class="mid"></i>Normal</span><span><i class="low"></i>Quiet</span><span><i class="ev"></i>Scheduled release</span></div>
     ${list ? `<ul class="tm-list">${list}</ul>` : ''}
     <p class="tm-note">Bar height is the typical high-to-low range in that ${d.step === 60 ? 'hour' : 'half hour'} over the last ${d.days} trading days. It shows <i>when</i> price tends to move, not which way. The direction comes from the briefing above.</p>`;
 }
+// Click a bar: how big the move usually is then, and what's scheduled (with the briefing's expected reaction)
+const TMC = new Map();
+const TM_LEVEL = { big: 'One of the busiest times of the day', mid: 'A normal amount of movement', low: 'Usually quiet' };
+function tmDetailHTML(d, i, outlook = null) {
+  const x = d.slots[i]; if (!x) return '';
+  const now = Date.now(), end = x.time + d.step * 6e4;
+  const vals = d.slots.filter(s => s.typical != null).map(s => s.typical).sort((a, b) => a - b);
+  const med = vals.length ? vals[Math.floor(vals.length / 2)] : 0;
+  const ratio = med && x.typical ? x.typical / med : null;
+  const name = TIMING_NAME[d.key] || d.name;
+  const when = now >= x.time && now < end ? 'Happening now' : end <= now ? 'Earlier today' : `In ${hmLeft(x.time - now)}`;
+  const ev = x.events.map(e => {
+    const o = (outlook || []).find(o => o.title && e.name && (o.title.toLowerCase().includes(e.name.toLowerCase()) || e.name.toLowerCase().includes(o.title.toLowerCase())));
+    return `<li class="${e.impact === 'High' ? 'hi' : ''}"><span class="tm-ev-h"><b>${esc(e.name)}</b> at ${fmtTime(e.time)}${e.impact === 'High' ? ' <span class="pill tiny">High impact</span>' : ''}</span>${o && o.likely ? `<span class="tm-ex"><b>Most likely:</b> ${esc(o.likely)}</span>` : ''}${o && o.if_up ? `<span class="tm-ex"><b>If it surprises high:</b> ${esc(o.if_up)}</span>` : ''}${o && o.if_down ? `<span class="tm-ex"><b>If it surprises low:</b> ${esc(o.if_down)}</span>` : ''}</li>`;
+  }).join('');
+  return `<div class="tm-d-head"><b>${fmtTime(x.time)}–${fmtTime(end)} ${tzAbbr()}</b><span>${esc(when)}</span></div>
+    <p class="tm-d-move">${esc(name)} usually moves about <b>${x.typical != null ? unitTxt(x.typical, d.unit) : '—'}</b> from high to low in this ${d.step === 60 ? 'hour' : 'half hour'}${ratio ? `, <b>${ratio >= 1.15 ? ratio.toFixed(1) + '× ' : ''}${ratio >= 1.15 ? 'a normal' : ratio <= 0.85 ? 'less than a normal' : 'about the same as a normal'}</b> ${d.step === 60 ? 'hour' : 'half hour'}` : ''}.${ratio ? '' : ' ' + esc(TM_LEVEL[x.level] || '') + '.'}${x.tag ? ` ${esc(x.tag)}.` : ''}</p>
+    ${ev ? `<p class="hist-cap">Scheduled then</p><ul class="tm-d-ev">${ev}</ul>` : `<p class="tm-d-none">Nothing big is scheduled then${x.level === 'big' ? '. This time is usually busy anyway, from the session open and regular order flow' : ''}.</p>`}
+    <p class="tm-d-foot">Size, not direction: this shows how much price usually moves, not which way.</p>`;
+}
+function tmSelect(col) {
+  const box = col.closest('.tm-box'); if (!box) return;
+  const d = TMC.get(box.dataset.tmc); if (!d) return;
+  const i = +col.dataset.tmi;
+  box.querySelectorAll('.tm-col.sel').forEach(c => c.classList.remove('sel'));
+  col.classList.add('sel');
+  const det = box.querySelector('.tm-detail');
+  det.innerHTML = tmDetailHTML(d, i);
+  // add the briefing's expected reaction for anything scheduled (from the briefing already loaded)
+  if (d.slots[i] && d.slots[i].events.length) api('desk?' + profileQuery(), 5 * 60e3, { free: true }).then(desk => { if (col.classList.contains('sel')) det.innerHTML = tmDetailHTML(d, i, desk.outlook); }).catch(() => {});
+}
+document.addEventListener('click', ev => { const col = ev.target.closest && ev.target.closest('.tm-col[data-tmi]'); if (col) tmSelect(col); });
+document.addEventListener('keydown', ev => { if (ev.key !== 'Enter' && ev.key !== ' ') return; const col = ev.target.closest && ev.target.closest('.tm-col[data-tmi]'); if (col) { ev.preventDefault(); tmSelect(col); } });
 const DIR_TXT = { up: '↑ Likely up', down: '↓ Likely down', mixed: '↕ Unclear' };
 const DIR_ARROW = { up: '↑', down: '↓', mixed: '↕' }, DIR_WORD = { up: 'Likely up', down: 'Likely down', mixed: 'Unclear' };
 const dirPill = (label, dir, paused) => paused ? `<span class="pill paused"><b>${esc(label)}</b> ⏸ Call paused</span>` : `<span class="pill dir"><b>${esc(label)}</b> <i class="${dir}">${DIR_ARROW[dir] || '↕'}</i> ${DIR_WORD[dir] || 'Unclear'}</span>`;
@@ -1160,7 +1214,17 @@ function marketBriefing(id, focus, label) {
   const brief = `<section class="mbrief t-news"><div class="sec-row"><h2 class="sec">Briefing for ${esc(label)}</h2><a href="/news">All news</a></div><ol class="bfeed" id="${id}">${'<li>' + skel(3) + '</li>'}</ol></section>`;
   const play = `<div class="tab-links"><button class="linkbtn" type="button" data-edit>Change strategies</button></div><div id="${id}Play"></div>`;
   return { closed: false, brief, next: nextP, play, html: brief,
-    load: () => { const p = api('desk?' + profileQuery() + '&focus=' + focus, 5 * 60e3); fill(id, 'the briefing', Promise.all([p, api('calls', 5 * 60e3).catch(() => null)]), ([d, c]) => briefingHTML(d, { rec: c })); fill(id + 'Next', 'what’s next', p, nextHTML); fill(id + 'Play', 'your game plan', p, playbookHTML); main.querySelectorAll('[data-edit]').forEach(b => b.onclick = editSetup); } };
+    load: () => {
+      const { first: p, full } = twoStep('desk?' + profileQuery() + '&focus=' + focus, 5 * 60e3);
+      const callsP = api('calls', 5 * 60e3).catch(() => null);
+      fill(id, 'the briefing', Promise.all([p, callsP]), ([d, c]) => (full && d.source !== 'ai' ? AI_PENDING : '') + briefingHTML(d, { rec: c }));
+      fill(id + 'Next', 'what’s next', p, nextHTML); fill(id + 'Play', 'your game plan', p, playbookHTML);
+      if (full) full.then(async d => {
+        const c = await callsP;
+        [[id, x => briefingHTML(x, { rec: c })], [id + 'Next', nextHTML], [id + 'Play', playbookHTML]].forEach(([k, f]) => { const el = document.getElementById(k); if (el && !busy(el)) el.innerHTML = f(d); });
+      }).catch(() => { const x = document.querySelector('#' + id + ' .ai-pending'); if (x) x.remove(); });
+      main.querySelectorAll('[data-edit]').forEach(b => b.onclick = editSetup);
+    } };
 }
 // ---------- One page frame for every section: news on the left; chart, your session and the Live read on the right; the rest in tabs ----------
 function tabset(name, tabs) {
@@ -1268,7 +1332,8 @@ function topicsHTML(items) {
 }
 function worldHTML(d, { rowsPer = 99, sparks = true } = {}) {
   const mine = new Set(myAssets().map(a => a.ysym).filter(Boolean));
-  return `<div class="wm">${d.groups.map(g => `<div class="wm-g"><h3>${esc(g.name)}</h3><table>${g.rows.slice(0, rowsPer).map(r => `<tr class="${mine.has(r.sym) ? 'mine' : ''}"><td class="n">${esc(r.label)}</td><td class="p">${priceOf(r)}</td><td class="c">${chg(r.pct)}</td>${sparks ? `<td class="s">${spark(r.spark)}</td>` : ''}</tr>`).join('')}</table></div>`).join('')}</div>`;
+  d.groups.forEach(g => g.rows.forEach(r => WM_ROWS.set(r.sym, r)));
+  return `<div class="wm">${d.groups.map(g => `<div class="wm-g"><h3>${esc(g.name)}</h3><table>${g.rows.slice(0, rowsPer).map(r => `<tr class="wm-r${mine.has(r.sym) ? ' mine' : ''}" data-wr="${esc(r.sym)}" tabindex="0" role="button" aria-expanded="false" aria-label="${esc(r.label)}: show today’s chart"><td class="n">${esc(r.label)}</td><td class="p">${priceOf(r)}</td><td class="c">${chg(r.pct)}</td>${sparks ? `<td class="s">${spark(r.spark)}</td>` : ''}</tr>`).join('')}</table></div>`).join('')}</div>`;
 }
 
 
@@ -1816,7 +1881,7 @@ function expectHTML(cal, earn) {
   const upRows = up.map(e => { const k = tnKind(e.title + ' ' + (e.name || '')), sx = TN_SURPRISE[k], live = e.time - 20 * 60e3 <= now;
     return `<li class="tx-ev ${TN_MAJOR.test(e.title + ' ' + (e.name || '')) ? 'lv3' : 'lv2'}${live ? ' tx-now' : ''}"><div class="tx-when"><b>${esc(dLab(e.time))} ${fmtTime(e.time)}</b><small>${e.time > now ? 'in ' + leftTxt(e.time - now) : 'Reacting now'}</small></div>
       <div class="tx-what"><p class="tx-n">${esc(e.name || e.title)}${e.also && e.also.length ? `<span class="tx-also"> + ${esc(e.also.join(', '))}</span>` : ''} <span class="faint">${esc(e.country)}</span></p>
-      <p class="tx-arrs"><span class="tx-if">If ${esc(sx.hot)}:</span>${tnSyms().map(sym => `<span>${esc(TN_NAME[sym])} <b class="tn-arr ${sx[sym]}">${TN_ARROW[sx[sym]]}</b></span>`).join('')}</p></div></li>`; }).join('');
+      ${whatIfHTML(e, k)}</div></li>`; }).join('');
   return `<div class="tn-head"><h2 class="sec">What to expect</h2><a class="more" href="/calendar">See the week</a></div>
     <div class="tn-body lv${r.level}">
       <div class="tn-top"><p class="tn-verdict"><i></i><span class="faint tx-day">${esc(when)}</span> ${esc(r.word)}<span class="tn-vol"><span class="tn-vb">${[1, 2, 3].map(n => `<b class="${n <= Math.max(1, r.level) ? 'on' : ''}"></b>`).join('')}</span>${['Low', 'Low', 'Medium', 'High'][r.level]} volatility</span></p><button type="button" class="tn-x" id="txX" aria-expanded="false">Explain</button></div>
@@ -2168,7 +2233,7 @@ PAGES.memes = () => {
   const chains = myAssets().map(a => a.chain).filter(Boolean);
   const tg = $('#thToggle'); if (tg) { tg.textContent = store.get('thesisOpen', true) ? 'Collapse all theses' : 'Expand all theses'; tg.onclick = () => { const v = !store.get('thesisOpen', true); store.set('thesisOpen', v); main.querySelectorAll('.th-wrap').forEach(x => x.open = v); tg.textContent = v ? 'Collapse all theses' : 'Expand all theses'; }; }
   const d = api('memes');
-  const md = api('memedesk?' + profileQuery(), 3 * 60e3);
+  const { first: md, full: mdFull } = twoStep('memedesk?' + profileQuery(), 3 * 60e3);
   fill('mMood', 'the memecoin mood', md, x => `<span class="gauge ${esc(x.mood.word)}">${esc(x.mood.word)}</span><div><p>${esc(x.mood.text)}</p>${x.summary ? `<p>${esc(x.summary)}</p>` : ''}</div>`);
   fb.load();
   startNow();
@@ -2177,6 +2242,11 @@ PAGES.memes = () => {
   const both = Promise.all([d, md.catch(() => ({ tokenNews: {} }))]);
   fill('mMajors', 'memecoins', both, ([x, m]) => x.majors.map(c => tokenCard(c, m.tokenNews[c.symbol], false, (m.theses || {})[c.symbol])).join('') || '<p class="empty">Not available.</p>');
   fill('mHot', 'tokens', both, ([x, m]) => { const hot = [...x.hot.filter(t => chains.includes(t.chain)), ...x.hot.filter(t => !chains.includes(t.chain))]; return hot.length ? hot.map(t => tokenCard(t, m.tokenNews[String(t.symbol).toUpperCase()], chains.includes(t.chain), (m.theses || {})[String(t.symbol).toUpperCase()])).join('') : '<p class="empty">Nothing to show right now.</p>'; });
+  if (mdFull) mdFull.then(() => { if (main.dataset.page !== 'memes') return; const all = Promise.all([d, mdFull]);
+    fill('mMood', 'the memecoin mood', mdFull, x => `<span class="gauge ${esc(x.mood.word)}">${esc(x.mood.word)}</span><div><p>${esc(x.mood.text)}</p>${x.summary ? `<p>${esc(x.summary)}</p>` : ''}</div>`);
+    fill('mFor', 'your notes', mdFull, x => x.forYou.length ? x.forYou.map(f => `<li><b>${esc(marketLabel(f.market))}</b>${esc(f.text)}</li>`).join('') : '<li class="empty">Add your markets in setup to see what memecoin news means for them.</li>');
+    fill('mMajors', 'memecoins', all, ([x, m]) => x.majors.map(c => tokenCard(c, m.tokenNews[c.symbol], false, (m.theses || {})[c.symbol])).join('') || '<p class="empty">Not available.</p>');
+  }).catch(() => {});
 };
 
 // ---------- Options ----------
@@ -2490,9 +2560,11 @@ PAGES.glossary = () => {
     }).join('');
     $('#glList').innerHTML = html || `<p class="empty">No terms match “${esc(needle)}”. Try a shorter word.</p>`;
   };
+  { const pq = new URLSearchParams(location.search).get('q'); if (pq) { q = pq; $('#glQ').value = pq; } }
   $('#glQ').addEventListener('input', e => { q = e.target.value; draw(); });
   main.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { cat = b.dataset.c; main.querySelectorAll('[data-c]').forEach(x => x.setAttribute('aria-pressed', x === b)); draw(); });
   draw();
+  if (location.hash) setTimeout(() => { const t = document.getElementById(decodeURIComponent(location.hash.slice(1))); if (t) { t.scrollIntoView({ block: 'center' }); t.classList.add('gl-hit'); } }, 80);
 };
 
 // ---------- Privacy policy and terms ----------
@@ -3168,6 +3240,7 @@ function route(isRefresh = false) {
   const cur = document.querySelector('#tabs a[aria-current="page"]');
   if (cur && !isRefresh) cur.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   document.title = key === 'today' ? 'The Open One' : (cur ? cur.textContent : '') + ' | The Open One';
+  if (!isRefresh && shownPage !== key) { pageIn(); pageKeys.clear(); }
   shownPage = key; main.dataset.page = key; shownPlan = planKey();
   PAGES[key]();
   refreshing = false;
@@ -3575,7 +3648,7 @@ async function openThread(id) {
       <div class="th-ai"><button type="button" class="ai-btn" id="thAiBtn">${SPARK}AI read on this story</button><div id="thAiOut"></div></div>
       ${thChart(d)}
       <p class="hist-cap">Timeline</p>
-      <ol class="th-tl">${d.items.map(x => `<li><span class="th-when">${new Date(x.t).toLocaleDateString('en-US', { timeZone: TZ, month: 'short', day: 'numeric' })}<small>${fmtTime(x.t)}</small></span><span class="th-it">${x.link ? `<a href="${esc(safeUrl(x.link))}" target="_blank" rel="noopener">${esc(x.title)}</a>` : esc(x.title)}<small>${esc(x.source || '')}</small></span><span class="th-mv ${x.next ? (x.next.way === 'up' ? 'up' : x.next.way === 'down' ? 'down' : '') : ''}">${x.next ? esc(rhymeMove(x.next.move, x.next.unit)) : x.closed ? '<small class="faint">Market closed</small>' : ''}</span></li>`).join('')}</ol>
+      <ol class="th-tl">${d.items.map((x, ii) => `<li id="tht${ii}"><span class="th-when">${new Date(x.t).toLocaleDateString('en-US', { timeZone: TZ, month: 'short', day: 'numeric' })}<small>${fmtTime(x.t)}</small></span><span class="th-it">${x.link ? `<a href="${esc(safeUrl(x.link))}" target="_blank" rel="noopener">${esc(x.title)}</a>` : esc(x.title)}<small>${esc(x.source || '')}</small></span><span class="th-mv ${x.next ? (x.next.way === 'up' ? 'up' : x.next.way === 'down' ? 'down' : '') : ''}">${x.next ? esc(rhymeMove(x.next.move, x.next.unit)) : x.closed ? '<small class="faint">Market closed</small>' : ''}</span></li>`).join('')}</ol>
       <p class="rh-foot">Grouped automatically from the headlines the site has saved. The number on the right is how ${esc(d.name)} moved in the hour after each headline (none when the market was closed). Follow a story to get an alert when a new headline lands.</p>`;
     const ab = $('#thAiBtn'); if (ab) ab.onclick = async () => {
       const out = $('#thAiOut'); ab.disabled = true; out.innerHTML = skel(2);
@@ -3613,6 +3686,9 @@ function thLeanHTML(d) {
     return `<div class="th-lean-r"><span class="pill ${x.dir || ''}"><b>${esc(head)}</b></span><span class="br">Of the last ${x.n} headlines, ${x.up} point to ${esc(nm)} going up, ${x.down} to it going down${rest > 0 ? `, and ${rest} don’t point either way` : ''}.</span></div>`; }).join('');
   return rows ? `<div class="th-lean"><p class="hist-cap">What the headlines say</p>${rows}<p class="rh-foot">The site’s headline reader counts which way each headline points, newest counting most. For the full picture, tap AI read.</p></div>` : '';
 }
+// The story chart: price through the story, a dot for each headline. Point at it to read the price and the
+// headline at that moment; tap a dot to jump to that headline in the timeline below.
+const THC = new Map();
 function thChart(d) {
   const pts = d.series || []; if (pts.length < 5) return '';
   const W = 600, H = 150, pad = 6, n = pts.length;
@@ -3621,11 +3697,57 @@ function thChart(d) {
   const xi = i => pad + i / ((n - 1) || 1) * (W - pad * 2), y = v => pad + (hi - v) / sp * (H - pad * 2 - 14);
   const idx = t => { let i = pts.findIndex(p => p[0] >= t); return i < 0 ? n - 1 : i; };
   const path = pts.map((p, i) => `${i ? 'L' : 'M'}${xi(i).toFixed(1)},${y(p[1]).toFixed(1)}`).join('');
+  const area = `${path}L${xi(n - 1).toFixed(1)},${H - 16}L${xi(0).toFixed(1)},${H - 16}Z`;
   const brk = (d.breaks || []).filter(t => t > pts[0][0]).map(t => { const i = idx(t), xx = (xi(Math.max(0, i - 0.5))).toFixed(1); return `<line x1="${xx}" x2="${xx}" y1="${pad}" y2="${H - 16}" class="th-brk"/>`; }).join('');
-  const dots = d.items.filter(i => i.t >= pts[0][0] - 6 * 36e5 && i.t <= pts[n - 1][0]).map(i => { const k = idx(i.t); return `<circle cx="${xi(k).toFixed(1)}" cy="${y(pts[k][1]).toFixed(1)}" r="3.2" class="th-pt ${i.next ? i.next.way : 'closed'}"><title>${esc(i.title)}${i.closed ? ' (market closed)' : ''}</title></circle>`; }).join('');
+  const marks = d.items.map((it, ii) => ({ it, ii })).filter(({ it }) => it.t >= pts[0][0] - 6 * 36e5 && it.t <= pts[n - 1][0]).map(({ it, ii }) => ({ it, ii, k: idx(it.t) }));
+  const dots = marks.map(({ it, ii, k }) => `<circle cx="${xi(k).toFixed(1)}" cy="${y(pts[k][1]).toFixed(1)}" r="3.4" class="th-pt ${it.next ? it.next.way : 'closed'}" data-ii="${ii}"/>`).join('');
   const lab = t => new Date(t).toLocaleDateString('en-US', { timeZone: TZ, month: 'short', day: 'numeric' });
-  return `<p class="hist-cap">${esc(d.name)} through the story · each dot is a headline${(d.breaks || []).length ? ' · dashed line = market closed' : ''}</p><svg viewBox="0 0 ${W} ${H}" class="th-svg" role="img" aria-label="${esc(d.name)} price with headline markers">${brk}<path d="${path}" class="th-line"/>${dots}<text x="${pad}" y="${H - 2}" class="hl">${lab(pts[0][0])}</text><text x="${W - pad}" y="${H - 2}" text-anchor="end" class="hl">${lab(pts[n - 1][0])}</text></svg>`;
+  const key = 'c' + Math.random().toString(36).slice(2, 8);
+  THC.set(key, { d, pts, marks, W, H, xi, y });
+  return `<p class="hist-cap">${esc(d.name)} through the story · each dot is a headline${(d.breaks || []).length ? ' · dashed line = market closed' : ''}</p>
+    <div class="th-chart" data-thc="${key}"><svg viewBox="0 0 ${W} ${H}" class="th-svg" role="img" aria-label="${esc(d.name)} price with headline markers"><defs><linearGradient id="g${key}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--acc)" stop-opacity=".18"/><stop offset="1" stop-color="var(--acc)" stop-opacity="0"/></linearGradient></defs><path d="${area}" fill="url(#g${key})" class="th-area"/>${brk}<path d="${path}" class="th-line"/><line class="th-cross" x1="0" x2="0" y1="${pad}" y2="${H - 16}" visibility="hidden"/><circle class="th-cur" r="4" visibility="hidden"/>${dots}<text x="${pad}" y="${H - 2}" class="hl">${lab(pts[0][0])}</text><text x="${W - pad}" y="${H - 2}" text-anchor="end" class="hl">${lab(pts[n - 1][0])}</text></svg>
+    <div class="th-tip" hidden></div></div>
+    <p class="th-hint">Point at the chart to see the price and the headline at that moment. Tap a dot to jump to it in the timeline.</p>`;
 }
+function thChartMove(box, ev) {
+  const C = THC.get(box.dataset.thc); if (!C) return;
+  const svg = box.querySelector('svg'), r = svg.getBoundingClientRect();
+  const sx = (ev.clientX - r.left) / r.width * C.W;
+  const n = C.pts.length, i = Math.max(0, Math.min(n - 1, Math.round((sx - 6) / (C.W - 12) * (n - 1))));
+  // a headline within ~10px wins
+  let near = null, best = 1e9;
+  C.marks.forEach(m => { const dx = Math.abs(C.xi(m.k) - sx); if (dx < best) { best = dx; near = m; } });
+  const m = near && best < 10 ? near : null, k = m ? m.k : i, p = C.pts[k];
+  const cx = C.xi(k), cy = C.y(p[1]);
+  const cross = svg.querySelector('.th-cross'), cur = svg.querySelector('.th-cur');
+  cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.setAttribute('visibility', 'visible');
+  cur.setAttribute('cx', cx); cur.setAttribute('cy', cy); cur.setAttribute('visibility', 'visible');
+  svg.querySelectorAll('.th-pt.on').forEach(x => x.classList.remove('on'));
+  if (m) { const dot = svg.querySelector(`.th-pt[data-ii="${m.ii}"]`); if (dot) dot.classList.add('on'); }
+  const first = C.pts[0][1], chg = p[1] - first, unit = C.d.unit || '';
+  const when = new Date(p[0]).toLocaleString('en-US', { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const fmtP = v => v.toLocaleString('en-US', { maximumFractionDigits: v < 10 ? 4 : 2 });
+  const tip = box.querySelector('.th-tip');
+  tip.innerHTML = `<span class="th-tip-t">${esc(when)}</span><b>${esc(C.d.name)} ${fmtP(p[1])}</b><span class="${chg >= 0 ? 'up' : 'down'}">${chg >= 0 ? '+' : ''}${fmtP(chg)}${unit === 'pts' ? ' pts' : ''} since the story began</span>${m ? `<span class="th-tip-h">“${esc(m.it.title)}”${m.it.source ? ` <small>${esc(m.it.source)}</small>` : ''}</span>${m.it.next ? `<span class="${m.it.next.way === 'up' ? 'up' : m.it.next.way === 'down' ? 'down' : ''}">Next hour: ${esc(rhymeMove(m.it.next.move, m.it.next.unit))}</span>` : m.it.closed ? '<span class="faint">Market closed when it came out</span>' : ''}` : ''}`;
+  tip.hidden = false;
+  const bw = box.clientWidth, tw = tip.offsetWidth, px = cx / C.W * bw;
+  tip.style.left = Math.max(0, Math.min(bw - tw, px - tw / 2)) + 'px';
+}
+function thChartLeave(box) {
+  const svg = box.querySelector('svg'); if (!svg) return;
+  svg.querySelectorAll('.th-cross, .th-cur').forEach(x => x.setAttribute('visibility', 'hidden'));
+  svg.querySelectorAll('.th-pt.on').forEach(x => x.classList.remove('on'));
+  const tip = box.querySelector('.th-tip'); if (tip) tip.hidden = true;
+}
+document.addEventListener('pointermove', ev => { const box = ev.target.closest && ev.target.closest('.th-chart'); if (box) thChartMove(box, ev); });
+document.addEventListener('pointerleave', ev => { if (ev.target.classList && ev.target.classList.contains('th-chart')) thChartLeave(ev.target); }, true);
+document.addEventListener('click', ev => {
+  const box = ev.target.closest && ev.target.closest('.th-chart'); if (!box) return;
+  const on = box.querySelector('.th-pt.on'); if (!on) return;
+  const li = document.getElementById('tht' + on.dataset.ii); if (!li) return;
+  li.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+  li.classList.remove('flash'); void li.offsetWidth; li.classList.add('flash');
+});
 document.addEventListener('click', ev => {
   const f = ev.target.closest('[data-thf]'); if (f) { ev.preventDefault(); ev.stopPropagation(); thToggle(f.dataset.thf); return; }
   const b = ev.target.closest('[data-th]'); if (!b) return;
@@ -3646,6 +3768,249 @@ function markScrollers(root = document) {
 }
 addEventListener('resize', () => markScrollers());
 new MutationObserver(() => { clearTimeout(markScrollers.t); markScrollers.t = setTimeout(markScrollers, 150); }).observe(document.documentElement, { childList: true, subtree: true });
+
+// ---------- Load every tab's data in the background once the first page is up, so switching tabs is instant ----------
+let prefetchAt = 0;
+function prefetchAll(force) {
+  if (!started || (!force && Date.now() - prefetchAt < 2 * 60e3)) return;
+  prefetchAt = Date.now();
+  const q = profileQuery(), free = isPaid() ? { free: true } : {};
+  const list = [['wire?section=all', 60e3], ['movers', 180e3], ['world', 120e3], ['crypto', 120e3], ['memes', 120e3], ['calendar', 10 * 60e3], ['earnings', 30 * 60e3], ['threads', 5 * 60e3],
+    ['markets?section=futures', 120e3], ['markets?section=forex', 120e3], ['markets?section=options', 120e3],
+    ['wire?section=futures', 60e3], ['wire?section=forex', 60e3], ['wire?section=crypto', 60e3], ['wire?section=options', 60e3],
+    ...['futures', 'stocks', 'forex', 'crypto', 'memes', 'options'].map(f => ['desk?' + q + '&focus=' + f, 5 * 60e3, free]), ['memedesk?' + q, 3 * 60e3, free]];
+  let i = 0;
+  const idle = window.requestIdleCallback ? (f) => requestIdleCallback(f, { timeout: 2000 }) : (f) => setTimeout(f, 200);
+  const next = () => {
+    if (i >= list.length || document.visibilityState !== 'visible') return;
+    const [path, ttl, opt] = list[i++];
+    api(path, ttl, { ...(opt || {}), ahead: true }).catch(() => {}).finally(() => idle(next));
+  };
+  idle(next);
+}
+// a short fade when switching pages
+function pageIn() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  main.classList.remove('pg-in'); void main.offsetWidth; main.classList.add('pg-in');
+}
+
+// ---------- What if? Pick how a release comes in and see the usual reaction for each of your markets ----------
+const WI_WORDS = { inflation: ['Cooler', 'Hotter'], jobs: ['Weaker', 'Stronger'], fed: ['Softer', 'Tougher'], growth: ['Weaker', 'Stronger'], cb: ['Softer', 'Tougher'], other: ['Lower', 'Higher'] };
+const WI_SOFT = {
+  inflation: 'Cooler inflation brings rate cuts closer. Yields and the dollar usually fall, and stocks and crypto usually rise.',
+  jobs: 'Weak hiring gives the Fed room to cut. The dollar usually falls. Stocks can go either way: lower rates help, but a weak economy hurts profits.',
+  fed: 'A softer-sounding Fed means cuts could come sooner. The dollar usually falls, and stocks and crypto usually rise.',
+  growth: 'Weak growth data usually weighs on the dollar. For stocks it cuts both ways: rate cuts get closer, but profits may suffer.',
+  cb: 'A softer central bank usually weakens its own currency.',
+  other: 'Big surprises cause fast moves. The direction depends on the details.'
+};
+const WI_FLIP = { up: 'down', down: 'up', mixed: 'mixed' };
+const wiPick = new Map(); // remembers each release's choice while the page redraws every minute
+function whatIfHTML(e, kind) {
+  const key = (e.name || e.title) + '|' + e.time, pick = wiPick.get(key) || 'hot', sx = TN_SURPRISE[kind], [lo, hi] = WI_WORDS[kind] || WI_WORDS.other;
+  const dirOf = sym => pick === 'hot' ? sx[sym] : pick === 'soft' ? WI_FLIP[sx[sym]] : 'flat';
+  const word = { soft: lo, exp: ['fed', 'cb', 'other'].includes(kind) ? 'As expected' : 'As forecast', hot: hi };
+  const why = pick === 'hot' ? sx.why : pick === 'soft' ? WI_SOFT[kind] : 'Close to what traders expect means most of it is already priced in. Price often spikes both ways for a few minutes, then goes back to what it was doing.';
+  return `<div class="wi" data-wik="${esc(key)}" data-wkind="${kind}">
+    <div class="wi-seg" role="radiogroup" aria-label="If it comes in">${['soft', 'exp', 'hot'].map(k => `<button type="button" role="radio" data-wi="${k}" aria-checked="${k === pick}">${esc(word[k])}</button>`).join('')}</div>
+    <p class="wi-arrs">${tnSyms().map(sym => { const d = dirOf(sym); return `<span>${esc(TN_NAME[sym])} <b class="tn-arr ${d}">${d === 'flat' ? '→' : TN_ARROW[d]}</b><small>${d === 'up' ? 'Likely up' : d === 'down' ? 'Likely down' : d === 'flat' ? 'Small move' : 'Either way'}</small></span>`; }).join('')}</p>
+    <p class="wi-why">${esc(why)}</p></div>`;
+}
+document.addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('.wi [data-wi]'); if (!b) return;
+  const box = b.closest('.wi'), key = box.dataset.wik;
+  wiPick.set(key, b.dataset.wi);
+  const [name, t] = [key.slice(0, key.lastIndexOf('|')), +key.slice(key.lastIndexOf('|') + 1)];
+  const tmp = document.createElement('div'); tmp.innerHTML = whatIfHTML({ name, time: t }, box.dataset.wkind);
+  const nb = tmp.firstElementChild; box.replaceWith(nb); nb.querySelector(`[data-wi="${b.dataset.wi}"]`).focus();
+});
+document.addEventListener('keydown', ev => {
+  const b = ev.target.closest && ev.target.closest('.wi [data-wi]'); if (!b || !['ArrowLeft', 'ArrowRight'].includes(ev.key)) return;
+  const all = [...b.parentNode.querySelectorAll('[data-wi]')], i = all.indexOf(b), n = all[(i + (ev.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length];
+  ev.preventDefault(); n.click();
+});
+
+// ---------- World markets: tap a row for today's chart ----------
+const WM_ROWS = new Map();
+function hoverChartHTML(vals, ts, { w = 600, h = 96, dp = 2, unit = '' } = {}) {
+  const pts = vals.map((v, i) => [v, ts && ts[i]]).filter(([v]) => v != null && isFinite(v));
+  if (pts.length < 3) return '<p class="faint small">Not enough trading today to draw a chart.</p>';
+  const ys = pts.map(p => p[0]), mn = Math.min(...ys), mx = Math.max(...ys), r = mx - mn || 1;
+  const X = i => i / (pts.length - 1) * w, Y = v => h - 6 - (v - mn) / r * (h - 12);
+  const line = pts.map((p, i) => `${X(i).toFixed(1)},${Y(p[0]).toFixed(1)}`).join(' ');
+  const col = ys[ys.length - 1] >= ys[0] ? 'var(--up)' : 'var(--down)';
+  const data = esc(JSON.stringify({ v: ys, t: pts.map(p => p[1] || null), dp, unit, w, h, mn, r }));
+  return `<div class="hc" data-hc="${data}"><svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
+    <line x1="0" x2="${w}" y1="${Y(ys[0]).toFixed(1)}" y2="${Y(ys[0]).toFixed(1)}" class="hc-base"/>
+    <polyline points="0,${h} ${line} ${w},${h}" class="hc-area" style="fill:${col}"/>
+    <polyline points="${line}" fill="none" stroke="${col}" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>
+    <i class="hc-x" hidden></i><i class="hc-dot" hidden style="background:${col}"></i><div class="hc-tip" hidden></div></div>`;
+}
+function hcMove(el, clientX) {
+  const D = JSON.parse(el.dataset.hc), box = el.getBoundingClientRect();
+  const f = Math.min(1, Math.max(0, (clientX - box.left) / box.width)), i = Math.round(f * (D.v.length - 1)), v = D.v[i];
+  const x = i / (D.v.length - 1) * box.width, y = (D.h - 6 - (v - D.mn) / D.r * (D.h - 12)) / D.h * box.height;
+  const cx = el.querySelector('.hc-x'), dot = el.querySelector('.hc-dot'), tip = el.querySelector('.hc-tip');
+  cx.hidden = dot.hidden = tip.hidden = false;
+  cx.style.left = x + 'px'; dot.style.left = x + 'px'; dot.style.top = y + 'px';
+  const ch = v - D.v[0], pc = D.v[0] ? ch / D.v[0] * 100 : 0;
+  tip.innerHTML = `${D.t[i] ? `<small>${fmtTime(D.t[i] * 6e4)}</small>` : ''}<b>${D.unit === '%' ? num(v, D.dp) + '%' : num(v, D.dp)}</b><span class="${ch > 0 ? 'up' : ch < 0 ? 'down' : 'flat'}">${ch >= 0 ? '+' : '−'}${Math.abs(pc).toFixed(2)}% since the start of the day</span>`;
+  tip.style.left = Math.min(Math.max(x, 70), box.width - 70) + 'px';
+}
+document.addEventListener('pointermove', ev => { const el = ev.target.closest && ev.target.closest('.hc'); if (el) hcMove(el, ev.clientX); });
+document.addEventListener('pointerleave', ev => { const el = ev.target.closest && ev.target.closest('.hc'); if (el) el.querySelectorAll('.hc-x,.hc-dot,.hc-tip').forEach(x => x.hidden = true); }, true);
+function wmToggle(tr) {
+  const open = tr.getAttribute('aria-expanded') === 'true';
+  document.querySelectorAll('.wm-r[aria-expanded="true"]').forEach(x => { x.setAttribute('aria-expanded', 'false'); const n = x.nextElementSibling; if (n && n.classList.contains('wm-x')) n.remove(); });
+  if (open) return;
+  const r = WM_ROWS.get(tr.dataset.wr); if (!r) return;
+  const f = v => v == null || !isFinite(v) ? '—' : r.unit === '%' ? num(v, r.dp) + '%' : num(v, r.dp);
+  const rng = r.hi != null && r.lo != null && isFinite(r.hi) && isFinite(r.lo) && r.hi > r.lo ? (r.price - r.lo) / (r.hi - r.lo) : null;
+  const x = document.createElement('tr'); x.className = 'wm-x';
+  x.innerHTML = `<td colspan="${tr.children.length}"><div class="wm-xin">
+    ${hoverChartHTML(r.spark || [], r.ts, { dp: r.dp, unit: r.unit })}
+    <dl class="wm-st"><div><dt>Open</dt><dd>${f(r.open)}</dd></div><div><dt>High</dt><dd>${f(r.hi)}</dd></div><div><dt>Low</dt><dd>${f(r.lo)}</dd></div><div><dt>Now</dt><dd>${f(r.price)}</dd></div></dl>
+    ${rng != null ? `<div class="wm-rng" title="Where the price sits between today’s low and high"><span>Low</span><div><i style="left:${(rng * 100).toFixed(1)}%"></i></div><span>High</span></div><p class="faint small wm-rt">${rng > 0.8 ? 'Trading near the top of today’s range.' : rng < 0.2 ? 'Trading near the bottom of today’s range.' : 'Trading in the middle of today’s range.'}</p>` : ''}
+  </div></td>`;
+  tr.after(x); tr.setAttribute('aria-expanded', 'true');
+}
+document.addEventListener('click', ev => { const tr = ev.target.closest && ev.target.closest('.wm-r[data-wr]'); if (tr) wmToggle(tr); });
+document.addEventListener('keydown', ev => { if (ev.key !== 'Enter' && ev.key !== ' ') return; const tr = ev.target.closest && ev.target.closest('.wm-r[data-wr]'); if (tr) { ev.preventDefault(); wmToggle(tr); } });
+
+// ---------- Market terms: hover or tap an underlined word for its plain-English meaning ----------
+const GL_SKIP = new Set(['asset', 'volume', 'long', 'short', 'margin', 'portfolio', 'index', 'sector', 'range', 'trend', 'session', 'tick', 'lot', 'call', 'put', 'premium', 'option', 'expiration', 'wallet', 'exchange', 'bond', 'earnings', 'forecast', 'support', 'resistance', 'beat', 'miss', 'timeframe', 'smart money', 'pullback', 'displacement', 'hedging', 'majors', 'crosses', 'interest rate', 'stock', 'share', 'dividend', 'news trading', 'liquidity', 'cl', 'gc', 'es', 'dev', 'iv', 'kol', 'bp', 'bos', 'ote', 'amd', 'cex', 'fx', 'spread', 'usd', 'xau']);
+let GL_IDX = null;
+function glIndex() {
+  if (GL_IDX) return GL_IDX;
+  const map = new Map();
+  Object.values(GLOSSARY).forEach(list => list.forEach(([t, d]) => {
+    const forms = [];
+    const base = t.replace(/\s*\(.*?\)\s*/g, ' ').trim(), par = (t.match(/\(([^)]*)\)/) || [])[1];
+    base.split(/\s*[\/,]\s*/).forEach(x => forms.push(x.trim()));
+    if (par && !/^(options|ict|wyckoff|elliott|defi|consensus|graduation|challenge|stop run|jobs report|share)$/i.test(par)) par.split(/\s*,\s*/).forEach(x => forms.push(x.trim()));
+    forms.filter(f => (f.length >= 3 || /^[A-Z]{2}$/.test(f)) && !GL_SKIP.has(f.toLowerCase())).forEach(f => {
+      const k = f.toLowerCase(); if (map.has(k)) return;
+      map.set(k, { term: t, def: d, cs: /^[A-Z0-9&/]{2,}$/.test(f) || /^[A-Z][a-z]?[A-Z]/.test(f), form: f });
+    });
+  }));
+  const keys = [...map.keys()].sort((a, b) => b.length - a.length).map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  GL_IDX = { map, re: new RegExp(`(?<![\\w/&-])(${keys.join('|')})(?![\\w/&-])`, 'gi') };
+  return GL_IDX;
+}
+const GL_SEL = '.bwhy, .br, .ol > p, .sc > div, .nr-why, .tn-line, .tn-why p, .wi-why, .play-why, .tm-d-ev li, .fy-m p, .mb-sum, .th-sum, .hist-p';
+let glTimer = null;
+function glScan() {
+  const m = document.getElementById('main'); if (!m) return;
+  const boxes = [...m.querySelectorAll(GL_SEL)].filter(b => !b.dataset.glDone); if (!boxes.length) return;
+  const { map, re } = glIndex();
+  const seen = new Set([...m.querySelectorAll('.gl-t')].map(x => x.dataset.gl));
+  boxes.forEach(box => {
+    box.dataset.glDone = '1';
+    let n = 0;
+    const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT, { acceptNode: t => t.parentElement.closest('a,button,.gl-t,mark,code') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+    const nodes = []; while (walk.nextNode()) nodes.push(walk.currentNode);
+    for (let ni = 0; ni < nodes.length; ni++) {
+      const node = nodes[ni];
+      if (n >= 2) break;
+      const txt = node.nodeValue; re.lastIndex = 0; let mt;
+      while ((mt = re.exec(txt))) {
+        const e = map.get(mt[1].toLowerCase());
+        if (!e || (e.cs && mt[1] !== e.form) || seen.has(e.term)) continue;
+        seen.add(e.term); n++;
+        const after = node.splitText(mt.index); after.nodeValue = after.nodeValue.slice(mt[1].length);
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'gl-t'; b.dataset.gl = e.term; b.textContent = mt[1];
+        b.setAttribute('aria-label', `${mt[1]}: what it means`);
+        node.after(b);
+        nodes.splice(ni + 1, 0, after); // check the rest of this text next
+        break;
+      }
+    }
+  });
+}
+function glQueue() { clearTimeout(glTimer); glTimer = setTimeout(() => (window.requestIdleCallback || setTimeout)(glScan), 150); }
+new MutationObserver(glQueue).observe(document.getElementById('main'), { childList: true, subtree: true });
+let glPop = null, glHide = null;
+function glShow(b, pin) {
+  const { map } = glIndex(), term = b.dataset.gl;
+  const e = [...map.values()].find(x => x.term === term); if (!e) return;
+  clearTimeout(glHide);
+  if (!glPop) { glPop = document.createElement('div'); glPop.className = 'gl-pop'; glPop.setAttribute('role', 'tooltip'); glPop.id = 'glPop'; document.body.append(glPop);
+    glPop.addEventListener('pointerenter', () => clearTimeout(glHide)); glPop.addEventListener('pointerleave', () => { if (!glPop.dataset.pin) glHide = setTimeout(glClose, 200); }); }
+  const slug = term.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  glPop.innerHTML = `<b>${esc(term)}</b><p>${esc(e.def)}</p><a href="/glossary#t-${esc(slug)}">More market terms</a>`;
+  glPop.hidden = false; if (pin) glPop.dataset.pin = '1'; else delete glPop.dataset.pin;
+  b.setAttribute('aria-describedby', 'glPop');
+  const r = b.getBoundingClientRect(), pw = Math.min(320, innerWidth - 32);
+  glPop.style.width = pw + 'px';
+  glPop.style.left = Math.round(Math.min(Math.max(16, r.left + r.width / 2 - pw / 2), innerWidth - pw - 16)) + 'px';
+  const below = r.bottom + 8 + glPop.offsetHeight < innerHeight;
+  glPop.style.top = Math.round(below ? r.bottom + 8 : r.top - 8 - glPop.offsetHeight) + 'px';
+}
+function glClose() { if (glPop) { glPop.hidden = true; delete glPop.dataset.pin; } }
+document.addEventListener('pointerover', ev => { if (ev.pointerType !== 'mouse') return; const b = ev.target.closest && ev.target.closest('.gl-t'); if (b) { clearTimeout(glHide); glHide = setTimeout(() => glShow(b), 220); } });
+document.addEventListener('pointerout', ev => { if (ev.pointerType !== 'mouse') return; const b = ev.target.closest && ev.target.closest('.gl-t'); if (b && glPop && !glPop.dataset.pin) { clearTimeout(glHide); glHide = setTimeout(glClose, 200); } });
+document.addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('.gl-t');
+  if (b) { ev.preventDefault(); glShow(b, true); return; }
+  if (glPop && !glPop.hidden && !ev.target.closest('.gl-pop')) glClose();
+});
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape') glClose(); });
+addEventListener('scroll', () => { if (glPop && !glPop.hidden) glClose(); }, { passive: true });
+
+// ---------- Quick search: jump to any page, market term or headline (press / or Ctrl+K) ----------
+const QS_PAGES = [
+  ['Today', '/', 'Your briefing, live read and what’s next'], ['News', '/news', 'Every story that matters, ranked'], ['Markets', '/markets', 'World prices, sectors and the biggest stocks'],
+  ['Heatmaps', '/heatmaps', 'The whole market at a glance'], ['Stocks & futures', '/futures', 'NQ, ES and US stocks'], ['Forex', '/forex', 'Currencies and the dollar'],
+  ['Crypto', '/crypto', 'Bitcoin, Ethereum and the rest'], ['Memecoins', '/memecoins', 'What’s being promoted and what’s moving'], ['Options', '/options', 'Expected moves and volatility'],
+  ['Calendar', '/calendar', 'Releases, earnings and news risk by day'], ['Market terms', '/glossary', 'Plain-English glossary'], ['Live from the Fed', '/fed-live', 'Live transcript during Fed broadcasts'],
+  ['Alerts', '/alerts', 'Get told when something big happens'], ['Plans', '/plans', 'Free and paid plans']
+];
+let qsEl = null, qsSel = 0, qsItems = [], qsNews = [];
+function qsOpen() {
+  if (!started) return;
+  if (!qsEl) {
+    qsEl = document.createElement('div'); qsEl.className = 'qs'; qsEl.hidden = true;
+    qsEl.innerHTML = `<div class="qs-box" role="dialog" aria-modal="true" aria-label="Search the site"><div class="qs-in"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="qsQ" type="search" placeholder="Search pages, market terms and headlines" aria-label="Search" autocomplete="off" aria-controls="qsList"><kbd>Esc</kbd></div><ul class="qs-list" id="qsList" role="listbox"></ul></div>`;
+    document.body.append(qsEl);
+    qsEl.addEventListener('click', ev => { if (ev.target === qsEl) qsClose(); const li = ev.target.closest('[data-qi]'); if (li) qsGo(+li.dataset.qi); });
+    qsEl.addEventListener('pointermove', ev => { const li = ev.target.closest('[data-qi]'); if (li && +li.dataset.qi !== qsSel) { qsSel = +li.dataset.qi; qsMark(); } });
+    const q = qsEl.querySelector('#qsQ');
+    q.addEventListener('input', qsDraw);
+    q.addEventListener('keydown', ev => {
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); if (qsItems.length) { qsSel = (qsSel + (ev.key === 'ArrowDown' ? 1 : qsItems.length - 1)) % qsItems.length; qsMark(); } }
+      else if (ev.key === 'Enter') { ev.preventDefault(); qsGo(qsSel); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); qsClose(); }
+    });
+  }
+  const w = cache.get('wire?section=all');
+  if (w) w.p.then(d => { qsNews = (d && d.items || []).filter(matters).slice(0, 200); if (!qsEl.hidden) qsDraw(); }).catch(() => {});
+  qsEl.hidden = false; document.body.classList.add('room-open');
+  const q = qsEl.querySelector('#qsQ'); q.value = ''; qsDraw(); q.focus();
+}
+function qsClose() { if (!qsEl || qsEl.hidden) return; qsEl.hidden = true; document.body.classList.remove('room-open'); const b = $('#qsBtn'); if (b) b.focus(); }
+function qsDraw() {
+  const q = qsEl.querySelector('#qsQ').value.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean);
+  const hit = s => words.every(w => s.toLowerCase().includes(w));
+  const pages = QS_PAGES.filter(([n, , d]) => !q || hit(n + ' ' + d)).map(([n, h, d]) => ({ kind: 'Pages', title: n, sub: d, go: () => go(h) }));
+  const terms = [];
+  if (q) Object.values(GLOSSARY).forEach(list => list.forEach(([t, d]) => { if (terms.length < 6 && hit(t)) terms.push({ kind: 'Market terms', title: t, sub: d, go: () => go('/glossary#t-' + t.toLowerCase().replace(/[^a-z0-9]+/g, '-')) }); }));
+  // then terms whose meaning mentions it, the ones that mention it first ranked higher
+  if (q && terms.length < 4) Object.values(GLOSSARY).flat().filter(([t, d]) => !terms.some(x => x.title === t) && hit(d)).map(([t, d]) => [t, d, d.toLowerCase().indexOf(words[0])]).sort((a, b) => a[2] - b[2])
+    .slice(0, 4 - terms.length).forEach(([t, d]) => terms.push({ kind: 'Market terms', title: t, sub: d, go: () => go('/glossary#t-' + t.toLowerCase().replace(/[^a-z0-9]+/g, '-')) }));
+  const news = q ? qsNews.filter(i => hit(i.title)).slice(0, 6).map(i => ({ kind: 'Headlines', title: i.title, sub: `${i.source || ''}${i.time ? ' · ' + ago(i.time) : ''}`, go: () => window.open(safeUrl(i.link), '_blank', 'noopener') })) : [];
+  qsItems = [...(q ? pages.slice(0, 4) : pages), ...terms, ...news]; qsSel = 0;
+  let last = '';
+  qsEl.querySelector('#qsList').innerHTML = qsItems.length ? qsItems.map((x, i) => { const h = x.kind !== last ? `<li class="qs-h" role="presentation">${esc(x.kind)}</li>` : ''; last = x.kind;
+    return `${h}<li class="qs-i" id="qs${i}" role="option" data-qi="${i}" aria-selected="${i === 0}"><b>${esc(x.title)}</b><small>${esc(x.sub)}</small></li>`; }).join('') : `<li class="qs-empty">Nothing matches “${esc(q)}”. Try a market, like “gold”, or a term, like “CPI”.</li>`;
+  qsMark();
+}
+function qsMark() { qsEl.querySelectorAll('[data-qi]').forEach(li => li.setAttribute('aria-selected', +li.dataset.qi === qsSel)); const on = qsEl.querySelector(`[data-qi="${qsSel}"]`); if (on) { on.scrollIntoView({ block: 'nearest' }); qsEl.querySelector('#qsQ').setAttribute('aria-activedescendant', on.id); } }
+function qsGo(i) { const x = qsItems[i]; if (!x) return; qsClose(); x.go(); }
+document.addEventListener('keydown', ev => {
+  const typing = ev.target.closest && ev.target.closest('input,textarea,select,[contenteditable="true"]');
+  if ((ev.key === 'k' && (ev.metaKey || ev.ctrlKey)) || (ev.key === '/' && !typing && !ev.metaKey && !ev.ctrlKey && !ev.altKey)) { ev.preventDefault(); if (qsEl && !qsEl.hidden) qsClose(); else qsOpen(); }
+});
+{ const b = $('#qsBtn'); if (b) b.onclick = qsOpen; }
 
 // ---------- start ----------
 let calendarCache = null;
@@ -3710,8 +4075,9 @@ setInterval(() => {
 function minuteRefresh() {
   setTimeout(minuteRefresh, 60e3 - Date.now() % 60e3 + 1500);
   if (!started || document.visibilityState !== 'visible' || document.body.classList.contains('locked')) return;
-  cache.clear(); mountStrip(); lastRefresh = Date.now();
+  pageKeys.forEach(k => cache.delete(k)); pageKeys.clear(); mountStrip(); lastRefresh = Date.now();
   api('calendar').then(d => { calendarCache = d.events; }).catch(() => {});
   route(true);
+  setTimeout(() => prefetchAll(), 3000);
 }
 setTimeout(minuteRefresh, 60e3 - Date.now() % 60e3 + 1500);

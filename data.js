@@ -1799,7 +1799,7 @@ async function build13() {
       if (!c) return null;
       const q = quoteFromMeta(c.meta, c.bars);
       if (q.price == null) return null;
-      return { sym, label, dp, price: q.price, change: q.change, pct: q.changePct != null ? +q.changePct.toFixed(2) : null, unit: id === "rates" ? "%" : "", spark: c.bars.map((b) => +b.c.toFixed(dp + 1)).filter((_, i, a) => a.length < 50 || i % Math.ceil(a.length / 50) === 0) };
+      return { sym, label, dp, price: q.price, change: q.change, pct: q.changePct != null ? +q.changePct.toFixed(2) : null, unit: id === "rates" ? "%" : "", spark: c.bars.map((b) => +b.c.toFixed(dp + 1)).filter((_, i, a) => a.length < 50 || i % Math.ceil(a.length / 50) === 0), ts: c.bars.map((b) => Math.round(b.t / 6e4)).filter((_, i, a) => a.length < 50 || i % Math.ceil(a.length / 50) === 0), hi: Math.max(...c.bars.map((b) => b.h).filter(Number.isFinite)), lo: Math.min(...c.bars.map((b) => b.l).filter(Number.isFinite)), open: c.bars.length ? c.bars[0].o : null };
     }).filter(Boolean)
   })).filter((g) => g.rows.length);
   return { groups, errors, updated: Date.now() };
