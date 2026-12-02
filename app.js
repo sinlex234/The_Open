@@ -74,15 +74,28 @@ const errBox = (what, m) => `<div class="err" role="alert"><span>Couldn’t load
 const skel = (n = 4) => Array.from({ length: n }, (_, i) => `<div class="skel" style="width:${92 - i * 13}%"></div>`).join('');
 // Something the reader opened or is typing in: an AI read, an explanation, past headlines, a report form
 const busy = el => !!(el && (el.querySelector('.air-box, .repform, .wi-explain:not([hidden]), .rh-box:not([hidden])') || (el.contains(document.activeElement) && document.activeElement.matches('input, textarea, select, [contenteditable]'))));
+// The loading screen waits for the first page's sections (each fill started while it's up)
+let bootFills = [], bootSettled = 0;
+const bootTick = () => { bootSettled++; if (bootFills && window.bootProgress) window.bootProgress(0.1 + 0.9 * bootSettled / Math.max(1, bootFills.length)); };
+async function bootFinish() {
+  await new Promise(r => setTimeout(r, 60)); // let the page start its sections
+  const wait = Promise.allSettled(bootFills || []);
+  await Promise.race([wait, new Promise(r => setTimeout(r, 9000))]);
+  bootFills = null;
+  if (window.bootDone) window.bootDone();
+}
 async function fill(el, what, promise, render) {
   if (typeof el === 'string') el = document.getElementById(el);
   if (!el) return;
+  if (bootFills) { const p = Promise.resolve(promise).then(() => {}, () => {}); bootFills.push(p); p.then(bootTick); }
   const isRefresh = refreshing; // the automatic refresh leaves alone anything the reader has open
   if (!el.innerHTML.trim()) el.innerHTML = skel();
   try { const d = await promise; if (el.isConnected && !(isRefresh && busy(el))) el.innerHTML = render(d); }
   catch (e) { if (el.isConnected && !(isRefresh && busy(el))) el.innerHTML = errBox(what, e.message); }
 }
 const stamp = d => `<p class="stamp">Updated ${fmtTime(d.updated || Date.now())}</p>`;
+// The Scorecard is for admins only (Dec 1): links to it only show for them
+const scLink = (label = 'Scorecard', hash = '') => plan.admin ? ` <a href="/scorecard${hash}">${label}</a>` : '';
 
 // ---------- masthead: date, which exchanges are open ----------
 const EXCH = [
@@ -515,7 +528,7 @@ function crowdInner(key, t, r) {
         <span class="cw-side"><small>You</small>${mine ? `<span class="pill ${mine}">${cwDir(mine)}</span>` : '<span class="faint">No call</span>'}</span></div>`;
     }).join('');
     return `<p class="cw-q"><b>Crowd vs the bot</b>${done ? '' : ' <span class="faint">· calls are locked, waiting for the number</span>'}</p>${rows}
-      <p class="cw-fine">Everyone is graded on the same thing: where the market is an hour after the release, from the price at the release. The crowd needs 3+ calls. Results land on the <a href="/scorecard">Scorecard</a>.</p>`;
+      <p class="cw-fine">Everyone is graded on the same thing: where the market is an hour after the release, from the price at the release. The crowd needs 3+ calls. ${plan.admin ? 'Results land on the <a href="/scorecard">Scorecard</a>.' : ''}</p>`;
   }
   const voted = mks.some(mk => CROWD.mine[cwId(key, mk)]);
   const rows = mks.map(mk => {
@@ -970,7 +983,7 @@ function dayPlanHTML(plans) {
     ${p.plans.map(pl => `<div class="dp-plan"><p class="dp-k">Your plan · ${esc(pl.name)}</p><ol>${pl.steps.map(x => `<li>${esc(pl.strategy === 'ict' ? ictWords(x, p.market) : x)}</li>`).join('')}</ol></div>`).join('')}
     ${p.flip ? `<p class="dp-flip">${esc(p.flip)}</p>` : ''}
     ${p.call !== 'range' || p.why.length ? `<div class="dai"><button type="button" class="ai-btn" data-dayai="${esc(p.market)}">${SPARK}AI read on today’s bias</button><div class="dai-out"></div></div>` : ''}
-    ${p.capped ? `<p class="pl-cap">${esc(p.capped)} <a href="/scorecard">Scorecard</a></p>` : ''}
+    ${p.capped ? `<p class="pl-cap">${esc(p.capped)}${scLink()}</p>` : ''}
   </div>`; }).join('')}<p class="dp-note">From today’s news, price and the Live read, for the session you trade. A lean, not a promise, and not financial advice.</p></li>`;
 }
 // The reader's whole session, half hour by half hour: how much it usually moves and what to expect in each stretch
@@ -1093,7 +1106,7 @@ function recLine(effs, rec) {
     const n = t.right + t.wrong; if (n < 5) return;
     out.push(`${esc(CALL_NAME[k] || k)} calls were right ${Math.round(t.right / n * 100)}% of the time by the close (${n} graded)`);
   });
-  return out.length ? `<p class="brec">Track record: ${out.join('; ')}. <a href="/scorecard">Scorecard</a></p>` : '';
+  return out.length ? `<p class="brec">Track record: ${out.join('; ')}.${scLink()}</p>` : '';
 }
 function briefingHTML(d, { empty = 'No major stories for this market right now.', rec = null, fresh = null } = {}) {
   const list = d.briefing || [];
@@ -1117,7 +1130,7 @@ function briefingHTML(d, { empty = 'No major stories for this market right now.'
         <div class="brow"><span class="bl">Watch next</span><div><span class="br">${esc(b.watch)}</span></div></div>
         <div class="bfoot">${reportBtn(b.headline, b.link, 'briefing')}</div>
       </details>
-    </div></li>`; }).join('') + `<li class="bnote">“Likely” is the usual reaction to news like this, not a promise. The grey numbers after each source show what price has done since; the <a href="/scorecard">scorecard</a> shows how past calls turned out.</li>`;
+    </div></li>`; }).join('') + `<li class="bnote">“Likely” is the usual reaction to news like this, not a promise. The grey numbers after each source show what price has done since${plan.admin ? '; the <a href="/scorecard">scorecard</a> shows how past calls turned out' : ''}.</li>`;
 }
 const FIT_CLASS = { 'Lines up well': 'up', 'Big day for this': 'acc', 'Use caution': 'warn', 'Poor fit today': 'down' };
 function nextHTML(d) {
@@ -1391,14 +1404,14 @@ function pulseOrder(reads) {
 const unitAmt = (n, u) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${u === '$' ? '$' : ''}${num(Math.abs(n), u === 'pts' ? (Math.abs(n) >= 100 ? 0 : 1) : 0)}${u === 'pts' ? ' pts' : u === 'pips' ? ' pips' : ''}`;
 function pulseCard(r) {
   const lean = r.lean === 'up' ? '<i class="up">↑</i> Leaning up' : r.lean === 'down' ? '<i class="down">↓</i> Leaning down' : r.closed ? 'Market closed' : r.gate ? 'Waiting for the release' : 'No clear lean';
-  const conf = r.paused ? `<a class="pill paused" href="/scorecard#scGuard" title="Leans only show when they've been right at least 60% of the time lately">Leans paused</a>` : r.conf ? `<span class="pill ${r.conf === 'low' ? '' : 'acc'}"${r.capped ? ` title="${esc(r.capped)}"` : ''}>${r.conf === 'high' ? 'High' : r.conf === 'medium' ? 'Medium' : 'Low'} confidence${r.capped ? ' ⓘ' : ''}</span>` : '';
+  const conf = r.paused ? (plan.admin ? `<a class="pill paused" href="/scorecard#scGuard" title="Leans only show when they've been right at least 60% of the time lately">Leans paused</a>` : `<span class="pill paused" title="Leans only show when they've been right at least 60% of the time lately">Leans paused</span>`) : r.conf ? `<span class="pill ${r.conf === 'low' ? '' : 'acc'}"${r.capped ? ` title="${esc(r.capped)}"` : ''}>${r.conf === 'high' ? 'High' : r.conf === 'medium' ? 'Medium' : 'Low'} confidence${r.capped ? ' ⓘ' : ''}</span>` : '';
   const mv = r.move ? `<small class="${r.move.ch60 > 0 ? 'up' : r.move.ch60 < 0 ? 'down' : 'faint'}">${unitAmt(r.move.ch60, r.move.unit)} last hour</small>` : '';
   const why = r.closed && r.reopens ? `Reads restart when it reopens, ${new Date(r.reopens).toLocaleString('en-US', { timeZone: TZ, weekday: 'short', hour: 'numeric', minute: '2-digit' })}.` : r.why;
   return `<article class="pl-card pl-${r.lean}${r.closed ? ' pl-closed' : ''}">
     <div class="pl-top"><b>${esc(r.name)}</b><span class="pl-px">${r.price != null ? num(r.price, PULSE_DP[r.key]) : ''} ${mv}</span></div>
     <div class="pl-lean"><span>${lean}</span>${conf}</div>
     <p class="pl-why">${esc(why)}</p>
-    ${r.capped ? `<p class="pl-cap">${esc(r.capped)} <a href="/scorecard">Scorecard</a></p>` : ''}
+    ${r.capped ? `<p class="pl-cap">${esc(r.capped)}${scLink()}</p>` : ''}
     ${r.note ? `<p class="pl-note"><span class="pl-ai">AI check</span>${esc(r.note)}</p>` : ''}
     ${(r.reasons || []).length ? `<ul class="pl-rs">${r.reasons.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
   </article>`;
@@ -1429,7 +1442,7 @@ function pulseHTML(d) {
   const ar = x => x.paused ? '⏸' : x.dir === 'up' ? '<i class="up">↑</i>' : x.dir === 'down' ? '<i class="down">↓</i>' : '<i>↕</i>';
   return `<div class="pl-grid n${reads.length}">${reads.map(pulseCard).join('')}</div>
     ${tops.length ? `<div class="pl-src"><span>Based on the ${tops.length} strongest headlines for your markets</span>${tops.map(n => `<a href="${esc(safeUrl(n.link))}" target="_blank" rel="noopener"><span class="pl-ar">${n.reads.map(ar).join('')}</span><span class="pl-hl">${esc(n.headline)}</span></a>`).join('')}</div>` : ''}
-    <p class="pl-fine">A lean for the next hour, not a promise. Every read is graded on the <a href="/scorecard">Scorecard</a>.</p>`;
+    <p class="pl-fine">A lean for the next hour, not a promise. Leans only show for a market while they’ve been right at least 60% of the time lately.${plan.admin ? ' Every read is graded on the <a href="/scorecard">Scorecard</a>.' : ''}</p>`;
 }
 // Scan timer: a new read at every 5-minute bar close (:00, :05, :10…), the same moment the chart's 5m bar closes.
 // The data is fetched a few seconds after the close so the finished bar is in.
@@ -2514,7 +2527,7 @@ PAGES.terms = () => {
     <h2 class="sec">News and context, not advice</h2>
     <p>Everything on The Open One, including briefings, “Likely up / down” reads, the live read, AI reads and the calendar, is general information and education. It isn’t financial, investment or trading advice, and it isn’t a recommendation to buy or sell anything. Trading is risky and you can lose money. Make your own decisions.</p>
     <h2 class="sec">Accuracy</h2>
-    <p>Prices can be delayed, and reads can be wrong. The Scorecard shows how past calls actually turned out. Headlines belong to their publishers and link to them.</p>
+    <p>Prices can be delayed, and reads can be wrong. Every call is checked afterwards, and anything right less than 60% of the time stops showing. Headlines belong to their publishers and link to them.</p>
     <h2 class="sec">Your account</h2>
     <p>Keep your sign-in details to yourself. Lifetime codes are for one person and can be cancelled if they’re shared or misused. Don’t try to break, overload or copy the site.</p>
     <h2 class="sec">Plans</h2>
@@ -2538,6 +2551,7 @@ function gradeCell(g) {
   return `<span class="gr ${g.result}">${RES_TXT[g.result]}</span><small>${mv}</small>`;
 }
 PAGES.scorecard = () => {
+  if (!plan.admin) { layout(plan.loaded ? `<h1 class="page-h">Page not found</h1><p class="page-intro">This page isn’t available. <a href="/">Go to Today</a></p>` : skel(3)); return; }
   layout(`<h1 class="page-h">Scorecard</h1>
     <p class="page-intro">Every “Likely up” and “Likely down” call in the briefing is saved the moment it’s made, with the price at that time, and checked against what price actually did an hour later. Nothing is deleted, so the misses stay here too.</p>
     <section class="block" id="scGuard"><div class="sec-row"><h2 class="sec">Accuracy check</h2></div><div id="scGuardB">${skel(2)}</div></section>
@@ -2779,7 +2793,7 @@ document.addEventListener('click', async e => {
 });
 
 const TIERS = [
-  { id: 'free', name: 'Free', price: '$0', per: '', tag: 'Everything you use today', feats: ['All news, the Calendar, earnings and “Trade the news?”', 'Briefing calls from the site’s own rules, plus market reactions', 'Live read every minute, and the Scorecard', '3 AI reads a day when you’re signed in'] },
+  { id: 'free', name: 'Free', price: '$0', per: '', tag: 'Everything you use today', feats: ['All news, the Calendar, earnings and “Trade the news?”', 'Briefing calls from the site’s own rules, plus market reactions', 'Live read every minute', '3 AI reads a day when you’re signed in'] },
   { id: 'plus', name: 'Plus', price: '$10', per: '/ month', tag: 'AI on the stories that matter', feats: ['Everything in Free', 'AI read on any story: 40 a day', 'Your briefing’s “Unclear” calls filled in by AI automatically', 'AI-written morning brief and “Explain this” on every story'] },
   { id: 'pro', name: 'Pro', price: '$30', per: '/ month', tag: 'The full AI desk', feats: ['Everything in Plus', '250 AI reads a day', 'Deep dive on any story: both scenarios, what would flip it, what to watch, how it fits your strategies', 'AI-written “What’s next” outlook and game plan for your strategies', 'AI theses on memecoins'] }
 ];
@@ -2844,7 +2858,7 @@ PAGES.plans = () => {
   if (signedIn()) loadPlan().then(draw);
 };
 const TIER_RANK_C = { free: 0, plus: 1, pro: 2 };
-addEventListener('open:plan', () => { cache.clear(); if (started) route(); });
+addEventListener('open:plan', () => { cache.clear(); if (started) { orderTabs(); route(); } });
 
 // Today: keep the right column in view while the (longer) left column scrolls
 function stickRight() {
@@ -3156,6 +3170,7 @@ function orderTabs() {
   const mine = links.filter(a => a.dataset.m && a.dataset.m.split(' ').some(m => mk.includes(m)));
   const rest = links.filter(a => !fixed.includes(a) && !mine.includes(a));
   links.forEach(a => a.classList.toggle('mine', mine.includes(a)));
+  links.forEach(a => { if (a.hasAttribute('data-admin')) a.hidden = !plan.admin; });
   [...fixed, ...mine, ...rest].forEach(a => nav.appendChild(a));
 }
 async function levelRows() {
@@ -3611,12 +3626,13 @@ let calendarCache = null;
 tick(); setInterval(tick, 30e3);
 $('#bellBtn').onclick = () => { if (started) go('/alerts'); };
 // Privacy and terms show straight away, signed in or not
-if (/^\/(privacy|terms)\/?$/.test(location.pathname)) { const k = location.pathname.replace(/\W/g, ''); shownPage = k; main.dataset.page = k; PAGES[k](); }
+if (/^\/(privacy|terms)\/?$/.test(location.pathname)) { const k = location.pathname.replace(/\W/g, ''); shownPage = k; main.dataset.page = k; PAGES[k](); if (window.bootDone) window.bootDone(); }
 initMe(() => {
   // Signing out and back in without a reload calls this again: only refresh the page, don't start a second set of timers
   if (started) { dispatchEvent(new Event('open:profile')); return; }
   started = true;
   orderTabs(); mountStrip(); route(); pollResults(); lastRefresh = Date.now(); mStatus();
+  bootFinish();
   startLive();
   new MutationObserver(() => { if (LS.loaded && main.querySelector('.ff-row[data-k]:not([data-lsd])')) { main.querySelectorAll('.ff-row[data-k]').forEach(r => r.dataset.lsd = 1); lsMarkCalendar(); } if (WATCH.d) { const w = main.querySelector('#mvStrip:not([data-done]), #spSec:not([data-done]), #mRadar:not([data-done])'); if (w) { main.querySelectorAll('#mvStrip, #spSec, #mRadar').forEach(x => x.dataset.done = 1); renderWatch(); } } if (TH.loaded) { if (main.querySelector('[data-id]:not([data-thd])')) markThreads(); const st = $('#thStrip'); if (st && st.hidden && TH.list.length && !st.dataset.done) { st.dataset.done = 1; renderThreadStrip(); } } }).observe(main, { childList: true, subtree: true });
   loadThreads(); setInterval(() => { if (document.visibilityState === 'visible') loadThreads(); }, 5 * 60e3);

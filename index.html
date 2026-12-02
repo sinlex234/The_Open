@@ -12,8 +12,27 @@
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300..800&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/app.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/dist/umd/supabase.js"></script>
+<script>try{var t=JSON.parse(localStorage.getItem('open:theme'));if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<style>
+/* Loading screen: shown until the page's first sections have loaded (app.js), never longer than 12 seconds */
+.boot{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:var(--bg,#09090b);color:var(--ink,#f4f4f5);transition:opacity .3s ease}
+.boot.out{opacity:0;pointer-events:none}
+.boot-in{display:flex;flex-direction:column;align-items:center;gap:1.25rem;width:min(16rem,80vw)}
+.boot-mark{display:flex;align-items:center;gap:.625rem;font:600 1.375rem/1 var(--sans,system-ui,sans-serif);letter-spacing:-.02em}
+.boot-mark::before{content:"";width:1.5rem;height:1.5rem;border-radius:.4375rem;background:currentColor;-webkit-mask:radial-gradient(circle at 50% 50%,transparent .375rem,#000 .4063rem);mask:radial-gradient(circle at 50% 50%,transparent .375rem,#000 .4063rem)}
+.boot-bar{width:100%;height:2px;border-radius:2px;background:var(--rule-2,#2a2a31);overflow:hidden}
+.boot-bar i{display:block;height:100%;background:var(--acc,#5b8cff);transform-origin:left;transform:scaleX(.06);transition:transform .45s ease}
+.boot-msg{margin:0;font:400 .8125rem/1.4 var(--sans,system-ui,sans-serif);color:var(--ink-3,#71717a);min-height:1.2em;text-align:center}
+@media (prefers-reduced-motion:reduce){.boot,.boot-bar i{transition:none}}
+</style>
 </head>
 <body>
+<div class="boot" id="boot" role="status" aria-live="polite"><div class="boot-in"><span class="boot-mark">The Open One</span><div class="boot-bar"><i id="bootBar"></i></div><p class="boot-msg" id="bootMsg">Loading today’s markets</p></div></div>
+<script>(function(){var b=document.getElementById('boot'),i=document.getElementById('bootBar'),m=document.getElementById('bootMsg'),done=false,msgs=['Loading today’s markets','Pulling the latest headlines','Reading what moved overnight','Almost there'],k=0;
+var spin=setInterval(function(){if(k<msgs.length-1)m.textContent=msgs[++k]},2600);
+window.bootProgress=function(p){if(!done)i.style.transform='scaleX('+Math.max(.06,Math.min(1,p))+')'};
+window.bootDone=function(){if(done)return;done=true;clearInterval(spin);i.style.transform='scaleX(1)';setTimeout(function(){b.classList.add('out');setTimeout(function(){b.remove()},350)},150)};
+setTimeout(window.bootDone,12000)})();</script>
 <a class="skip" href="#main">Skip to content</a>
 <header class="mast">
   <div class="mast-row wrap">
@@ -41,7 +60,7 @@
     <a href="/memecoins" data-m="memes">Memecoins</a>
     <a href="/options" data-m="options">Options</a>
     <a href="/calendar">Calendar</a>
-    <a href="/scorecard">Scorecard</a>
+    <a href="/scorecard" data-admin hidden>Scorecard</a>
     <a href="/glossary">Glossary</a>
   </nav>
   <div class="acct-menu" id="acctMenu" hidden></div>

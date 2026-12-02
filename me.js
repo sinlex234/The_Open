@@ -683,6 +683,7 @@ function showGate(reset = false) {
   // The privacy policy and terms stay readable without signing in
   if (!reset && /^\/(privacy|terms)\/?$/.test(location.pathname)) return;
   const g = $('#gate'); g.innerHTML = gateHTML(); g.hidden = false; document.body.classList.add('locked');
+  if (window.bootDone) window.bootDone(); // the sign-in screen is the page: no loading screen over it
   document.querySelectorAll('#authSeg button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
   $('#aForgot').onclick = () => setMode('forgot');
   $('#aSubmit').onclick = submit;
@@ -924,6 +925,7 @@ function startWizardIfNeeded() {
   if (hasProfile()) return ready();
   const old = me.answers && me.answers.v !== 2;
   if (old) me.answers = migrate(me.answers);
+  if (window.bootDone) window.bootDone();
   wizard(me.answers || {}, ready, { notice: old ? 'We’ve added more questions so your briefing fits you better. Your earlier answers are already filled in.' : '' });
 }
 async function afterSignIn(user) {
@@ -946,6 +948,7 @@ export async function initMe(onReady) {
   onReadyCb = onReady;
   $('#acctBtn').onclick = openMenu;
   if (!configured) {
+    if (window.bootDone) setTimeout(window.bootDone, 3000);
     me.answers = ls.get('answers:guest', null);
     renderAccount();
     startWizardIfNeeded();
