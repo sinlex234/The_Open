@@ -1203,6 +1203,26 @@ function reaction(bars, t, cfg) {
   const amount = cfg.pip ? Math.round(d / cfg.pip) : +d.toFixed(cfg.dp);
   return { label: cfg.label, from: +p0.toFixed(cfg.dp), now: +p1.toFixed(cfg.dp), change: amount, unit: cfg.unit, pct: +pct2.toFixed(2) };
 }
+// The price path since a story broke, for the small chart behind every "NQ +12 pts since"
+async function buildSince(q) {
+  const k = String(q.k || ""), t = +q.t;
+  const cfg = REACT[k];
+  if (!cfg || !(t > 0) || Date.now() - t > 36 * 36e5 || t > Date.now()) return { error: "bad request" };
+  // recent stories use 1-minute candles so a story from 10 minutes ago still has a path; older ones use 5-minute candles
+  const tries = Date.now() - t < 6 * 36e5 ? [["1m", "1d", 6e4], ["5m", "2d", 3e5]] : [["5m", "2d", 3e5]];
+  let c = null, p0 = null, bars = [], len = 3e5;
+  for (const [interval, range, ms] of tries) {
+    c = await yahooChart(cfg.sym, { interval, range }).catch(() => null);
+    if (!c || !c.bars) continue;
+    p0 = priceAt(c.bars, t); bars = c.bars.filter((b) => b.t + ms > t); len = ms;
+    if (p0 != null && bars.length >= 3) break;
+  }
+  if (p0 == null || bars.length < 2) return { k, label: cfg.label, unit: cfg.unit, dp: cfg.dp, pip: cfg.pip || null, from: p0, pts: [] };
+  const step = Math.ceil(bars.length / 120);
+  const pts = [[t, +p0.toFixed(cfg.dp + 1)], ...bars.filter((_, i) => i % step === 0 || i === bars.length - 1).map((b) => [Math.min(b.t + len, Date.now()), +b.c.toFixed(cfg.dp + 1)])];
+  const hi = Math.max(...bars.map((b) => b.h)), lo = Math.min(...bars.map((b) => b.l));
+  return { k, label: cfg.label, unit: cfg.unit, dp: cfg.dp, pip: cfg.pip || null, from: +p0.toFixed(cfg.dp), hi: +hi.toFixed(cfg.dp), lo: +lo.toFixed(cfg.dp), pts, updated: Date.now() };
+}
 var STRONG = /\b(surge|soar|plunge|tumble|crash|slump|record|biggest|worst|best|jump|sink|slide|rally|spike|selloff|sell-off|rout|halt|emergency|unexpected|surprise|shock|hotter|cooler|beats?|miss(es|ed)?|cuts?|hikes?)\b/i;
 var THEME_W = { rates: 3, inflation: 3, jobs: 3, trade: 2.5, world: 2.5, earnings: 2, ai: 2, energy: 1.5, gov: 1.5, dollar: 1.5, gold: 1, crypto: 1.5, memes: 1, options: 1 };
 function score(h) {
@@ -1379,6 +1399,7 @@ async function build8(section = "all") {
     const k = reactKey(h);
     const c = charts.res[k];
     h.reaction = c ? reaction(c.bars, h.time, REACT[k]) : null;
+    if (h.reaction) Object.assign(h.reaction, { k, t: h.time });
   });
   const failed = Object.keys(errors).length;
   return { section, items, sources: names.length - failed, errors, updated: Date.now() };
@@ -4623,6 +4644,7 @@ var ROUTES = {
   crowdtally: [(q) => crowdTallies(String(q.keys || "").split("~").filter(Boolean).slice(0, 30)), 15],
   adjust: [() => memo("adjust", 10 * 6e4, computeAdjust).then((v) => { _adj.v = v; _adj.t = Date.now(); return v; }), 300],
   rhyme: [(q) => buildRhyme(q), 600, 21600],
+  since: [(q) => buildSince(q), 60, 300],
   threads: [() => buildThreads(), 300, 10800],
   watch: [() => buildWatch(), 60],
   bg: [(q) => buildBackground(q), 21600],

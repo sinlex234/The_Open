@@ -694,7 +694,9 @@ function reactTxt(r) {
   const sign = r.change > 0 ? '+' : r.change < 0 ? '−' : '';
   const amt = Math.abs(r.change).toLocaleString('en-US', { maximumFractionDigits: r.unit === 'pts' ? 1 : 0 });
   const val = r.unit === '$' ? `${sign}$${amt}` : `${sign}${amt} ${r.unit}`;
-  return `<span class="react ${r.change > 0 ? 'up' : r.change < 0 ? 'down' : ''}" title="Price when the story broke ${r.from}, now ${r.now}">${esc(r.label)} ${val} since</span>`;
+  const cls = `react ${r.change > 0 ? 'up' : r.change < 0 ? 'down' : ''}`;
+  if (r.k && r.t) return `<button type="button" class="${cls} rx-btn" data-rk="${esc(r.k)}" data-rt="${+r.t}" aria-haspopup="dialog" title="See the price path since the story broke">${esc(r.label)} ${val} since<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M1 9l3-3 2 2 5-5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
+  return `<span class="${cls}" title="Price when the story broke ${r.from}, now ${r.now}">${esc(r.label)} ${val} since</span>`;
 }
 const SECTION_NAMES = { economy: 'Economy', centralbanks: 'Central banks', world: 'World and politics', companies: 'Companies', tech: 'Tech and AI', commodities: 'Energy and commodities', currencies: 'Currencies', crypto: 'Crypto', markets: 'Markets' };
 const rankStories = items => [...items].sort((a, b) => relevance(b) - relevance(a));
@@ -961,7 +963,7 @@ function tmDetailHTML(d, i, outlook = null) {
     <p class="tm-d-foot">Size, not direction: this shows how much price usually moves, not which way.</p>`;
 }
 function tmSelect(col) {
-  const box = col.closest('.tm-box'); if (!box) return;
+  const box = col.closest('.tm-box'); if (!box) return; track('timing-slot');
   const d = TMC.get(box.dataset.tmc); if (!d) return;
   const i = +col.dataset.tmi;
   box.querySelectorAll('.tm-col.sel').forEach(c => c.classList.remove('sel'));
@@ -1176,7 +1178,7 @@ function briefingHTML(d, { empty = 'No major stories for this market right now.'
     <span class="bn">${String(i + 1).padStart(2, '0')}</span>
     <div class="bb">
       <a class="bh" href="${esc(safeUrl(b.link))}" target="_blank" rel="noopener">${isNew ? '<span class="newtag">New</span>' : ''}${esc(b.headline)}</a>
-      <p class="bm">${srcLine(b)}${b.time ? ' · ' + ago(b.time) : ''}${b.topic ? ' · ' + esc(b.topic) : ''}${b.since ? ` · <span class="bm-moved">${reactTxt(b.since)}</span>` : ''}</p>
+      <p class="bm">${srcLine(b)}${b.time ? ' · ' + ago(b.time) : ''}${b.topic ? ' · ' + esc(b.topic) : ''}${b.since ? ` · <span class="bm-moved">${reactTxt(b.since)}</span>` : ''}${svBtn({ link: b.link, title: b.headline, source: b.source, time: b.time })}</p>
       ${showWhy && b.why ? `<p class="bwhy">${esc(b.why)}</p>` : ''}
       <div class="bfx" data-airh="${esc(b.headline)}">${b.effects && b.effects.length ? b.effects.map(e => `<div class="beff">${dirPill(e.label, e.dir, e.paused)}${b.when && e === b.effects[0] ? `<span class="pill when">⏱ ${esc(whenPill(b.when))}</span>` : ''}${e.by === 'ai' ? `<span class="pill by-ai" title="Read by AI because the headline alone doesn’t say">AI read${e.conf === 'high' ? ' · high confidence' : ''}</span>` : e.by === 'market' ? '<span class="pill by-mk" title="Based on how price has actually moved since the story">Market reaction</span>' : ''}<span class="br">${esc(e.reason)}</span></div>`).join('') : `<div class="beff">${b.when ? `<span class="pill when">⏱ ${esc(whenPill(b.when))}</span>` : ''}<span class="br">Little direct effect on your markets.</span></div>`}</div>
       ${airBtn(b.headline)}
@@ -1678,7 +1680,7 @@ function nrChips(i) { const d = i.dirs || {}; return nrMarkets().filter(k => d[k
 // Top stories first (one lead, two beside it), then everything else by time. Each row: time, headline, one quiet line.
 function nrMeta(i, explain) {
   const src = `${esc(i.source)}${(i.outlets || i.count) > 1 ? ` +${(i.outlets || i.count) - 1}` : i.confirmed === false && i.impact === 'high' ? ' only' : ''}`;
-  return `<p class="nr-meta">${i.breaking ? '<span class="nr-brk">Breaking</span>' : ''}${nrChips(i)}<span>${src}</span><span>${esc(SECTION_NAMES[i.section] || i.themeLabel || '')}</span>${reactTxt(i.reaction)}${explain ? `<button class="linkbtn wi-x" data-x="${esc(i.id)}" aria-expanded="false">Explain this</button>` : ''}${rhymeBtn(i)}${airBtn(i.title, true)}</p>${explain ? `<div class="wi-explain" id="x-${esc(i.id)}" hidden></div>` : ''}${rhymeBox(i)}`;
+  return `<p class="nr-meta">${i.breaking ? '<span class="nr-brk">Breaking</span>' : ''}${nrChips(i)}<span>${src}</span><span>${esc(SECTION_NAMES[i.section] || i.themeLabel || '')}</span>${reactTxt(i.reaction)}${explain ? `<button class="linkbtn wi-x" data-x="${esc(i.id)}" aria-expanded="false">Explain this</button>` : ''}${rhymeBtn(i)}${airBtn(i.title, true)}${svBtn({ link: i.link, title: i.title, source: i.source, time: i.time })}</p>${explain ? `<div class="wi-explain" id="x-${esc(i.id)}" hidden></div>` : ''}${rhymeBox(i)}`;
 }
 function newsroomHTML(items, ranked, mineFirst = true, cap = 10) {
   if (!items.length) return '<p class="empty">No stories match those filters right now.</p>';
@@ -1915,7 +1917,7 @@ PAGES.news = () => {
     <p class="page-intro">The stories moving markets right now, from <span id="srcCount">dozens of</span> sources. Stories that touch your markets have a blue line.</p>
     <div class="chips" role="group" aria-label="Market"><span class="chips-label">Market</span>${[['all', 'Everything'], ['futures', 'Stocks and futures'], ['forex', 'Forex'], ['crypto', 'Crypto'], ['memes', 'Memecoins']].map(([k, l]) => `<button class="chip" data-mk="${k}" aria-pressed="${f.market === k}">${l}</button>`).join('')}</div>
     <div class="chips" role="group" aria-label="Topic"><span class="chips-label">Topic</span><button class="chip" data-tp="" aria-pressed="${!f.topic}">All topics</button>${Object.entries(SECTION_NAMES).map(([k, l]) => `<button class="chip" data-tp="${k}" aria-pressed="${f.topic === k}">${l}</button>`).join('')}</div>
-    <div class="chips" role="group" aria-label="Show"><span class="chips-label">Show</span>${[['matters', 'Market-moving'], ['high', 'Big stories only'], ['all', 'Everything']].map(([k, l]) => `<button class="chip" data-im="${k}" aria-pressed="${f.impact === k}">${l}</button>`).join('')}<button class="chip" id="mineFirst" aria-pressed="${f.mine}">My markets first</button></div>
+    <div class="chips" role="group" aria-label="Show"><span class="chips-label">Show</span>${[['matters', 'Market-moving'], ['high', 'Big stories only'], ['all', 'Everything']].map(([k, l]) => `<button class="chip" data-im="${k}" aria-pressed="${f.impact === k}">${l}</button>`).join('')}<button class="chip" id="mineFirst" aria-pressed="${f.mine}">My markets first</button><button class="chip sv-chip" id="savedChip" aria-pressed="${!!f.saved}">${SV_ICON}Saved<span class="sv-n" id="svN">${SAVED.list.length || ''}</span></button></div>
     ${shellHTML({ noChart: true, left: '<a class="tn-slim" id="tradeNews" href="/calendar" hidden></a><section class="sec-ai"><button type="button" class="ai-btn" data-secai="news" aria-expanded="false">' + SPARK + 'AI read on today’s news</button><div class="sec-ai-out"></div></section><div class="newbar" id="newBar" hidden></div><div class="newsroom" id="wireList"></div><p class="stale-note" id="staleNote" hidden></p><section class="th-strip th-below" id="thStrip" hidden></section><section class="mv-strip" id="mvStrip" hidden></section><section class="sp-sec" id="spSec" hidden></section>' })}`);
   startNow();
   mountTradeSlim('tradeNews');
@@ -1924,6 +1926,8 @@ PAGES.news = () => {
   main.querySelectorAll('[data-tp]').forEach(b => b.onclick = () => { f.topic = b.dataset.tp; rer(); });
   main.querySelectorAll('[data-im]').forEach(b => b.onclick = () => { f.impact = b.dataset.im; rer(); });
   $('#mineFirst').onclick = () => { f.mine = !f.mine; rer(); };
+  $('#savedChip').onclick = () => { f.saved = !f.saved; track('saved-view'); rer(); };
+  if (f.saved) { const wl = $('#wireList'); if (wl) { wl.innerHTML = savedHTML(); svSync().then(() => { const w = $('#wireList'); if (w && f.saved) w.innerHTML = savedHTML(); }); } return; }
   const P = api('wire?section=' + f.market, 25e3);
   P.then(d => {
     const sc = $('#srcCount'); if (sc) sc.textContent = d.sources;
@@ -2643,7 +2647,9 @@ PAGES.scorecard = () => {
   layout(`<h1 class="page-h">Scorecard</h1>
     <p class="page-intro">Every “Likely up” and “Likely down” call in the briefing is saved the moment it’s made, with the price at that time, and checked against what price actually did an hour later. Nothing is deleted, so the misses stay here too.</p>
     <section class="block" id="scGuard"><div class="sec-row"><h2 class="sec">Accuracy check</h2></div><div id="scGuardB">${skel(2)}</div></section>
+    <section class="block"><div class="sec-row"><h2 class="sec">What readers use</h2></div><div id="scUse">${skel(2)}</div></section>
     <div id="scBody">${skel(3)}</div><section class="block"><div class="sec-row"><h2 class="sec">Your day bias, by confidence</h2></div><div id="scDay">${skel(2)}</div></section><section class="block"><div class="sec-row"><h2 class="sec">Live read, every 5 minutes</h2></div><div id="scPulse">${skel(2)}</div></section><section class="block"><div class="sec-row"><h2 class="sec">Release calls</h2></div><div id="scRel">${skel(2)}</div></section><section class="block"><div class="sec-row"><h2 class="sec">Crowd vs the bot</h2></div><div id="scCrowd">${skel(2)}</div><div id="scMine"></div></section><section class="block"><div class="sec-row"><h2 class="sec">Automatic adjustments</h2></div><div id="scAdj">${skel(1)}</div></section>`);
+  usageHTML().then(h => { const el = $('#scUse'); if (el) el.innerHTML = h; }).catch(() => { const el = $('#scUse'); if (el) el.innerHTML = '<p class="empty">Couldn’t load usage.</p>'; });
   fill('scRel', 'the release-call record', api('relscore', 5 * 60e3), d => {
     if (!d.ready) return `<div class="sc-empty"><p><b>Release-call tracking is being set up.</b></p></div>`;
     if (!d.total) return `<div class="sc-empty"><p><b>Tracking starts with the next big release.</b> When CPI, jobs, PPI, retail sales or a Fed decision comes out, the site’s call for NQ, Bitcoin and EUR/USD is saved with the price and graded 15 minutes later, an hour later and at the close.</p></div>`;
@@ -2809,7 +2815,7 @@ function mountChatFab() {
   const place = () => { const r = fab.getBoundingClientRect(); panel.style.top = Math.round(r.bottom + 8) + 'px'; panel.style.right = Math.max(8, Math.round(window.innerWidth - r.right)) + 'px'; };
   window.addEventListener('resize', () => { if (!panel.hidden) place(); });
   const open = (on) => { panel.hidden = !on; fab.setAttribute('aria-expanded', String(on)); if (on) { place(); panel.innerHTML = `<div class="chat-ph"><b>${SPARK}Ask the market</b><button type="button" class="linkbtn" data-chatclose aria-label="Close">✕</button></div>${chatHTML('general', 'general')}`; panel.querySelector('input')?.focus(); } };
-  fab.onclick = () => open(panel.hidden);
+  fab.onclick = () => { if (panel.hidden) track('ask'); open(panel.hidden); };
   panel.addEventListener('click', e => { if (e.target.closest('[data-chatclose]')) open(false); });
   document.addEventListener('click', e => { if (!panel.hidden && !panel.contains(e.target) && !fab.contains(e.target) && e.target.isConnected) open(false); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden) open(false); });
@@ -2857,7 +2863,7 @@ function airResultHTML(x, headline) {
 document.addEventListener('click', async e => {
   const b = e.target.closest && e.target.closest('[data-air]');
   if (b) {
-    e.preventDefault();
+    e.preventDefault(); track('ai-read');
     const host = b.closest('.air-row') || b.closest('.nr-meta') || b.parentElement;
     let box = host.nextElementSibling && host.nextElementSibling.classList.contains('air-box') ? host.nextElementSibling : null;
     if (box) { box.remove(); b.setAttribute('aria-expanded', 'false'); return; }
@@ -3241,6 +3247,7 @@ function route(isRefresh = false) {
   if (cur && !isRefresh) cur.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   document.title = key === 'today' ? 'The Open One' : (cur ? cur.textContent : '') + ' | The Open One';
   if (!isRefresh && shownPage !== key) { pageIn(); pageKeys.clear(); }
+  if (!isRefresh && shownPage !== key) track('page-' + key.replace(/[^a-z0-9-]/g, ''));
   shownPage = key; main.dataset.page = key; shownPlan = planKey();
   PAGES[key]();
   refreshing = false;
@@ -3744,7 +3751,7 @@ document.addEventListener('pointerleave', ev => { if (ev.target.classList && ev.
 document.addEventListener('click', ev => {
   const box = ev.target.closest && ev.target.closest('.th-chart'); if (!box) return;
   const on = box.querySelector('.th-pt.on'); if (!on) return;
-  const li = document.getElementById('tht' + on.dataset.ii); if (!li) return;
+  const li = document.getElementById('tht' + on.dataset.ii); if (!li) return; track('story-chart');
   li.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
   li.classList.remove('flash'); void li.offsetWidth; li.classList.add('flash');
 });
@@ -3794,6 +3801,107 @@ function pageIn() {
   main.classList.remove('pg-in'); void main.offsetWidth; main.classList.add('pg-in');
 }
 
+// ---------- Feature use counts: how often each interactive piece is used (a count per feature per day, nothing about who) ----------
+const trackLast = new Map();
+function track(f) {
+  const now = Date.now(); if (now - (trackLast.get(f) || 0) < 8e3) return; trackLast.set(f, now);
+  try { const sb = sbClient(); if (sb) sb.rpc('open_click', { f }).then(() => {}, () => {}); } catch {}
+}
+
+// ---------- A small popover anchored to a button (price path behind a headline) ----------
+let pxPop = null, pxFor = null;
+function pxClose() { if (pxPop) { pxPop.hidden = true; pxPop.innerHTML = ''; } if (pxFor) { pxFor.setAttribute('aria-expanded', 'false'); pxFor = null; } }
+function pxPlace(b) {
+  const r = b.getBoundingClientRect(), pw = Math.min(360, innerWidth - 32);
+  pxPop.style.width = pw + 'px';
+  pxPop.style.left = Math.round(Math.min(Math.max(16, r.left), innerWidth - pw - 16)) + 'px';
+  const h = pxPop.offsetHeight, below = r.bottom + 8 + h < innerHeight || r.top < h + 16;
+  pxPop.style.top = Math.round(below ? r.bottom + 8 : r.top - 8 - h) + 'px';
+}
+async function pxOpen(b) {
+  if (pxFor === b) { pxClose(); return; }
+  pxClose();
+  if (!pxPop) { pxPop = document.createElement('div'); pxPop.className = 'px-pop'; pxPop.setAttribute('role', 'dialog'); pxPop.setAttribute('aria-label', 'Price since the story broke'); document.body.append(pxPop); }
+  pxFor = b; b.setAttribute('aria-expanded', 'true'); track('since-chart');
+  const k = b.dataset.rk, t = +b.dataset.rt;
+  pxPop.innerHTML = `<p class="px-h">Price since the story broke</p>${skel(2)}`; pxPop.hidden = false; pxPlace(b);
+  let d;
+  try { d = await api(`since?k=${encodeURIComponent(k)}&t=${t}`, 60e3, { ahead: true }); } catch { d = null; }
+  if (pxFor !== b) return;
+  if (!d || !d.pts || d.pts.length < 3) { pxPop.innerHTML = `<p class="px-h">Price since the story broke</p><p class="faint small">Not enough trading since this story to draw a chart yet.</p>`; pxPlace(b); return; }
+  const last = d.pts[d.pts.length - 1][1], ch = last - d.from;
+  const amt = v => d.pip ? `${Math.round(v / d.pip)} pips` : d.unit === '$' ? '$' + num(Math.abs(v), d.dp) : `${num(Math.abs(v), d.dp)} ${d.unit}`;
+  const sign = v => v > 0 ? '+' : v < 0 ? '−' : '';
+  const chTxt = d.pip ? `${sign(ch)}${Math.abs(Math.round(ch / d.pip))} pips` : `${sign(ch)}${amt(ch)}`;
+  const hiUp = d.hi - d.from, loDn = d.from - d.lo;
+  pxPop.innerHTML = `<div class="px-top"><p class="px-h">${esc(d.label)} since the story broke</p><button type="button" class="linkbtn px-x" aria-label="Close">✕</button></div>
+    <p class="px-big ${ch > 0 ? 'up' : ch < 0 ? 'down' : 'flat'}">${esc(chTxt)}<small>${fmtTime(t)} → now</small></p>
+    ${hoverChartHTML(d.pts.map(p => p[1]), d.pts.map(p => p[0]), { dp: d.dp, h: 80, since: 'since the story', baseVal: d.from, chUnit: d.unit, pip: d.pip })}
+    <dl class="wm-st px-st"><div><dt>At the story</dt><dd>${num(d.from, d.dp)}</dd></div><div><dt>Now</dt><dd>${num(last, d.dp)}</dd></div><div><dt>Highest since</dt><dd>${num(d.hi, d.dp)}</dd></div><div><dt>Lowest since</dt><dd>${num(d.lo, d.dp)}</dd></div></dl>
+    <p class="px-note">${Math.abs(ch) < Math.max(hiUp, loDn) * 0.35 && Math.max(hiUp, loDn) > 0 ? `It moved ${amt(Math.max(hiUp, loDn))} at most, then gave most of it back.` : hiUp > loDn * 2 ? 'Mostly a move up since the story.' : loDn > hiUp * 2 ? 'Mostly a move down since the story.' : 'Price has swung both ways since the story.'} Other news can move price too, so this isn’t all down to one headline.</p>`;
+  pxPlace(b);
+}
+document.addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('.rx-btn');
+  if (b) { ev.preventDefault(); ev.stopPropagation(); pxOpen(b); return; }
+  if (ev.target.closest && ev.target.closest('.px-x')) { pxClose(); return; }
+  if (pxPop && !pxPop.hidden && !(ev.target.closest && ev.target.closest('.px-pop'))) pxClose();
+});
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && pxPop && !pxPop.hidden) { const b = pxFor; pxClose(); if (b) b.focus(); } });
+addEventListener('scroll', () => { if (pxPop && !pxPop.hidden && pxFor) { const r = pxFor.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) pxClose(); else pxPlace(pxFor); } }, { passive: true });
+
+// ---------- Saved stories: kept in this browser, and on the reader's account when signed in so they follow them to every device ----------
+const SV_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 3.5h12a.5.5 0 01.5.5v16.3a.4.4 0 01-.65.3L12 16.5l-5.85 4.1a.4.4 0 01-.65-.3V4a.5.5 0 01.5-.5z" fill="var(--sv-fill,none)" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
+const SAVED = { list: store.get('saved', []), synced: false };
+const svHas = link => SAVED.list.some(x => x.link === link);
+function svBtn(x) {
+  if (!x || !x.link || !/^https?:/i.test(x.link)) return '';
+  const on = svHas(x.link);
+  return `<button type="button" class="sv-btn" data-sv="${esc(x.link)}" data-svt="${esc(x.title || '')}" data-svs="${esc(x.source || '')}" data-svtime="${+x.time || ''}" aria-pressed="${on}" aria-label="${on ? 'Remove from saved' : 'Save this story'}" title="${on ? 'Saved' : 'Save for later'}">${SV_ICON}</button>`;
+}
+function svStore() { store.set('saved', SAVED.list.slice(0, 200)); const n = $('#svN'); if (n) n.textContent = SAVED.list.length || ''; }
+async function svSync() {
+  if (SAVED.synced || !me.user) return;
+  try {
+    const sb = sbClient(); if (!sb) return;
+    const { data, error } = await sb.from('open_saved').select('link, title, source, story_time, saved_at').order('saved_at', { ascending: false }).limit(200);
+    if (error) return;
+    const remote = (data || []).map(r => ({ link: r.link, title: r.title, source: r.source, time: r.story_time ? Date.parse(r.story_time) : null, at: Date.parse(r.saved_at) }));
+    const missing = SAVED.list.filter(x => !remote.some(r => r.link === x.link));
+    if (missing.length) await sb.from('open_saved').insert(missing.map(x => ({ user_id: me.user.id, link: x.link, title: x.title.slice(0, 300), source: x.source, story_time: x.time ? new Date(x.time).toISOString() : null })));
+    SAVED.list = [...remote, ...missing].sort((a, b) => (b.at || 0) - (a.at || 0)); SAVED.synced = true; svStore();
+  } catch {}
+}
+function svToggle(b) {
+  const link = b.dataset.sv, on = svHas(link);
+  if (on) SAVED.list = SAVED.list.filter(x => x.link !== link);
+  else SAVED.list.unshift({ link, title: b.dataset.svt, source: b.dataset.svs, time: +b.dataset.svtime || null, at: Date.now() });
+  svStore(); track(on ? 'unsave' : 'save');
+  document.querySelectorAll('.sv-btn').forEach(x => { if (x.dataset.sv === link) { x.setAttribute('aria-pressed', String(!on)); x.setAttribute('aria-label', on ? 'Save this story' : 'Remove from saved'); x.title = on ? 'Save for later' : 'Saved'; } });
+  if (!on) toast('Saved', me.user ? 'Find it under News → Saved, on any device.' : 'Find it under News → Saved. Sign in to keep it on every device.');
+  if (me.user) { const sb = sbClient(); if (sb) (on ? sb.from('open_saved').delete().eq('user_id', me.user.id).eq('link', link) : sb.from('open_saved').insert({ user_id: me.user.id, link, title: b.dataset.svt.slice(0, 300), source: b.dataset.svs, story_time: +b.dataset.svtime ? new Date(+b.dataset.svtime).toISOString() : null })).then(() => {}, () => {}); }
+  if (main.dataset.page === 'news' && store.get('newsFilter', {}).saved) { const w = $('#wireList'); if (w) w.innerHTML = savedHTML(); }
+}
+document.addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('.sv-btn'); if (b) { ev.preventDefault(); svToggle(b); } });
+function savedHTML() {
+  if (!SAVED.list.length) return `<div class="sv-empty"><p><b>No saved stories yet.</b></p><p>Tap the bookmark next to any headline to keep it here for later.${me.user ? '' : ' Sign in and your saved stories follow you to every device.'}</p></div>`;
+  return `<ol class="nr-list sv-list">${SAVED.list.map(x => `<li class="nr-row"><time>${x.time ? esc(ago(x.time)) : ''}</time><div><a class="nr-t" href="${esc(safeUrl(x.link))}" target="_blank" rel="noopener">${esc(x.title)}</a><p class="nr-meta"><span>${esc(x.source || '')}</span>${x.at ? `<span>Saved ${esc(ago(x.at))}</span>` : ''}${svBtn(x)}</p></div></li>`).join('')}</ol>`;
+}
+
+// ---------- Usage (admins only, on the scorecard page) ----------
+async function usageHTML() {
+  const sb = sbClient(); if (!sb) return '<p class="empty">Sign in to see usage.</p>';
+  const since = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+  const { data, error } = await sb.from('open_clicks').select('day, feature, n').gte('day', since);
+  if (error) return `<p class="empty">Usage counting isn’t set up yet. It starts once the usage SQL has been run in Supabase.</p>`;
+  if (!data || !data.length) return '<p class="empty">No uses counted yet. Counts start with the next visit.</p>';
+  const tot = {}, today = nyParts().date, tdy = {};
+  data.forEach(r => { tot[r.feature] = (tot[r.feature] || 0) + Number(r.n); if (r.day === today) tdy[r.feature] = (tdy[r.feature] || 0) + Number(r.n); });
+  const rows = Object.entries(tot).sort((a, b) => b[1] - a[1]), mx = rows[0][1];
+  return `<div class="us-list">${rows.map(([f, n]) => `<div class="us-row"><span>${esc(USAGE_NAME[f] || f)}</span><span class="us-bar"><i style="width:${(n / mx * 100).toFixed(1)}%"></i></span><b>${n.toLocaleString()}</b><small>${(tdy[f] || 0).toLocaleString()} today</small></div>`).join('')}</div><p class="sc-fine">Last 7 days. Each feature counts at most once every 8 seconds per visitor, and nothing about who used it is stored.</p>`;
+}
+const USAGE_NAME = { 'since-chart': 'Price chart behind a headline', save: 'Saved a story', unsave: 'Removed a saved story', 'saved-view': 'Opened saved stories', 'what-if': 'What-if switch', term: 'Market term opened', 'world-row': 'World market row opened', search: 'Quick search opened', 'search-go': 'Quick search result picked', 'timing-slot': 'Timing chart slot picked', 'story-chart': 'Developing story chart dot', 'ai-read': 'AI read', ask: 'Ask the market' };
+
 // ---------- What if? Pick how a release comes in and see the usual reaction for each of your markets ----------
 const WI_WORDS = { inflation: ['Cooler', 'Hotter'], jobs: ['Weaker', 'Stronger'], fed: ['Softer', 'Tougher'], growth: ['Weaker', 'Stronger'], cb: ['Softer', 'Tougher'], other: ['Lower', 'Higher'] };
 const WI_SOFT = {
@@ -3819,7 +3927,7 @@ function whatIfHTML(e, kind) {
 document.addEventListener('click', ev => {
   const b = ev.target.closest && ev.target.closest('.wi [data-wi]'); if (!b) return;
   const box = b.closest('.wi'), key = box.dataset.wik;
-  wiPick.set(key, b.dataset.wi);
+  wiPick.set(key, b.dataset.wi); track('what-if');
   const [name, t] = [key.slice(0, key.lastIndexOf('|')), +key.slice(key.lastIndexOf('|') + 1)];
   const tmp = document.createElement('div'); tmp.innerHTML = whatIfHTML({ name, time: t }, box.dataset.wkind);
   const nb = tmp.firstElementChild; box.replaceWith(nb); nb.querySelector(`[data-wi="${b.dataset.wi}"]`).focus();
@@ -3832,16 +3940,17 @@ document.addEventListener('keydown', ev => {
 
 // ---------- World markets: tap a row for today's chart ----------
 const WM_ROWS = new Map();
-function hoverChartHTML(vals, ts, { w = 600, h = 96, dp = 2, unit = '' } = {}) {
+function hoverChartHTML(vals, ts, { w = 600, h = 96, dp = 2, unit = '', since = 'since the start of the day', baseVal = null, chUnit = null, pip = null } = {}) {
   const pts = vals.map((v, i) => [v, ts && ts[i]]).filter(([v]) => v != null && isFinite(v));
   if (pts.length < 3) return '<p class="faint small">Not enough trading today to draw a chart.</p>';
   const ys = pts.map(p => p[0]), mn = Math.min(...ys), mx = Math.max(...ys), r = mx - mn || 1;
   const X = i => i / (pts.length - 1) * w, Y = v => h - 6 - (v - mn) / r * (h - 12);
   const line = pts.map((p, i) => `${X(i).toFixed(1)},${Y(p[0]).toFixed(1)}`).join(' ');
   const col = ys[ys.length - 1] >= ys[0] ? 'var(--up)' : 'var(--down)';
-  const data = esc(JSON.stringify({ v: ys, t: pts.map(p => p[1] || null), dp, unit, w, h, mn, r }));
+  const base = baseVal != null ? baseVal : ys[0];
+  const data = esc(JSON.stringify({ v: ys, t: pts.map(p => p[1] || null), dp, unit, w, h, mn, r, since, base, chUnit, pip }));
   return `<div class="hc" data-hc="${data}"><svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
-    <line x1="0" x2="${w}" y1="${Y(ys[0]).toFixed(1)}" y2="${Y(ys[0]).toFixed(1)}" class="hc-base"/>
+    <line x1="0" x2="${w}" y1="${Y(Math.min(mx, Math.max(mn, ys[0]))).toFixed(1)}" y2="${Y(Math.min(mx, Math.max(mn, ys[0]))).toFixed(1)}" class="hc-base"/>
     <polyline points="0,${h} ${line} ${w},${h}" class="hc-area" style="fill:${col}"/>
     <polyline points="${line}" fill="none" stroke="${col}" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>
     <i class="hc-x" hidden></i><i class="hc-dot" hidden style="background:${col}"></i><div class="hc-tip" hidden></div></div>`;
@@ -3853,8 +3962,8 @@ function hcMove(el, clientX) {
   const cx = el.querySelector('.hc-x'), dot = el.querySelector('.hc-dot'), tip = el.querySelector('.hc-tip');
   cx.hidden = dot.hidden = tip.hidden = false;
   cx.style.left = x + 'px'; dot.style.left = x + 'px'; dot.style.top = y + 'px';
-  const ch = v - D.v[0], pc = D.v[0] ? ch / D.v[0] * 100 : 0;
-  tip.innerHTML = `${D.t[i] ? `<small>${fmtTime(D.t[i] * 6e4)}</small>` : ''}<b>${D.unit === '%' ? num(v, D.dp) + '%' : num(v, D.dp)}</b><span class="${ch > 0 ? 'up' : ch < 0 ? 'down' : 'flat'}">${ch >= 0 ? '+' : '−'}${Math.abs(pc).toFixed(2)}% since the start of the day</span>`;
+  const b0 = D.base != null ? D.base : D.v[0], ch = v - b0, pc = b0 ? ch / b0 * 100 : 0;
+  tip.innerHTML = `${D.t[i] ? `<small>${fmtTime(D.t[i] > 1e11 ? D.t[i] : D.t[i] * 6e4)}</small>` : ''}<b>${D.unit === '%' ? num(v, D.dp) + '%' : num(v, D.dp)}</b><span class="${ch > 0 ? 'up' : ch < 0 ? 'down' : 'flat'}">${ch >= 0 ? '+' : '−'}${D.pip ? Math.round(Math.abs(ch) / D.pip) + ' pips' : D.chUnit === '$' ? '$' + num(Math.abs(ch), D.dp) : D.chUnit ? num(Math.abs(ch), D.dp) + ' ' + D.chUnit : Math.abs(pc).toFixed(2) + '%'} ${esc(D.since || '')}</span>`;
   tip.style.left = Math.min(Math.max(x, 70), box.width - 70) + 'px';
 }
 document.addEventListener('pointermove', ev => { const el = ev.target.closest && ev.target.closest('.hc'); if (el) hcMove(el, ev.clientX); });
@@ -3872,7 +3981,7 @@ function wmToggle(tr) {
     <dl class="wm-st"><div><dt>Open</dt><dd>${f(r.open)}</dd></div><div><dt>High</dt><dd>${f(r.hi)}</dd></div><div><dt>Low</dt><dd>${f(r.lo)}</dd></div><div><dt>Now</dt><dd>${f(r.price)}</dd></div></dl>
     ${rng != null ? `<div class="wm-rng" title="Where the price sits between today’s low and high"><span>Low</span><div><i style="left:${(rng * 100).toFixed(1)}%"></i></div><span>High</span></div><p class="faint small wm-rt">${rng > 0.8 ? 'Trading near the top of today’s range.' : rng < 0.2 ? 'Trading near the bottom of today’s range.' : 'Trading in the middle of today’s range.'}</p>` : ''}
   </div></td>`;
-  tr.after(x); tr.setAttribute('aria-expanded', 'true');
+  tr.after(x); tr.setAttribute('aria-expanded', 'true'); track('world-row');
 }
 document.addEventListener('click', ev => { const tr = ev.target.closest && ev.target.closest('.wm-r[data-wr]'); if (tr) wmToggle(tr); });
 document.addEventListener('keydown', ev => { if (ev.key !== 'Enter' && ev.key !== ' ') return; const tr = ev.target.closest && ev.target.closest('.wm-r[data-wr]'); if (tr) { ev.preventDefault(); wmToggle(tr); } });
@@ -3938,7 +4047,7 @@ function glShow(b, pin) {
     glPop.addEventListener('pointerenter', () => clearTimeout(glHide)); glPop.addEventListener('pointerleave', () => { if (!glPop.dataset.pin) glHide = setTimeout(glClose, 200); }); }
   const slug = term.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   glPop.innerHTML = `<b>${esc(term)}</b><p>${esc(e.def)}</p><a href="/glossary#t-${esc(slug)}">More market terms</a>`;
-  glPop.hidden = false; if (pin) glPop.dataset.pin = '1'; else delete glPop.dataset.pin;
+  glPop.hidden = false; if (pin) glPop.dataset.pin = '1'; else delete glPop.dataset.pin; track('term');
   b.setAttribute('aria-describedby', 'glPop');
   const r = b.getBoundingClientRect(), pw = Math.min(320, innerWidth - 32);
   glPop.style.width = pw + 'px';
@@ -3984,7 +4093,7 @@ function qsOpen() {
   }
   const w = cache.get('wire?section=all');
   if (w) w.p.then(d => { qsNews = (d && d.items || []).filter(matters).slice(0, 200); if (!qsEl.hidden) qsDraw(); }).catch(() => {});
-  qsEl.hidden = false; document.body.classList.add('room-open');
+  qsEl.hidden = false; document.body.classList.add('room-open'); track('search');
   const q = qsEl.querySelector('#qsQ'); q.value = ''; qsDraw(); q.focus();
 }
 function qsClose() { if (!qsEl || qsEl.hidden) return; qsEl.hidden = true; document.body.classList.remove('room-open'); const b = $('#qsBtn'); if (b) b.focus(); }
@@ -3998,14 +4107,15 @@ function qsDraw() {
   if (q && terms.length < 4) Object.values(GLOSSARY).flat().filter(([t, d]) => !terms.some(x => x.title === t) && hit(d)).map(([t, d]) => [t, d, d.toLowerCase().indexOf(words[0])]).sort((a, b) => a[2] - b[2])
     .slice(0, 4 - terms.length).forEach(([t, d]) => terms.push({ kind: 'Market terms', title: t, sub: d, go: () => go('/glossary#t-' + t.toLowerCase().replace(/[^a-z0-9]+/g, '-')) }));
   const news = q ? qsNews.filter(i => hit(i.title)).slice(0, 6).map(i => ({ kind: 'Headlines', title: i.title, sub: `${i.source || ''}${i.time ? ' · ' + ago(i.time) : ''}`, go: () => window.open(safeUrl(i.link), '_blank', 'noopener') })) : [];
-  qsItems = [...(q ? pages.slice(0, 4) : pages), ...terms, ...news]; qsSel = 0;
+  const saved = SAVED.list.filter(x => !q || hit(x.title)).slice(0, q ? 4 : 3).map(x => ({ kind: 'Saved stories', title: x.title, sub: `${x.source || ''}${x.at ? ' · saved ' + ago(x.at) : ''}`, go: () => window.open(safeUrl(x.link), '_blank', 'noopener') }));
+  qsItems = q ? [...pages.slice(0, 4), ...terms, ...saved, ...news] : [...saved, ...pages]; qsSel = 0;
   let last = '';
   qsEl.querySelector('#qsList').innerHTML = qsItems.length ? qsItems.map((x, i) => { const h = x.kind !== last ? `<li class="qs-h" role="presentation">${esc(x.kind)}</li>` : ''; last = x.kind;
     return `${h}<li class="qs-i" id="qs${i}" role="option" data-qi="${i}" aria-selected="${i === 0}"><b>${esc(x.title)}</b><small>${esc(x.sub)}</small></li>`; }).join('') : `<li class="qs-empty">Nothing matches “${esc(q)}”. Try a market, like “gold”, or a term, like “CPI”.</li>`;
   qsMark();
 }
 function qsMark() { qsEl.querySelectorAll('[data-qi]').forEach(li => li.setAttribute('aria-selected', +li.dataset.qi === qsSel)); const on = qsEl.querySelector(`[data-qi="${qsSel}"]`); if (on) { on.scrollIntoView({ block: 'nearest' }); qsEl.querySelector('#qsQ').setAttribute('aria-activedescendant', on.id); } }
-function qsGo(i) { const x = qsItems[i]; if (!x) return; qsClose(); x.go(); }
+function qsGo(i) { const x = qsItems[i]; if (!x) return; qsClose(); track('search-go'); x.go(); }
 document.addEventListener('keydown', ev => {
   const typing = ev.target.closest && ev.target.closest('input,textarea,select,[contenteditable="true"]');
   if ((ev.key === 'k' && (ev.metaKey || ev.ctrlKey)) || (ev.key === '/' && !typing && !ev.metaKey && !ev.ctrlKey && !ev.altKey)) { ev.preventDefault(); if (qsEl && !qsEl.hidden) qsClose(); else qsOpen(); }

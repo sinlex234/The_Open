@@ -2181,3 +2181,50 @@ html{scroll-behavior:smooth}
 .qs-empty{padding:1.25rem 0.75rem;color:var(--ink-3);font-size:0.875rem}
 @media (max-width:640px){.qs{padding-top:0.75rem}.qs-in kbd{display:none}.wm-st{grid-template-columns:repeat(2,1fr)}}
 @media (prefers-reduced-motion:reduce){.qs,.qs-box,.gl-pop,.wm-xin{animation:none}}
+
+/* ---------- Price since a story: the "+12 pts since" text opens a chart ---------- */
+.rx-btn{all:unset;display:inline-flex;align-items:center;gap:0.25rem;cursor:pointer;border-radius:0.25rem;padding:0 0.1875rem;margin:0 -0.1875rem;font-variant-numeric:tabular-nums;transition:background .15s}
+.rx-btn svg{opacity:.6;transition:opacity .15s}
+.rx-btn:hover{background:var(--panel-3)}
+.rx-btn:hover svg,.rx-btn[aria-expanded="true"] svg{opacity:1}
+.rx-btn[aria-expanded="true"]{background:var(--panel-3)}
+.rx-btn:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.px-pop{position:fixed;z-index:60;padding:0.875rem 1rem 0.875rem;background:var(--panel-2);border:1px solid var(--rule-2);border-radius:var(--r);box-shadow:0 0.75rem 2rem rgba(0,0,0,.45);animation:glIn .14s ease-out}
+.px-top{display:flex;justify-content:space-between;align-items:center;gap:0.5rem}
+.px-h{margin:0;font-size:0.75rem;color:var(--ink-3);font-weight:500}
+.px-x{font-size:0.8125rem;color:var(--ink-3)}
+.px-big{margin:0.125rem 0 0.75rem;font:600 1.375rem/1.2 var(--mono);display:flex;align-items:baseline;gap:0.5rem;flex-wrap:wrap}
+.px-big small{font:400 0.75rem var(--sans);color:var(--ink-3)}
+.px-big.flat{color:var(--ink)}
+.px-pop .hc{height:5rem;margin-top:1.75rem}
+.px-st{grid-template-columns:repeat(2,1fr);row-gap:0.375rem}
+.px-note{margin:0.625rem 0 0;font-size:0.75rem;line-height:1.5;color:var(--ink-3)}
+
+/* ---------- Saved stories ---------- */
+.sv-btn{all:unset;display:inline-grid;place-items:center;width:1.625rem;height:1.625rem;margin:-0.25rem 0 -0.25rem 0.125rem;border-radius:var(--r-sm);color:var(--ink-3);cursor:pointer;vertical-align:middle;transition:color .15s,background .15s,transform .15s}
+.sv-btn:hover{color:var(--ink);background:var(--panel-3)}
+.sv-btn:active{transform:scale(.88)}
+.sv-btn[aria-pressed="true"]{color:var(--acc-2);--sv-fill:var(--acc)}
+.sv-btn:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.sv-chip{display:inline-flex;align-items:center;gap:0.375rem}
+.sv-chip[aria-pressed="true"]{--sv-fill:currentColor}
+.sv-n{font:500 0.6875rem var(--mono);color:var(--ink-3)}
+.sv-n:empty{display:none}
+.sv-empty{padding:2rem 1.25rem;border:1px dashed var(--rule-2);border-radius:var(--r);color:var(--ink-2);text-align:center}
+.sv-empty p{margin:0 0 0.25rem}
+.sv-empty b{color:var(--ink)}
+.sv-list .nr-row time{white-space:nowrap}
+
+/* ---------- Usage (admins) ---------- */
+.us-list{display:flex;flex-direction:column;gap:0.25rem}
+.us-row{display:grid;grid-template-columns:minmax(10rem,16rem) 1fr 4rem 5.5rem;align-items:center;gap:0.75rem;padding:0.375rem 0;border-top:1px solid var(--rule);font-size:0.8125rem}
+.us-row:first-child{border-top:none}
+.us-row b{font:500 0.8125rem var(--mono);text-align:right}
+.us-row small{color:var(--ink-3);text-align:right}
+.us-bar{height:0.375rem;background:var(--panel-2);border-radius:1rem;overflow:hidden}
+.us-bar i{display:block;height:100%;background:var(--acc);border-radius:1rem}
+@media (max-width:640px){.us-row{grid-template-columns:1fr 3.5rem;row-gap:0.25rem}.us-bar{grid-column:1/-1;grid-row:2}.us-row small{display:none}}
+.px-pop .hc{margin-top:0.5rem}
+.px-pop .hc-tip{bottom:auto;top:calc(100% + 0.375rem)}
+/* small phones: the header fits search, Ask, alerts, theme and the account button */
+@media (max-width:400px){.mast-row{gap:0.625rem}.mast-tools{gap:0}.mast-tools .icon-btn{width:1.875rem}.acct-btn{padding-left:0.25rem}}
