@@ -12,7 +12,7 @@ const { chromium } = require("playwright");
 
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, "..");
 const PORT = 3411, BASE = `http://127.0.0.1:${PORT}`;
-const PAGES = ["/", "/news", "/markets", "/heatmaps", "/futures", "/forex", "/crypto", "/memecoins", "/options", "/calendar", "/scorecard", "/glossary"];
+const PAGES = ["/", "/news", "/markets", "/heatmaps", "/futures", "/forex", "/crypto", "/memecoins", "/options", "/calendar", "/glossary"]; // /scorecard is admins only (readers get "Page not found")
 const WIDTHS = [[360, 740], [390, 844], [768, 1024], [1024, 768], [1366, 768], [1920, 1080]];
 // Rows allowed to scroll sideways: each shows a fade on the side that has more (see HSCROLL in app.js).
 // .strip is the moving price ticker; .skip is the keyboard "Skip to content" link, hidden until focused.
