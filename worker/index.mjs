@@ -572,13 +572,26 @@ async function liveFlush(S, last) {
   if (!AI_KEY || upto <= from || (!last && upto - from < 2)) return;
   S.aiAt = upto;
   const ctx = S.lines.slice(Math.max(0, from - 4), upto);
+  S.flagList = S.flagList || [];
+  const already = S.flagList.slice(-12).map((f) => `- “${f.quote.slice(0, 140)}”`).join("\n") || "(none yet)";
   const out = await ask(VOICE + `
 You are listening to a live ${S.title} for traders. Below is the newest part of the transcript, one numbered line each.
-Flag only lines that could move markets right now: hints about the next rate decision, inflation or jobs, the balance sheet, or a surprise versus what markets expect. Most lines are not worth flagging; an empty list is normal.
-Return JSON only: {"flags": [{"seq": line number, "quote": "copy the words WORD FOR WORD from that line (one sentence or part of one)", "means": "one short sentence in plain English: what it means for rates", "dir": "hawkish (higher or longer rates) or dovish (cuts) or neutral", "level": "big (a clear hint about the next move, or a surprise) or normal"}]}`,
+Your job is to catch the few lines a trader would act on. A whole press conference usually has 4 to 8 of them, so most batches have none.
+FLAG a line only if it:
+- hints at the direction or timing of the next rate decision (for example "a further hike is on the table", "we're not thinking about cuts", "a December move is not a foregone conclusion", "we're prepared to act if"), or
+- clearly changes what markets expect (a surprise about inflation, jobs, the balance sheet, or the rate projections), or
+- gives a new, concrete number about policy (projections, balance sheet runoff pace).
+DO NOT flag: descriptions of the economy (growth is strong, inflation is elevated, jobs are fine), restating today's decision or the statement, routine phrases ("data dependent", "meeting by meeting", "our dual mandate", "we're committed to 2%"), history, background, or reporters' questions.
+Don't flag a point that was already flagged earlier. Already flagged:
+${already}
+"level": "big" ONLY for an explicit hint about the next move or a real surprise; everything else you flag is "normal".
+Return JSON only: {"flags": [{"seq": line number, "quote": "copy the words WORD FOR WORD from that line (one sentence or part of one)", "means": "one short sentence in plain English: what it means for rates", "dir": "hawkish (higher or longer rates) or dovish (cuts) or neutral", "level": "big or normal"}]}. At most 1 flag unless two lines are both big.`,
     ctx.map((l) => `${l.seq}. ${l.text}`).join("\n"), 900).catch((e) => { oops("fed live AI", e); return null; });
-  const flags = FL.keepFlags(out && out.flags, ctx).filter((f) => f.seq > (S.lines[from - 1] || { seq: 0 }).seq);
+  // hard limits on top of the prompt: 2 a batch, and after 10 normal flags only big ones
+  const normals = S.flagList.filter((f) => f.level === "normal").length;
+  const flags = FL.keepFlags(out && out.flags, ctx).filter((f) => f.seq > (S.lines[from - 1] || { seq: 0 }).seq).filter((f) => f.level === "big" || normals < 10).slice(0, 2);
   if (!flags.length) return;
+  S.flagList.push(...flags);
   const n = await save("open_live_flags", flags.map((f) => ({ session: S.id, ...f })));
   S.flagged += n;
   for (const f of flags) if (FL.shouldAlert(f, S)) {
@@ -608,7 +621,7 @@ ffmpegCheck();
 // One practice run on the Oct 28 press conference recording, at normal speed like a real broadcast. It counts as done only once a practice run
 // has finished (an end row); one cut off by a restart is started again with a fresh id.
 // v2: the first finished run (Dec 1) lost most of its transcript by hanging up on Deepgram too early
-const PRACTICE = { id: "6407552581112", account: FL.ACCOUNT, v: "v3" };
+const PRACTICE = { id: "6407552581112", account: FL.ACCOUNT, v: "v4" };
 let practiceTries = 0;
 let practiced = false;
 async function livePractice() {
