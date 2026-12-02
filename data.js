@@ -53,9 +53,12 @@ async function settle(obj) {
   });
   return { res, errors };
 }
-function send(res, data, maxAge = 300) {
+// swr: how long an expired copy may still be served instantly while a fresh one is built in the background.
+// Slow, slow-changing data (AI reads, story threads, earnings, calendar) keeps a long window so the first visitor
+// after a quiet spell doesn't wait for it; prices and anything time-critical keep the short default.
+function send(res, data, maxAge = 300, swr = maxAge * 4) {
   res.setHeader("Content-Type", "application/json; charset=utf-8");
-  res.setHeader("Cache-Control", `public, s-maxage=${maxAge}, stale-while-revalidate=${maxAge * 4}`);
+  res.setHeader("Cache-Control", `public, s-maxage=${maxAge}, stale-while-revalidate=${swr}`);
   res.status(200).send(JSON.stringify(data));
 }
 function fail(res, err) {
@@ -4601,41 +4604,41 @@ async function buildCallAudit() {
   return { n: out.length, rows: out, updated: Date.now() };
 }
 var ROUTES = {
-  calendar: [() => build(), 900],
+  calendar: [() => build(), 900, 21600],
   ffraw: [() => ffRaw(), 1800],
   markets: [(q) => build2(String(q.section || "futures")), 120],
   crypto: [() => build3(), 180],
   memes: [() => build4(), 120],
-  earnings: [() => build5(), 1800],
-  news: [(q) => build6(String(q.section || "all")), 300],
-  brief: [(q) => build7(String(q.markets || "futures").split(",").filter(Boolean), q), 600],
+  earnings: [() => build5(), 1800, 21600],
+  news: [(q) => build6(String(q.section || "all")), 300, 3600],
+  brief: [(q) => build7(String(q.markets || "futures").split(",").filter(Boolean), q), 600, 10800],
   wire: [(q) => build8(String(q.section || "all")), 60],
   movers: [() => build9(), 180],
-  desk: [(q) => build11(q), hasAI() ? 900 : 180],
+  desk: [(q) => build11(q), hasAI() ? 900 : 180, 10800],
   world: [() => build13(), 180],
   ticks: [(q) => build15(q), 5],
   results: [(q) => build16(q.date), 20],
-  relscore: [() => buildRelScore(), 300],
-  crowd: [() => buildCrowdScore(), 300],
+  relscore: [() => buildRelScore(), 300, 21600],
+  crowd: [() => buildCrowdScore(), 300, 21600],
   crowdtally: [(q) => crowdTallies(String(q.keys || "").split("~").filter(Boolean).slice(0, 30)), 15],
   adjust: [() => memo("adjust", 10 * 6e4, computeAdjust).then((v) => { _adj.v = v; _adj.t = Date.now(); return v; }), 300],
-  rhyme: [(q) => buildRhyme(q), 600],
-  threads: [() => buildThreads(), 300],
+  rhyme: [(q) => buildRhyme(q), 600, 21600],
+  threads: [() => buildThreads(), 300, 10800],
   watch: [() => buildWatch(), 60],
   bg: [(q) => buildBackground(q), 21600],
   // "How today has played out" (sym=) and the session recap (i=) share this name; each gets its own data
-  recap: [(q) => q.sym && !q.i ? build10(String(q.sym).toUpperCase()) : buildRecap(q), 300],
-  thread: [(q) => buildThread(String(q.id || "").slice(0, 80)), 300],
-  hist: [(q) => buildHist(String(q.k || "").slice(0, 80)), 3600],
-  memedesk: [(q) => build14(q), hasAI() ? 600 : 180],
+  recap: [(q) => q.sym && !q.i ? build10(String(q.sym).toUpperCase()) : buildRecap(q), 300, 10800],
+  thread: [(q) => buildThread(String(q.id || "").slice(0, 80)), 300, 10800],
+  hist: [(q) => buildHist(String(q.k || "").slice(0, 80)), 3600, 86400],
+  memedesk: [(q) => build14(q), hasAI() ? 600 : 180, 10800],
   explain: [(q) => build12(q), 86400],
-  calls: [() => buildCalls(), 300],
-  timing: [(q) => buildTiming(String(q.m || "NQ").toUpperCase()), 900],
+  calls: [() => buildCalls(), 300, 10800],
+  timing: [(q) => buildTiming(String(q.m || "NQ").toUpperCase()), 900, 21600],
   pulse: [() => buildPulse(), 90],
-  pulsescore: [() => buildPulseScore(), 300],
-  guard: [() => guardGet(), 300],
+  pulsescore: [() => buildPulseScore(), 300, 21600],
+  guard: [() => guardGet(), 300, 10800],
   fedlive: [() => buildFedLive(), 10],
-  dayscore: [() => buildDayScore(), 300],
+  dayscore: [() => buildDayScore(), 300, 21600],
   streams: [() => buildStreams(), 90],
   callaudit: [() => buildCallAudit(), 600]
 };
@@ -4666,7 +4669,7 @@ async function handler(req, res) {
       res.status(200).send(JSON.stringify({ ...data, plan: q.__tier }));
       return;
     }
-    send(res, await r[0](q), r[1]);
+    send(res, await r[0](q), r[1], r[2]);
   } catch (e) {
     fail(res, e);
   }

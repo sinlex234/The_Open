@@ -2858,7 +2858,17 @@ PAGES.plans = () => {
   if (signedIn()) loadPlan().then(draw);
 };
 const TIER_RANK_C = { free: 0, plus: 1, pro: 2 };
-addEventListener('open:plan', () => { cache.clear(); if (started) { orderTabs(); route(); } });
+// The plan arrives a moment after the page starts. Only redraw if it changes what's shown (a paid plan or an admin),
+// and only throw away loaded data if the plan itself changed: redrawing everything made Today load twice.
+let shownPlan = 'free:false';
+const planKey = () => `${plan.tier}:${!!plan.admin}`;
+addEventListener('open:plan', () => {
+  if (!started) return;
+  orderTabs();
+  if (planKey() === shownPlan) return;
+  if (plan.tier !== shownPlan.split(':')[0]) cache.clear();
+  route();
+});
 
 // Today: keep the right column in view while the (longer) left column scrolls
 function stickRight() {
@@ -3142,7 +3152,7 @@ function route(isRefresh = false) {
   const cur = document.querySelector('#tabs a[aria-current="page"]');
   if (cur && !isRefresh) cur.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   document.title = key === 'today' ? 'The Open One' : (cur ? cur.textContent : '') + ' | The Open One';
-  shownPage = key; main.dataset.page = key;
+  shownPage = key; main.dataset.page = key; shownPlan = planKey();
   PAGES[key]();
   refreshing = false;
 }
@@ -3631,8 +3641,9 @@ initMe(() => {
   // Signing out and back in without a reload calls this again: only refresh the page, don't start a second set of timers
   if (started) { dispatchEvent(new Event('open:profile')); return; }
   started = true;
-  orderTabs(); mountStrip(); route(); pollResults(); lastRefresh = Date.now(); mStatus();
-  bootFinish();
+  orderTabs(); mountStrip();
+  const planReady = plan.loaded || !signedIn() ? Promise.resolve() : new Promise(r => { const t = setTimeout(r, 900); addEventListener('open:plan', () => { clearTimeout(t); r(); }, { once: true }); });
+  planReady.then(() => { orderTabs(); route(); pollResults(); lastRefresh = Date.now(); mStatus(); bootFinish(); });
   startLive();
   new MutationObserver(() => { if (LS.loaded && main.querySelector('.ff-row[data-k]:not([data-lsd])')) { main.querySelectorAll('.ff-row[data-k]').forEach(r => r.dataset.lsd = 1); lsMarkCalendar(); } if (WATCH.d) { const w = main.querySelector('#mvStrip:not([data-done]), #spSec:not([data-done]), #mRadar:not([data-done])'); if (w) { main.querySelectorAll('#mvStrip, #spSec, #mRadar').forEach(x => x.dataset.done = 1); renderWatch(); } } if (TH.loaded) { if (main.querySelector('[data-id]:not([data-thd])')) markThreads(); const st = $('#thStrip'); if (st && st.hidden && TH.list.length && !st.dataset.done) { st.dataset.done = 1; renderThreadStrip(); } } }).observe(main, { childList: true, subtree: true });
   loadThreads(); setInterval(() => { if (document.visibilityState === 'visible') loadThreads(); }, 5 * 60e3);
