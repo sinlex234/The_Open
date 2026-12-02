@@ -1562,7 +1562,7 @@ PAGES.today = () => {
   }
   else {
     const callsP = api('calls', 5 * 60e3).catch(() => null);
-    const pending = aiDesk ? `<li class="ai-pending"><span class="ls-dot ai"></span>Writing your AI briefing. It replaces this one in a few seconds.</li>` : '';
+    const pending = aiDesk ? `<li class="ai-pending"><span class="ls-dot ai"></span>Writing your AI briefing. It replaces this one when it’s ready, usually within 20 seconds.</li>` : '';
     fill('bfeed', 'today’s briefing', Promise.all([firstDeskP, callsP, (pulseP || Promise.resolve()).catch(() => null)]), ([d, c]) => { const seen = sinceStart(d); return (d.source === 'ai' ? '' : pending) + briefingHTML(d, { rec: c, fresh: seen }); });
     if (aiDesk) deskP.then(async (d) => {
       const bf = $('#bfeed'); if (!bf || busy(bf)) return;
