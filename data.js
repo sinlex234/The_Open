@@ -4663,7 +4663,10 @@ async function handler(req, res) {
     // Paid readers get their own, uncached answer; everyone else shares the cached free one
     if (PLAN_ROUTES.has(fn)) q.__tier = await tierFor(req);
     if (q.__tier && q.__tier !== "free") {
-      const data = await r[0](q);
+      // the same paid answer (AI-written briefing etc.) is reused for 10 minutes for the same settings, so reloading
+      // doesn't wait for (or pay for) a fresh one; the key is the query without the sign-in details
+      const k = "paid:" + fn + ":" + q.__tier + ":" + Object.keys(q).filter((x) => !/^(__|plan$|fn$)/.test(x)).sort().map((x) => x + "=" + q[x]).join("&");
+      const data = await memo(k, 10 * 6e4, () => r[0](q));
       res.setHeader("Content-Type", "application/json; charset=utf-8");
       res.setHeader("Cache-Control", "private, no-store");
       res.status(200).send(JSON.stringify({ ...data, plan: q.__tier }));

@@ -56,18 +56,20 @@ function spark(vals, w = 64, h = 20) {
 
 // ---------- data ----------
 const cache = new Map();
-function api(path, maxAgeMs = 90e3) {
-  const hit = cache.get(path);
+// { free: true } asks for the shared (cached, instant) version even for a paid reader
+function api(path, maxAgeMs = 90e3, { free = false } = {}) {
+  const key = (free ? 'free:' : '') + path;
+  const hit = cache.get(key);
   if (hit && Date.now() - hit.t < maxAgeMs) return hit.p;
-  const planRoute = isPaid() && /^(desk|brief|explain|memedesk|recap)\b/.test(path);
+  const planRoute = !free && isPaid() && /^(desk|brief|explain|memedesk|recap)\b/.test(path);
   const p = (planRoute ? authToken() : Promise.resolve(null)).then(tok => fetch('/api/data?fn=' + path.replace('?', '&') + (tok ? '&plan=' + plan.tier : ''), tok ? { headers: { Authorization: 'Bearer ' + tok } } : undefined)).then(async r => {
     const j = await r.json().catch(() => ({}));
     if (r.status === 404) throw new Error('the data service isn’t reachable');
     if (!r.ok || j.error) throw new Error(j.error || 'request failed, ' + r.status);
     return j;
   });
-  cache.set(path, { t: Date.now(), p });
-  p.catch(() => cache.delete(path));
+  cache.set(key, { t: Date.now(), p });
+  p.catch(() => cache.delete(key));
   return p;
 }
 const errBox = (what, m) => `<div class="err" role="alert"><span>Couldn’t load ${esc(what)} (${esc(m)}). It will try again in two minutes.</span><button class="btn-ghost" onclick="location.reload()">Reload now</button></div>`;
@@ -1546,6 +1548,9 @@ PAGES.today = () => {
   renderLiveSoon();
   if (!isLearning()) mountExpect('todayExpect');
   const deskP = api('desk?' + profileQuery(), 5 * 60e3);
+  // Paid readers: show the shared briefing straight away, then swap in their AI-written one when it's ready
+  const aiDesk = isPaid();
+  const firstDeskP = aiDesk ? api('desk?' + profileQuery(), 5 * 60e3, { free: true }) : deskP;
   const wireP = api('wire?section=all', 60e3);
   const shut = !showWeekendNews() && allShut(myMarkets());
   main.querySelectorAll('.wknd-hide').forEach(x => x.classList.toggle('wk-off', !!shut));
@@ -1555,8 +1560,18 @@ PAGES.today = () => {
     const oh = $('#outlookH'); if (oh) oh.textContent = 'What’s coming when it reopens';
     const ti = $('#todayIntro'); if (ti && !isLearning()) ti.textContent = 'Your markets are closed for the weekend. Here’s what’s coming when they reopen.';
   }
-  else fill('bfeed', 'today’s briefing', Promise.all([deskP, api('calls', 5 * 60e3).catch(() => null), (pulseP || Promise.resolve()).catch(() => null)]), ([d, c]) => { const seen = sinceStart(d); return briefingHTML(d, { rec: c, fresh: seen }); });
-  fill('outlook', 'what’s next', deskP, nextHTML);
+  else {
+    const callsP = api('calls', 5 * 60e3).catch(() => null);
+    const pending = aiDesk ? `<li class="ai-pending"><span class="ls-dot ai"></span>Writing your AI briefing. It replaces this one in a few seconds.</li>` : '';
+    fill('bfeed', 'today’s briefing', Promise.all([firstDeskP, callsP, (pulseP || Promise.resolve()).catch(() => null)]), ([d, c]) => { const seen = sinceStart(d); return (d.source === 'ai' ? '' : pending) + briefingHTML(d, { rec: c, fresh: seen }); });
+    if (aiDesk) deskP.then(async (d) => {
+      const bf = $('#bfeed'); if (!bf || busy(bf)) return;
+      const c = await callsP;
+      bf.innerHTML = briefingHTML(d, { rec: c, fresh: sinceStart(d) });
+      const ol = $('#outlook'); if (ol && !busy(ol)) ol.innerHTML = nextHTML(d);
+    }).catch(() => { const x = main.querySelector('.ai-pending'); if (x) x.remove(); });
+  }
+  fill('outlook', 'what’s next', firstDeskP, nextHTML);
   mountSessions();
   if (!pulseTimer) pulseTimer = setInterval(tickPulse, 1000); tickPulse();
   {
