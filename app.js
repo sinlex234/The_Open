@@ -3,7 +3,7 @@ import {
   initMe, me, myMarkets, myAssets, isBeginner, isLearning, depth, hasStrat, levelTrader, intraday, stratsFor, followUps,
   forYouEvent, forYouHeadline, forYouStrength, relevance, greeting, windowStatus, startAlerts, openAlerts, editSetup,
   profileQuery, marketLabel, myStruggles, isProp, newsRestricted, notify,
-  userTZ, plan, isPaid, authToken, rpc, loadPlan, signedIn, mySessions as mySessionsC, sbClient, setProfileLocal, hasProfile, SESSIONS as SESSIONS_C, toast,
+  userTZ, ASSETS, plan, isPaid, authToken, rpc, loadPlan, signedIn, mySessions as mySessionsC, sbClient, setProfileLocal, hasProfile, SESSIONS as SESSIONS_C, toast,
 } from './me.js';
 import { GLOSSARY } from './glossary.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
@@ -386,6 +386,14 @@ function ensureCdTimer() { if (!cdTimer) cdTimer = setInterval(() => { if (docum
 function tvChart(el, symbol) {
   if (typeof el === 'string') el = document.getElementById(el);
   if (!el) return;
+  if (el._nc) { try { el._nc.chart.remove(); } catch {} el._nc = null; clearInterval(el._ncTimer); el._ncTok = (el._ncTok || 0) + 1; }
+  el.classList.toggle('nc-mode', chartView() === 'news' && !!tvToY(symbol));
+  if (chartView() === 'news' && tvToY(symbol)) {
+    el.classList.add('chartbox'); el.dataset.sym = symbol; el.dataset.tvToken = 'nc';
+    const shell = el.parentElement, cd = shell && shell.querySelector(':scope > .cd, :scope > .tfrow > .cd');
+    if (cd) { cd.dataset.sym = symbol; cd.dataset.tf = chartTf(); tickCountdowns(); ensureCdTimer(); }
+    newsChart(el, symbol); return;
+  }
   el.classList.add('chartbox');
   el.dataset.sym = symbol;
   const dark = tvTheme() === 'dark';
@@ -410,7 +418,11 @@ function chartPicker(boxId, pickId, options) {
     bar.querySelector('.tf-reload').onclick = () => tvChart(boxId, box.dataset.sym);
     bar.querySelectorAll('button[data-tf]').forEach(b => b.onclick = () => { store.set('chartTf', b.dataset.tf); document.querySelectorAll('.tfbar button[data-tf]').forEach(x => x.setAttribute('aria-pressed', x.dataset.tf === b.dataset.tf)); tvChart(boxId, box.dataset.sym); });
     // The bar-close countdown sits right next to the timeframe buttons
-    const row = document.createElement('div'); row.className = 'tfrow'; row.appendChild(bar);
+    const row = document.createElement('div'); row.className = 'tfrow';
+    const vw = document.createElement('div'); vw.className = 'wi-seg nc-view'; vw.setAttribute('role', 'radiogroup'); vw.setAttribute('aria-label', 'Chart view');
+    vw.innerHTML = [['news', 'News on chart'], ['live', 'Live chart']].map(([k, l]) => `<button type="button" role="radio" data-cv="${k}" aria-checked="${chartView() === k}">${l}</button>`).join('');
+    vw.querySelectorAll('[data-cv]').forEach(b => b.onclick = () => { store.set('chartView', b.dataset.cv); track('chart-view-' + b.dataset.cv); document.querySelectorAll('.nc-view [data-cv]').forEach(x => x.setAttribute('aria-checked', String(x.dataset.cv === b.dataset.cv))); document.querySelectorAll('.chartbox').forEach(bx => { if (bx.dataset.sym && bx.isConnected) tvChart(bx, bx.dataset.sym); }); });
+    row.appendChild(vw); row.appendChild(bar);
     const oldCd = shell.querySelector(':scope > .cd'); if (oldCd) row.appendChild(oldCd);
     shell.insertBefore(row, box);
   }
@@ -1684,7 +1696,7 @@ function nrChips(i) { const d = i.dirs || {}; return nrShown().filter(k => d[k])
 // Top stories first (one lead, two beside it), then everything else by time. Each row: time, headline, one quiet line.
 function nrMeta(i, explain) {
   const src = `${esc(i.source)}${(i.outlets || i.count) > 1 ? ` +${(i.outlets || i.count) - 1}` : i.confirmed === false && i.impact === 'high' ? ' only' : ''}`;
-  return `<p class="nr-meta">${i.breaking ? '<span class="nr-brk">Breaking</span>' : ''}${nrChips(i)}<span>${src}</span><span>${esc(SECTION_NAMES[i.section] || i.themeLabel || '')}</span>${reactTxt(i.reaction)}${explain ? `<button class="linkbtn wi-x" data-x="${esc(i.id)}" aria-expanded="false">Explain this</button>` : ''}${rhymeBtn(i)}${airBtn(i.title, true)}${svBtn({ link: i.link, title: i.title, source: i.source, time: i.time })}</p>${explain ? `<div class="wi-explain" id="x-${esc(i.id)}" hidden></div>` : ''}${rhymeBox(i)}`;
+  return `<p class="nr-meta">${i.breaking ? '<span class="nr-brk">Breaking</span>' : ''}${nrChips(i)}<span>${src}</span><span>${esc(SECTION_NAMES[i.section] || i.themeLabel || '')}</span>${reactTxt(i.reaction)}${explain ? `<button class="linkbtn wi-x" data-x="${esc(i.id)}" aria-expanded="false">Explain this</button>` : ''}${rhymeBtn(i)}${airBtn(i.title, true)}${i.noSave ? '' : svBtn({ link: i.link, title: i.title, source: i.source, time: i.time })}</p>${explain ? `<div class="wi-explain" id="x-${esc(i.id)}" hidden></div>` : ''}${rhymeBox(i)}`;
 }
 function newsroomHTML(items, ranked, mineFirst = true, cap = 10) {
   if (!items.length) return '<p class="empty">No stories match those filters right now.</p>';
@@ -1709,7 +1721,7 @@ function newsroomHTML(items, ranked, mineFirst = true, cap = 10) {
   const [lead, ...side] = top;
   const fy = lead ? forYouHeadline(lead) : null;
   const leadHTML = lead ? `<article class="nr-lead${mine(lead) ? ' mine' : ''}">
-      <p class="nr-eye">${mineFirst && mine(lead) ? 'Top story for your markets' : 'Most influential right now'} · ${ago(lead.time)}</p>
+      <p class="nr-eye nr-eye-sv"><span>${mineFirst && mine(lead) ? 'Top story for your markets' : 'Most influential right now'} · ${ago(lead.time)}</span>${svBtn({ link: lead.link, title: lead.title, source: lead.source, time: lead.time })}</p>
       <a class="nr-h1" href="${esc(safeUrl(lead.link))}" target="_blank" rel="noopener">${esc(lead.title)}</a>
       ${why(lead) ? `<p class="nr-why">${esc(lead.why)}</p>` : ''}
       ${fy ? `<p class="nr-fy"><b>For you</b> ${esc(fy)}</p>` : ''}
@@ -1717,9 +1729,9 @@ function newsroomHTML(items, ranked, mineFirst = true, cap = 10) {
         <div><small>Price since</small><b class="${lead.reaction ? (lead.reaction.change > 0 ? 'up' : lead.reaction.change < 0 ? 'down' : '') : 'flat'}">${lead.reaction ? esc(`${lead.reaction.label} ${lead.reaction.change > 0 ? '+' : lead.reaction.change < 0 ? '−' : ''}${Math.abs(lead.reaction.change).toLocaleString('en-US', { maximumFractionDigits: 1 })}${lead.reaction.unit === '$' ? '' : ' ' + lead.reaction.unit}`) : '—'}</b></div>
         <div><small>Reported by</small><b>${(lead.outlets || lead.count || 1)} ${(lead.outlets || lead.count || 1) === 1 ? 'outlet' : 'outlets'}</b></div>
       </div>
-      ${nrMeta({ ...lead, reaction: null, dirs: {} }, true)}
+      ${nrMeta({ ...lead, reaction: null, dirs: {}, noSave: true }, true)}
     </article>` : '';
-  const sideHTML = side.map(i => `<article class="nr-side${mine(i) ? ' mine' : ''}"><p class="nr-eye">${ago(i.time)}</p><a class="nr-h2" href="${esc(safeUrl(i.link))}" target="_blank" rel="noopener">${esc(i.title)}</a>${why(i) ? `<p class="nr-why sm">${esc(i.why)}</p>` : ''}${nrMeta(i, true)}</article>`).join('');
+  const sideHTML = side.map(i => `<article class="nr-side${mine(i) ? ' mine' : ''}"><p class="nr-eye nr-eye-sv"><span>${ago(i.time)}</span>${svBtn({ link: i.link, title: i.title, source: i.source, time: i.time })}</p><a class="nr-h2" href="${esc(safeUrl(i.link))}" target="_blank" rel="noopener">${esc(i.title)}</a>${why(i) ? `<p class="nr-why sm">${esc(i.why)}</p>` : ''}${nrMeta({ ...i, noSave: true }, true)}</article>`).join('');
   // At most 10 stories in all: the 3 up top plus the 7 most important of the rest, shown newest first
   const restAll = items.filter(i => !topIds.has(i.id));
   const rest = (cap ? [...restAll].sort((a, b) => rank(b) - rank(a)).slice(0, Math.max(cap - top.length, 0)) : restAll).sort((a, b) => (b.time || 0) - (a.time || 0));
@@ -1887,7 +1899,7 @@ function expectHTML(cal, earn) {
   const upRows = up.map(e => { const k = tnKind(e.title + ' ' + (e.name || '')), sx = TN_SURPRISE[k], live = e.time - 20 * 60e3 <= now;
     return `<li class="tx-ev ${TN_MAJOR.test(e.title + ' ' + (e.name || '')) ? 'lv3' : 'lv2'}${live ? ' tx-now' : ''}"><div class="tx-when"><b>${esc(dLab(e.time))} ${fmtTime(e.time)}</b><small>${e.time > now ? 'in ' + leftTxt(e.time - now) : 'Reacting now'}</small></div>
       <div class="tx-what"><p class="tx-n">${esc(e.name || e.title)}${e.also && e.also.length ? `<span class="tx-also"> + ${esc(e.also.join(', '))}</span>` : ''} <span class="faint">${esc(e.country)}</span></p>
-      ${whatIfHTML(e, k)}</div></li>`; }).join('');
+      ${whatIfHTML(e, k)}${rpBtn(e)}</div></li>`; }).join('');
   return `<div class="tn-head"><h2 class="sec">What to expect</h2><a class="more" href="/calendar">See the week</a></div>
     <div class="tn-body lv${r.level}">
       <div class="tn-top"><p class="tn-verdict"><i></i><span class="faint tx-day">${esc(when)}</span> ${esc(r.word)}<span class="tn-vol"><span class="tn-vb">${[1, 2, 3].map(n => `<b class="${n <= Math.max(1, r.level) ? 'on' : ''}"></b>`).join('')}</span>${['Low', 'Low', 'Medium', 'High'][r.level]} volatility</span></p><button type="button" class="tn-x" id="txX" aria-expanded="false">Explain</button></div>
@@ -2382,7 +2394,7 @@ function ffRow(e, act, today, now, nextT, showT) {
   const past = e.time < now - 60e3 && !e.allDay, isNext = e.time === nextT;
   const fy = forYouEvent(e);
   const rev = revisionTxt(e, r);
-  const body = [e.what ? `<p>${esc(e.what)}</p>` : '', e.why ? `<p>${esc(e.why)}</p>` : '', e.note ? `<p class="note">${esc(e.note)}</p>` : '', r && r.text ? `<p><b>${esc(r.label || '')}.</b> ${esc(r.text)}</p>` : '', rev ? `<p class="ff-rev">${esc(rev)}</p>` : '', meterHTML(r), crowdHTML(e, r), fy ? `<p class="ff-fy-b"><b>For you:</b> ${esc(fy)}</p>` : '', scenHTML(e, r), histSlot(e, r)].join('');
+  const body = [e.what ? `<p>${esc(e.what)}</p>` : '', e.why ? `<p>${esc(e.why)}</p>` : '', e.note ? `<p class="note">${esc(e.note)}</p>` : '', r && r.text ? `<p><b>${esc(r.label || '')}.</b> ${esc(r.text)}</p>` : '', rev ? `<p class="ff-rev">${esc(rev)}</p>` : '', meterHTML(r), crowdHTML(e, r), fy ? `<p class="ff-fy-b"><b>For you:</b> ${esc(fy)}</p>` : '', scenHTML(e, r), histSlot(e, r), rpBtn(e)].join('');
   return `<details class="ff-row${past ? ' past' : ''}${isNext ? ' next' : ''}${imp === 'High' ? ' hi' : ''}" data-k="${esc(`${e.country}|${e.title}|${e.time}`)}"><summary>
       <span class="ff-t">${showT ? (e.allDay ? 'All day' : fmtTime(e.time).replace(' ', '').toLowerCase()) : ''}</span>
       <span class="ff-c">${esc(e.country)}</span>
@@ -3488,7 +3500,7 @@ function renderRoom(tickOnly) {
       <div class="lsr-nums"><div><small>Forecast</small><b>${esc(fc || '—')}</b></div><div><small>Previous</small><b>${esc(pv || '—')}</b></div><div class="lsr-act"><small>Actual</small><b class="faint">…</b></div></div>
       ${scenHTML(x.ev, r)}
       ${crowdHTML(x.ev)}
-      <p class="lsr-note">The first minute after big data is often a fake-out. The site waits 10 minutes before its Live read leans again.</p>${histSlot(x.ev, r)}`;
+      <p class="lsr-note">The first minute after big data is often a fake-out. The site waits 10 minutes before its Live read leans again.</p>${histSlot(x.ev, r)}${rpBtn(x.ev)}`;
     fillHist(el);
     return;
   }
@@ -3903,9 +3915,160 @@ async function usageHTML() {
   const tot = {}, today = nyParts().date, tdy = {};
   data.forEach(r => { tot[r.feature] = (tot[r.feature] || 0) + Number(r.n); if (r.day === today) tdy[r.feature] = (tdy[r.feature] || 0) + Number(r.n); });
   const rows = Object.entries(tot).sort((a, b) => b[1] - a[1]), mx = rows[0][1];
-  return `<div class="us-list">${rows.map(([f, n]) => `<div class="us-row"><span>${esc(USAGE_NAME[f] || f)}</span><span class="us-bar"><i style="width:${(n / mx * 100).toFixed(1)}%"></i></span><b>${n.toLocaleString()}</b><small>${(tdy[f] || 0).toLocaleString()} today</small></div>`).join('')}</div><p class="sc-fine">Last 7 days. Each feature counts at most once every 8 seconds per visitor, and nothing about who used it is stored.</p>`;
+  const nameOf = f => USAGE_NAME[f] || (f.startsWith('page-') ? ((QS_PAGES.find(([, h]) => h.slice(1) === f.slice(5) || (h === '/' && f === 'page-today')) || [])[0] || f.slice(5).replace(/-/g, ' ').replace(/^./, c => c.toUpperCase())) + ' page' : f);
+  return `<div class="us-list">${rows.map(([f, n]) => `<div class="us-row"><span>${esc(nameOf(f))}</span><span class="us-bar"><i style="width:${(n / mx * 100).toFixed(1)}%"></i></span><b>${n.toLocaleString()}</b><small>${(tdy[f] || 0).toLocaleString()} today</small></div>`).join('')}</div><p class="sc-fine">Last 7 days. Each feature counts at most once every 8 seconds per visitor, and nothing about who used it is stored.</p>`;
 }
-const USAGE_NAME = { 'since-chart': 'Price chart behind a headline', save: 'Saved a story', unsave: 'Removed a saved story', 'saved-view': 'Opened saved stories', 'what-if': 'What-if switch', term: 'Market term opened', 'world-row': 'World market row opened', search: 'Quick search opened', 'search-go': 'Quick search result picked', 'timing-slot': 'Timing chart slot picked', 'story-chart': 'Developing story chart dot', 'ai-read': 'AI read', ask: 'Ask the market' };
+const USAGE_NAME = { 'since-chart': 'Price chart behind a headline', save: 'Saved a story', unsave: 'Removed a saved story', 'saved-view': 'Opened saved stories', 'what-if': 'What-if switch', term: 'Market term opened', 'world-row': 'World market row opened', search: 'Quick search opened', 'search-go': 'Quick search result picked', 'timing-slot': 'Timing chart slot picked', 'story-chart': 'Developing story chart dot', 'ai-read': 'AI read', ask: 'Ask the market', replay: 'Release replay opened', 'chart-pin': 'News marker on the chart', 'chart-view-news': 'Switched to News on chart', 'chart-view-live': 'Switched to Live chart' };
+
+// ---------- Release replay: how markets moved the last several times this release came out (history, never a call) ----------
+const REPLAY_RE = [/\bcore pce\b|\bpce\b|personal (income|spending)/i, /\bcore cpi\b|\bcpi\b|consumer price/i, /\bcore ppi\b|\bppi\b|producer price/i, /non-?farm|payroll|unemployment rate|average hourly earnings|employment change/i, /unemployment claims|jobless claims|initial claims/i, /\bretail sales\b/i, /\bgdp\b|gross domestic/i, /jolts|job openings/i, /federal funds rate|fomc statement|fed interest rate|rate decision/i];
+const replayable = e => e && (e.country || 'USD') === 'USD' && REPLAY_RE.some(re => re.test(e.title || ''));
+const rpBtn = e => replayable(e) ? `<button type="button" class="linkbtn rp-btn" data-rp="${esc(e.title)}" data-rpm="${e.time ? nyMins(e.time) : ''}"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M2 12l3.5-4 3 2.5L14 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M2 14h12" stroke="currentColor" stroke-width="1.2" opacity=".5"/></svg>How markets moved the last times</button>` : '';
+function nyMins(t) { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(t)); const g = Object.fromEntries(p.map(x => [x.type, x.value])); return +g.hour * 60 + +g.minute; }
+const RP_COL = { hot: 'var(--warn)', cool: 'var(--acc)', inline: 'var(--ink-3)' };
+const RP_WORD = { hot: 'Above forecast', cool: 'Below forecast', inline: 'As forecast' };
+let rpEl = null, rpData = null, rpMk = 'NQ', rpBack = null;
+function rpDefaultMk() { const ms = myMarkets() || []; return ms.includes('futures') || ms.includes('stocks') || ms.includes('options') ? 'NQ' : ms.includes('crypto') || ms.includes('memes') ? 'BTC' : ms.includes('forex') ? 'EURUSD' : 'NQ'; }
+async function openReplay(title, usualMins, from) {
+  rpBack = from || document.activeElement; track('replay');
+  if (!rpEl) {
+    rpEl = document.createElement('div'); rpEl.className = 'qs rp'; rpEl.hidden = true;
+    rpEl.innerHTML = `<div class="qs-box rp-box" role="dialog" aria-modal="true" aria-labelledby="rpH"><div class="rp-top"><div><h2 id="rpH" class="rp-h"></h2><p class="rp-sub faint small"></p></div><button type="button" class="icon-btn rp-x" aria-label="Close">✕</button></div><div class="rp-body"></div></div>`;
+    document.body.append(rpEl);
+    rpEl.addEventListener('click', ev => { if (ev.target === rpEl || ev.target.closest('.rp-x')) rpClose(); const c = ev.target.closest('[data-rpk]'); if (c) { rpMk = c.dataset.rpk; rpDraw(); } });
+    rpEl.addEventListener('keydown', ev => { if (ev.key === 'Escape') { ev.preventDefault(); rpClose(); } });
+    rpEl.addEventListener('pointermove', ev => { const r = ev.target.closest('[data-rpi]'); rpHi(r ? r.dataset.rpi : null); });
+    rpEl.addEventListener('pointerleave', () => rpHi(null), true);
+  }
+  rpMk = rpDefaultMk(); rpData = null;
+  rpEl.querySelector('.rp-h').textContent = 'Loading past reports…'; rpEl.querySelector('.rp-sub').textContent = title;
+  rpEl.querySelector('.rp-body').innerHTML = skel(4);
+  rpEl.hidden = false; document.body.classList.add('room-open'); rpEl.querySelector('.rp-x').focus();
+  try { rpData = await api(`replay?title=${encodeURIComponent(title)}&c=USD${usualMins ? '&m=' + usualMins : ''}`, 30 * 60e3, { ahead: true }); } catch { rpData = null; }
+  if (rpEl.hidden) return;
+  rpDraw();
+}
+function rpClose() { if (!rpEl || rpEl.hidden) return; rpEl.hidden = true; document.body.classList.remove('room-open'); if (rpBack && rpBack.focus) rpBack.focus(); }
+function rpHi(i) { if (!rpEl) return; rpEl.querySelectorAll('[data-rpi]').forEach(x => x.classList.toggle('on', i != null && x.dataset.rpi === i)); rpEl.querySelector('.rp-svg') && rpEl.querySelector('.rp-svg').classList.toggle('dim', i != null); }
+function rpDraw() {
+  const d = rpData, body = rpEl.querySelector('.rp-body'), h = rpEl.querySelector('.rp-h');
+  if (!d || !d.supported || !d.releases || !d.releases.length) { h.textContent = 'No past reports to show yet'; body.innerHTML = `<p class="empty">The site couldn’t find earlier reports for this release. Try again later.</p>`; return; }
+  const mk = d.markets.find(m => m.key === rpMk) || d.markets[0], rel = d.releases.filter(r => r.mk[mk.key]);
+  h.textContent = `${d.name}: how markets moved the last ${d.releases.length} times`;
+  rpEl.querySelector('.rp-sub').textContent = 'What actually happened after each report. History, not a forecast.';
+  const fine = rel.filter(r => r.res === '5m'), coarse = !fine.length;
+  const show = coarse ? rel : fine, x0 = coarse ? -120 : -30, x1 = coarse ? 360 : 120;
+  const all = show.flatMap(r => r.mk[mk.key].pts.filter(p => p[0] >= x0 && p[0] <= x1).map(p => p[1]));
+  const mx = Math.max(0.05, ...all.map(Math.abs)) * 1.12, W = 640, H = 220, X = m => (m - x0) / (x1 - x0) * W, Y = v => H / 2 - v / mx * (H / 2 - 10);
+  const ticks = coarse ? [-120, 0, 120, 240, 360] : [-30, 0, 30, 60, 90, 120];
+  const tLab = m => m === 0 ? 'Release' : coarse ? `${m > 0 ? '+' : '−'}${Math.abs(m / 60)}h` : `${m > 0 ? '+' : '−'}${Math.abs(m)}m`;
+  const svg = `<svg class="rp-svg" viewBox="0 0 ${W} ${H + 22}" preserveAspectRatio="none" role="img" aria-label="${esc(mk.label)} after each ${esc(d.name)} report">
+    <line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" class="rp-zero"/>
+    ${ticks.map(m => `<line x1="${X(m)}" x2="${X(m)}" y1="0" y2="${H}" class="${m === 0 ? 'rp-rel' : 'rp-grid'}"/><text x="${X(m)}" y="${H + 16}" text-anchor="middle" class="rp-tx">${tLab(m)}</text>`).join('')}
+    <text x="4" y="12" class="rp-tx">+${mx.toFixed(2)}%</text><text x="4" y="${H - 4}" class="rp-tx">−${mx.toFixed(2)}%</text>
+    ${show.map(r => { const i = d.releases.indexOf(r); const pts = r.mk[mk.key].pts.filter(p => p[0] >= x0 && p[0] <= x1); return `<polyline data-rpi="${i}" class="rp-line" points="${pts.map(p => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(' ')}" style="stroke:${RP_COL[r.surprise] || 'var(--ink-2)'}" vector-effect="non-scaling-stroke"/>`; }).join('')}
+  </svg>`;
+  const pct = v => v == null ? '—' : `<span class="${v > 0 ? 'up' : v < 0 ? 'down' : 'flat'}">${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}%</span>`;
+  const rows = [...d.releases].reverse().filter(r => r.mk[mk.key]).map(r => { const i = d.releases.indexOf(r), p = r.mk[mk.key];
+    return `<tr data-rpi="${i}"><td><span class="rp-dot" style="background:${RP_COL[r.surprise] || 'var(--ink-2)'}"></span>${esc(new Date(r.t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' }))}</td>
+      <td>${r.actual ? `<b>${esc(r.actual)}</b>${r.consensus ? ` <small>vs ${esc(r.consensus)} expected</small>` : ''}` : '<small class="faint">Number not found</small>'}${r.surprise ? `<small class="rp-s">${esc(RP_WORD[r.surprise])}</small>` : ''}</td>
+      <td>${r.res === '5m' ? pct(p.m15) : '<small class="faint">—</small>'}</td><td>${pct(p.m60)}</td><td><small>${pct(p.up)} / ${pct(p.down)}</small></td></tr>`; }).join('');
+  body.innerHTML = `<div class="chips rp-mk" role="group" aria-label="Market">${d.markets.map(m => `<button type="button" class="chip" data-rpk="${m.key}" aria-pressed="${m.key === mk.key}">${esc(m.label)}</button>`).join('')}</div>
+    ${d.summary && d.summary[mk.key] ? `<p class="rp-sum">${esc(d.summary[mk.key])}</p>` : ''}
+    <div class="rp-legend"><span><i style="background:var(--warn)"></i>Above forecast</span><span><i style="background:var(--acc)"></i>Below forecast</span><span><i style="background:var(--ink-3)"></i>As forecast</span><span class="faint">${coarse ? 'Hourly prices (older reports)' : `Every 5 minutes, the ${fine.length} most recent reports`}</span></div>
+    ${svg}
+    <div class="rp-tw"><table class="rp-t"><thead><tr><th>Report</th><th>Number</th><th>15 min</th><th>1 hour</th><th>Biggest up / down in the hour</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="faint small rp-fine">Prices from Yahoo Finance; release dates from FRED and the Fed; numbers from Nasdaq’s economic calendar. Reports older than about two months only have hourly prices, so their moves are rougher. Past reactions don’t say what will happen next time.</p>`;
+}
+document.addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('.rp-btn'); if (b) { ev.preventDefault(); openReplay(b.dataset.rp, +b.dataset.rpm || null, b); } });
+
+// ---------- The chart with the news on it ----------
+const NC_LIB = 'https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js';
+let ncLib = null;
+const ncLoad = () => ncLib || (ncLib = new Promise((ok, no) => { if (window.LightweightCharts) return ok(window.LightweightCharts); const s = document.createElement('script'); s.src = NC_LIB; s.async = true; s.onload = () => ok(window.LightweightCharts); s.onerror = () => { ncLib = null; no(new Error('chart library')); }; document.head.append(s); }));
+const chartView = () => store.get('chartView', 'news');
+const TV_Y = { 'OANDA:NAS100USD': 'NQ=F', 'OANDA:SPX500USD': 'ES=F', 'OANDA:US30USD': 'YM=F', 'OANDA:US2000USD': 'RTY=F', 'OANDA:XAUUSD': 'GC=F', 'OANDA:XAGUSD': 'SI=F', 'OANDA:NATGASUSD': 'NG=F', 'OANDA:USB10YUSD': '^TNX', 'TVC:USOIL': 'CL=F' };
+function tvToY(tv) {
+  if (TV_Y[tv]) return TV_Y[tv];
+  const [ex, tk] = String(tv || '').split(':'); if (!tk) return null;
+  if (ex === 'BINANCE' && /USDT$/.test(tk)) return tk.replace(/USDT$/, '') + '-USD';
+  if (ex === 'FX' && /^[A-Z]{6}$/.test(tk)) return tk + '=X';
+  if (['NASDAQ', 'NYSE', 'AMEX'].includes(ex)) return tk;
+  return null;
+}
+const NC_CLASS = y => /=X$/.test(y) ? 'fx' : /^(GC|SI)=F$/.test(y) ? 'gold' : /^(CL|NG)=F$/.test(y) ? 'energy' : /-USD$/.test(y) ? 'crypto' : y === '^TNX' ? 'rates' : 'idx';
+const NC_THEMES = { idx: ['rates', 'inflation', 'jobs', 'earnings', 'ai', 'trade', 'world', 'growth', 'gov'], fx: ['rates', 'dollar', 'inflation', 'jobs', 'growth', 'trade', 'world'], gold: ['gold', 'rates', 'dollar', 'inflation', 'world'], energy: ['energy', 'world', 'trade', 'growth'], crypto: ['crypto', 'rates', 'inflation', 'world', 'gov'], rates: ['rates', 'inflation', 'jobs', 'growth', 'gov'] };
+const NC_TF = tf => tf === '1' ? '1m' : tf === '5' ? '5m' : '15m';
+function ncOff(sec) { const d = new Date(sec * 1e3), p = new Intl.DateTimeFormat('en-US', { timeZone: userTZ(), hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(d); const g = Object.fromEntries(p.map(x => [x.type, x.value])); return (Date.UTC(+g.year, +g.month - 1, +g.day, +g.hour, +g.minute, +g.second) - d.getTime()) / 1e3; }
+async function newsChart(el, tv) {
+  const y = tvToY(tv), tf = NC_TF(chartTf());
+  const token = (el._ncTok = (el._ncTok || 0) + 1);
+  if (el._nc) { try { el._nc.chart.remove(); } catch {} el._nc = null; }
+  clearInterval(el._ncTimer);
+  el.innerHTML = `<div class="nc"><div class="nc-c" aria-label="Price chart with news markers"></div><div class="nc-load">${skel(1)}</div></div><div class="nc-panel" aria-live="polite"></div>`;
+  let LW, d;
+  try { [LW, d] = await Promise.all([ncLoad(), api(`newschart?s=${encodeURIComponent(y)}&tf=${tf}`, 30e3, { ahead: true })]); }
+  catch { if (el._ncTok === token) el.querySelector('.nc-load').innerHTML = '<p class="empty">Couldn’t load the chart. Switch to Live chart, or try again in a minute.</p>'; return; }
+  if (el._ncTok !== token || !el.isConnected) return;
+  if (!d || !d.bars || d.bars.length < 3) { el.querySelector('.nc-load').innerHTML = '<p class="empty">No prices for this market right now.</p>'; return; }
+  el.querySelector('.nc-load').remove();
+  const css = getComputedStyle(document.documentElement), v = k => css.getPropertyValue(k).trim();
+  const box = el.querySelector('.nc-c');
+  const chart = LW.createChart(box, { autoSize: true, layout: { background: { type: 'solid', color: 'transparent' }, textColor: v('--ink-3'), fontFamily: v('--sans') || 'system-ui', fontSize: 11 },
+    grid: { vertLines: { color: v('--rule') }, horzLines: { color: v('--rule') } }, rightPriceScale: { borderColor: v('--rule') }, timeScale: { borderColor: v('--rule'), timeVisible: true, secondsVisible: false, rightOffset: 4 },
+    crosshair: { mode: LW.CrosshairMode.Normal } });
+  const s = chart.addCandlestickSeries({ upColor: v('--up'), downColor: v('--down'), wickUpColor: v('--up'), wickDownColor: v('--down'), borderVisible: false, priceFormat: { type: 'price', precision: d.dp, minMove: Math.pow(10, -d.dp) } });
+  const off = ncOff(d.bars[d.bars.length - 1][0]);
+  const asset = Object.values(ASSETS).flat().find(a => a.tv === tv);
+  const cls = NC_CLASS(y), themes = new Set(NC_THEMES[cls]);
+  const relevant = p => p.impact === 'high' || themes.has(p.theme) || (asset && asset.kw && asset.kw.test(p.title));
+  const st = { el, chart, s, d, sel: null };
+  const fill = (dd) => {
+    st.d = dd; const ms = { '1m': 60, '5m': 300, '15m': 900 }[dd.tf] || 300;
+    s.setData(dd.bars.map(([t, o, h, l, c]) => ({ time: t + off, open: o, high: h, low: l, close: c })));
+    const first = dd.bars[0][0], last = dd.bars[dd.bars.length - 1][0];
+    const snap = t => { const sec = Math.floor(t / 1e3 / ms) * ms; return Math.min(Math.max(sec, first), last); };
+    const groups = new Map();
+    dd.pins.filter(relevant).forEach(p => { const k = snap(p.t); const g = groups.get(k) || { t: k, news: [], rels: [] }; g.news.push(p); groups.set(k, g); });
+    (dd.rels || []).forEach(r => { const k = snap(r.t); const g = groups.get(k) || { t: k, news: [], rels: [] }; g.rels.push(r); groups.set(k, g); });
+    st.groups = groups;
+    const marks = [];
+    [...groups.values()].sort((a, b) => a.t - b.t).forEach(g => {
+      if (g.rels.length) marks.push({ time: g.t + off, position: 'belowBar', shape: 'square', color: g.rels.some(r => r.impact === 'High') ? v('--warn') : v('--ink-3'), id: 'g' + g.t, text: g.rels.length === 1 && g.rels[0].impact === 'High' ? shortRel(g.rels[0]) : '', size: 1 });
+      if (g.news.length) marks.push({ time: g.t + off, position: 'aboveBar', shape: 'circle', color: g.news.some(n => n.impact === 'high') ? v('--acc') : v('--ink-3'), id: 'g' + g.t, text: '', size: g.news.some(n => n.impact === 'high') ? 1.2 : 0.8 });
+    });
+    s.setMarkers(marks);
+  };
+  fill(d);
+  chart.timeScale().fitContent();
+  const showAt = (key) => {
+    const g = st.groups && st.groups.get(key); const pan = el.querySelector('.nc-panel'); if (!pan) return;
+    if (!g) { pan.innerHTML = ''; return; }
+    st.sel = key; track('chart-pin');
+    const bars = st.d.bars, bi = bars.findIndex(b => b[0] >= key), atBar = bars[Math.max(0, bi)], last = bars[bars.length - 1][4], dp = st.d.dp;
+    const ch = last - atBar[4], pc = ch / atBar[4] * 100;
+    pan.innerHTML = `<div class="nc-ph"><b>${fmtTime(key * 1e3)}</b><span class="${ch > 0 ? 'up' : ch < 0 ? 'down' : 'flat'}">${esc(asset ? (asset.short || asset.label) : 'Price')} ${ch >= 0 ? '+' : '−'}${Math.abs(pc).toFixed(2)}% since then</span><button type="button" class="linkbtn nc-px" aria-label="Close">✕</button></div>
+      <ul class="nc-list">${g.rels.map(r => `<li class="nc-rel"><span class="nc-k sq"></span><div><b>${esc(r.name || r.title)}</b> <small class="faint">${esc(r.country)}${r.impact === 'High' ? ' · High impact' : ''}</small>${r.forecast || r.previous ? `<p class="small faint">${r.forecast ? 'Forecast ' + esc(r.forecast) : ''}${r.forecast && r.previous ? ' · ' : ''}${r.previous ? 'Previous ' + esc(r.previous) : ''}</p>` : ''}${rpBtn(r)}</div></li>`).join('')}
+        ${g.news.map(n => `<li><span class="nc-k ${n.impact === 'high' ? 'hi' : ''}"></span><div>${n.link ? `<a href="${esc(safeUrl(n.link))}" target="_blank" rel="noopener">${esc(n.title)}</a>` : `<span>${esc(n.title)}</span>`}<small class="faint">${esc(n.source || '')}${n.outlets > 1 ? ` and ${n.outlets - 1} more` : ''} · ${fmtTime(n.t)}</small></div></li>`).join('')}</ul>`;
+  };
+  chart.subscribeClick(p => {
+    if (!p || p.time == null) return;
+    const key = (p.hoveredObjectId && String(p.hoveredObjectId).startsWith('g')) ? +String(p.hoveredObjectId).slice(1) : (() => { const t = p.time - off, ks = [...(st.groups || new Map()).keys()]; const ms = { '1m': 60, '5m': 300, '15m': 900 }[st.d.tf] || 300; const near = ks.filter(k => Math.abs(k - t) <= ms * 2).sort((a, b) => Math.abs(a - t) - Math.abs(b - t))[0]; return near; })();
+    if (key != null) showAt(key);
+  });
+  el.addEventListener('click', ev => { if (ev.target.closest('.nc-px')) { el.querySelector('.nc-panel').innerHTML = ''; st.sel = null; } });
+  el._nc = st;
+  // a hint until a marker is picked: the newest important story
+  const newest = [...st.groups.values()].filter(g => g.news.some(n => n.impact === 'high') || g.rels.length).sort((a, b) => b.t - a.t)[0];
+  el.querySelector('.nc-panel').innerHTML = `<p class="nc-hint"><span class="nc-k hi"></span>News <span class="nc-k sq"></span>Scheduled release · Tap a marker to see what landed there.${newest ? ` <button type="button" class="linkbtn nc-latest">Show the latest</button>` : ''}</p>`;
+  const lb = el.querySelector('.nc-latest'); if (lb) lb.onclick = () => showAt(newest.t);
+  el._ncTimer = setInterval(async () => {
+    if (!el.isConnected) { clearInterval(el._ncTimer); return; }
+    if (document.visibilityState !== 'visible' || el._ncTok !== token) return;
+    try { const nd = await api(`newschart?s=${encodeURIComponent(y)}&tf=${tf}`, 30e3, { ahead: true }); if (nd && nd.bars && nd.bars.length && el._ncTok === token) { const r = chart.timeScale().getVisibleLogicalRange(); fill(nd); if (r) chart.timeScale().setVisibleLogicalRange(r); if (st.sel != null) showAt(st.sel); } } catch {}
+  }, 45e3);
+}
+function shortRel(r) { const n = String(r.title || ''); const m = n.match(/\b(CPI|PPI|PCE|GDP|NFP|JOLTS|FOMC)\b/i); return m ? m[1].toUpperCase() : /non-?farm/i.test(n) ? 'NFP' : /claims/i.test(n) ? 'Claims' : /retail/i.test(n) ? 'Retail' : /rate/i.test(n) ? 'Rates' : ''; }
 
 // ---------- What if? Pick how a release comes in and see the usual reaction for each of your markets ----------
 const WI_WORDS = { inflation: ['Cooler', 'Hotter'], jobs: ['Weaker', 'Stronger'], fed: ['Softer', 'Tougher'], growth: ['Weaker', 'Stronger'], cb: ['Softer', 'Tougher'], other: ['Lower', 'Higher'] };

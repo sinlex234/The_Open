@@ -6,10 +6,10 @@ let seed = 7;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const BASE = { 'NQ=F': 25400, 'ES=F': 6720, 'YM=F': 46800, 'RTY=F': 2480, '^NDX': 25350, '^GSPC': 6705, '^DJI': 46700, '^RUT': 2475, 'CL=F': 61.2, 'GC=F': 4320, '^VIX': 17.8, '^VIX9D': 16.9, '^VIX3M': 19.6, '^VXN': 22.4, '^TNX': 4.06, 'DX-Y.NYB': 98.6, 'EURUSD=X': 1.1642, 'GBPUSD=X': 1.3381, 'USDJPY=X': 151.42, 'AUDUSD=X': 0.6512, 'USDCAD=X': 1.4011, 'USDCHF=X': 0.7954, 'NZDUSD=X': 0.5741, 'EURGBP=X': 0.8701, 'SPY': 669.4, 'QQQ': 611.2, 'BTC-USD': 108400, '^IXIC': 23100, '^STOXX50E': 5650, '^GDAXI': 24300, '^FTSE': 9520, '^N225': 49100, '^HSI': 25800, '000001.SS': 3910, '^IRX': 3.82, '^FVX': 3.71, '^TYX': 4.63, 'USDCNY=X': 7.12, 'BZ=F': 65.4, 'NG=F': 3.41, 'SI=F': 51.2, 'HG=F': 5.02, 'ETH-USD': 3880, 'SOL-USD': 187, 'NVDA': 182, 'AAPL': 252, 'MSFT': 515, 'AMZN': 221, 'AVGO': 345, 'META': 712, 'GOOGL': 251, 'TSLA': 438, 'COST': 915, 'NFLX': 1210, 'AMD': 233, 'PLTR': 178 };
 
-function chart(sym, range) {
+function chart(sym, range, interval) {
   const base = BASE[sym] || 100, vol = base * 0.0011;
-  const days = range === '1d' ? 1 : range === '1mo' ? 30 : 10;
-  const now = Date.now(), step = 15 * 60e3;
+  const days = range === '1d' ? 1 : range === '2d' ? 2 : range === '5d' ? 5 : range === '1mo' ? 30 : range === '60d' ? 60 : range === '1y' ? 365 : 10;
+  const now = Date.now(), step = ({ '1m': 1, '5m': 5, '60m': 60 }[interval] || 15) * 60e3;
   const start = Math.floor((now - days * 864e5) / step) * step;
   const ts = [], o = [], h = [], l = [], c = [];
   let p = base * (1 - 0.01 * days * 0.2);
@@ -191,7 +191,15 @@ globalThis.fetch = async (url, opts) => {
   }
   if (u.includes('supabase.co/rest/v1/open_reports')) { globalThis.__reports = (globalThis.__reports || []).concat(JSON.parse(opts.body)); return new Response('', { status: 201 }); }
   if (u.includes('financialjuice') || u.includes('investinglive')) return ok(rss([['US 10-year yield rises to 4.31% after PPI', 3], ['Fed’s Waller says more rate cuts likely if inflation cools', 4]]), 'application/xml');
-  if (u.includes('/v8/finance/chart/')) { const sym = decodeURIComponent(u.split('/chart/')[1].split('?')[0]); return ok(chart(sym, /range=1d/.test(u) ? '1d' : /range=1mo/.test(u) ? '1mo' : '10d')); }
+  if (u.includes('/v8/finance/chart/')) { const sym = decodeURIComponent(u.split('/chart/')[1].split('?')[0]); const sp = new URL(u).searchParams; return ok(chart(sym, sp.get('range') || '10d', sp.get('interval'))); }
+  if (u.includes('fred.stlouisfed.org/releases/calendar')) {
+    // a year of monthly release dates at 7:30 am Central, the way FRED's calendar page lists them
+    const y = +new URL(u).searchParams.get('y'), days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    let html = '<table>';
+    for (let m = 0; m < 12; m++) { let d = new Date(Date.UTC(y, m, 11)); while ([0, 6].includes(d.getUTCDay())) d = new Date(d.getTime() + 864e5);
+      html += `<tr><td>${days[d.getUTCDay()]} ${months[m]} ${String(d.getUTCDate()).padStart(2, '0')}, ${y} <span>Updated</span></td></tr><tr><td>7:30 am</td><td><a href="/release?rid=10">Consumer Price Index</a></td></tr>`; }
+    return new Response(html + '</table>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+  }
   if (u.includes('coingecko.com/api/v3/global')) return ok({ data: { total_market_cap: { usd: 3.71e12 }, total_volume: { usd: 1.4e11 }, market_cap_change_percentage_24h_usd: 1.8, market_cap_percentage: { btc: 58.3, eth: 12.6 } } });
   if (u.includes('category=meme-token')) return ok(cgMarkets(true));
   if (u.includes('coins/markets')) return ok(cgMarkets(false));

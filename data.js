@@ -4051,6 +4051,92 @@ async function buildThread(id) {
 
 // ---------- Session recap: once your trading window is over, what happened and what each strategy's rules would have done ----------
 // The analysis lives in recap.js (pure functions, covered by tests/recap.test.js); this part only fetches the data.
+
+// ---------- Release replay (rules in replay.js): how markets moved the last several times a release came out ----------
+var REPLAY = require("./replay.js");
+var REPLAY_MK = { NQ: { sym: "NQ=F", label: "NQ" }, BTC: { sym: "BTC-USD", label: "Bitcoin" }, EURUSD: { sym: "EURUSD=X", label: "EUR/USD" }, GOLD: { sym: "GC=F", label: "Gold" } };
+var NQ_HDR2 = { headers: { Accept: "application/json, text/plain, */*", Origin: "https://www.nasdaq.com", Referer: "https://www.nasdaq.com/" } };
+// One day of Nasdaq's economic calendar (listed under the NEXT day's date), as plain rows in New York time
+async function econRows(date) {
+  const past = date < ny(Date.now()).date;
+  const j = await memo("econ:" + date, past ? 20 * 864e5 : 10 * 6e4, () => getJSON(`https://api.nasdaq.com/api/calendar/economicevents?date=${addDays(date, 1)}`, NQ_HDR2)).catch(() => null);
+  return (j && j.data && j.data.rows || []).map((r) => {
+    const [hh, mm] = String(r.gmt || "").split(":").map(Number);
+    return { name: decode(r.eventName || "").trim(), ccy: NQ_CCY[String(r.country || "").trim()] || null, mins: isNaN(hh) ? null : hh * 60 + (mm || 0), actual: decode(String(r.actual || "")).replace(/ /g, " ").trim(), consensus: decode(String(r.consensus || "")).replace(/ /g, " ").trim(), previous: decode(String(r.previous || "")).replace(/ /g, " ").trim() };
+  });
+}
+// Past release dates: FRED's release calendar (this year and last), Thursdays for jobless claims, the Fed's schedule for decisions
+async function replayDates(k, usualMins) {
+  const now = ny(Date.now()), y = +now.date.slice(0, 4);
+  if (k.fed) return REPLAY.FOMC.map((date) => ({ date, mins: 14 * 60 }));
+  if (k.kind === "claims") {
+    const out = [];
+    for (let d = now.date, i = 0; i < 70 && out.length < 10; i++, d = addDays(d, -1)) if (new Date(d + "T12:00:00Z").getUTCDay() === 4) out.unshift({ date: d, mins: 8 * 60 + 30, thu: true });
+    return out;
+  }
+  const pages = await Promise.all([y - 1, y].map((yy) => memo(`fredcal:${k.rid}:${yy}`, yy < y ? 20 * 864e5 : 12 * 36e5, () => fredFetch(`https://fred.stlouisfed.org/releases/calendar?rid=${k.rid}&y=${yy}`)).catch(() => "")));
+  const list = REPLAY.parseFredCalendar(pages.join(" "));
+  return list.length ? list : [];
+}
+async function buildReplay(q) {
+  const title = String(q.title || "").slice(0, 80), k = REPLAY.kindOf(title, String(q.c || "USD"));
+  if (!k) return { title, supported: false };
+  const usual = +q.m > 0 && +q.m < 1440 ? +q.m : null;
+  const now = Date.now(), nn = ny(now);
+  const want = k.kind === "claims" ? 8 : k.fed ? 5 : 6;
+  let dates = REPLAY.pastDates(await replayDates(k, usual), nn.date, nn.mins, k.kind === "claims" ? 10 : want);
+  const [m5, h1] = await Promise.all([
+    settle(Object.fromEntries(Object.entries(REPLAY_MK).map(([mk, x]) => [mk, yahooChart(x.sym, { interval: "5m", range: "60d" })]))),
+    settle(Object.fromEntries(Object.entries(REPLAY_MK).map(([mk, x]) => [mk, yahooChart(x.sym, { interval: "60m", range: "1y" })])))
+  ]);
+  const releases = [];
+  for (const d of dates) {
+    const rows = await econRows(d.date);
+    // the number, and the real time from Nasdaq when it lists the release (FRED's time is sometimes its own posting time)
+    let row = null;
+    for (const mins of [d.mins, usual].filter((x) => x != null)) { row = REPLAY.pickRow(rows, title, mins); if (row) break; }
+    if (d.thu && !row) continue; // a holiday week: claims came out another day
+    const t = nyToMs(d.date, row ? row.mins : d.mins);
+    if (t > now - 5 * 6e4) continue;
+    const fine = now - t < 57 * 864e5;
+    const mk = {};
+    Object.keys(REPLAY_MK).forEach((key) => {
+      const c = fine ? m5.res[key] : h1.res[key];
+      const p = c && c.bars ? REPLAY.pathAt(c.bars, t, fine ? 3e5 : 36e5, fine ? {} : { before: 2 * 36e5, after: 6 * 36e5 }) : null;
+      if (p) mk[key] = p;
+    });
+    releases.push({ date: d.date, t, res: fine ? "5m" : "1h", name: row ? row.name : null, actual: row ? row.actual : null, consensus: row ? row.consensus : null, previous: row ? row.previous : null, surprise: REPLAY.surpriseOf(row, k.kind), mk });
+  }
+  const recent = releases.slice(-want);
+  const summary = Object.fromEntries(Object.keys(REPLAY_MK).map((key) => [key, REPLAY.summarize(recent, key, k.name, REPLAY_MK[key].label)]));
+  return { title, name: k.name, kind: k.kind, supported: true, markets: Object.entries(REPLAY_MK).map(([key, x]) => ({ key, label: x.label })), releases: recent, summary, updated: now };
+}
+
+// ---------- The chart with news on it: candles plus the headlines and releases that landed while it traded ----------
+var NC_TF = { "1m": ["1m", "1d", 6e4], "5m": ["5m", "2d", 3e5], "15m": ["15m", "5d", 9e5] };
+async function buildNewsChart(q) {
+  const sym = String(q.s || "");
+  if (!/^[A-Z0-9^=.\-]{1,15}$/i.test(sym)) return { error: "bad symbol" };
+  const tfKey = NC_TF[q.tf] ? q.tf : "5m", [iv, rg, ms] = NC_TF[tfKey];
+  const [c, wire, cal, hist] = await Promise.all([
+    yahooChart(sym, { interval: iv, range: rg }),
+    memo("w8all", 6e4, () => build8("all")).catch(() => null),
+    memo("calendar", 6e4, () => build()).catch(() => null),
+    tfKey === "15m" ? rhymeHistory().catch(() => []) : Promise.resolve([])
+  ]);
+  const bars = c.bars.slice(-700);
+  if (bars.length < 3) return { sym, tf: tfKey, bars: [], pins: [], rels: [] };
+  const t0 = bars[0].t, t1 = bars[bars.length - 1].t + ms, last = bars[bars.length - 1].c;
+  const dp = last >= 100 ? 2 : last >= 1 ? 4 : 6;
+  const items = (wire && wire.items || []).filter((i) => i.time && i.time >= t0 && i.time <= t1 + 6e4 && !i.noise && i.impact !== "low");
+  const wireMin = items.length ? Math.min(...items.map((i) => i.time)) : t1;
+  const pins = items.map((i) => ({ id: i.id, t: i.time, title: i.title, source: i.source, link: i.link, impact: i.impact, theme: i.theme || i.topic || "", outlets: i.outlets || 1 }))
+    .concat((hist || []).filter((h) => h.t >= t0 && h.t < wireMin - 6e4 && h.title).map((h) => ({ id: h.id, t: h.t, title: h.title, source: h.source, link: null, impact: "past", theme: h.theme || "", outlets: 1 })))
+    .sort((a, b) => b.t - a.t).slice(0, 260);
+  const rels = (cal && cal.events || []).filter((e) => !e.allDay && e.time >= t0 && e.time <= t1 && ["High", "Medium"].includes(e.impact))
+    .map((e) => ({ t: e.time, title: e.title, name: e.name || e.title, country: e.country, impact: e.impact, forecast: e.forecast, previous: e.previous, replay: !!REPLAY.kindOf(e.title, e.country) }));
+  return { sym, tf: tfKey, dp, bars: bars.map((b) => [Math.round(b.t / 1e3), +b.o.toFixed(dp + 1), +b.h.toFixed(dp + 1), +b.l.toFixed(dp + 1), +b.c.toFixed(dp + 1)]), pins, rels, updated: Date.now() };
+}
 var RECAP = require("./recap.js");
 var SURPRISE = require("./surprise.js");
 var CROWD = require("./crowd.js");
@@ -4710,6 +4796,8 @@ var ROUTES = {
   adjust: [() => memo("adjust", 10 * 6e4, computeAdjust).then((v) => { _adj.v = v; _adj.t = Date.now(); return v; }), 300],
   rhyme: [(q) => buildRhyme(q), 600, 21600],
   since: [(q) => buildSince(q), 60, 300],
+  replay: [(q) => buildReplay(q), 3600, 21600],
+  newschart: [(q) => buildNewsChart(q), 30, 120],
   threads: [() => buildThreads(), 300, 10800],
   watch: [() => buildWatch(), 60],
   bg: [(q) => buildBackground(q), 21600],
