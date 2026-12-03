@@ -452,7 +452,7 @@ function relEffects(r) {
   (r.effects || []).forEach(e => {
     if (mk.length && !mk.includes(e.market)) return;
     if (e.market === 'forex' && e.ccy) {
-      const mine = pairs.filter(p => p.includes(e.ccy));
+      const mine = pairs.filter(p => p === 'EURUSD' && p.includes(e.ccy));
       if (mine.length) { mine.forEach(p => { const flip = p.slice(3) === e.ccy; const d = e.dir === 'mixed' ? 'mixed' : flip ? (e.dir === 'up' ? 'down' : 'up') : e.dir; out.push({ ...e, label: p.slice(0, 3) + '/' + p.slice(3), dir: d }); }); return; }
     }
     if (!out.some(x => x.label === e.label)) out.push(e);
@@ -535,7 +535,7 @@ function crowdInner(key, t, r) {
     const rows = mks.map(mk => {
       const tot = (done ? (r.crowd || {})[mk] : (CROWD.tally[key] || {})[mk]) || { up: 0, down: 0 }, n = tot.up + tot.down;
       const cdir = n >= 3 && tot.up !== tot.down ? (tot.up > tot.down ? 'up' : 'down') : null;
-      const bot = done && r.bot && r.bot[mk], mine = CROWD.mine[cwId(key, mk)];
+      const bot = done && r.bot && r.bot[mk] && !r.bot[mk].hidden ? r.bot[mk] : null, mine = CROWD.mine[cwId(key, mk)];
       return `<div class="cw-vs"><span class="cw-mk">${CW_NAME[mk]}</span>
         <span class="cw-side"><small>Readers · before the number</small>${cdir ? `<span class="pill ${cdir}">${cwDir(cdir)} ${cwPct(tot, cdir)}%</span> <span class="faint">${n} calls</span>` : `<span class="faint">${n ? (tot.up === tot.down ? `Split ${tot.up}–${tot.down}` : `${n} call${n === 1 ? '' : 's'}, too few to count`) : 'No calls'}</span>`}</span>
         <span class="cw-side"><small>The site · after the number</small>${bot ? `<span class="pill ${bot.dir}">${cwDir(bot.dir)}</span>${bot.how === 'react' ? ' <span class="faint">followed the first move</span>' : ''}` : `<span class="faint">${done ? 'No call' : 'Waiting'}</span>`}</span>
@@ -826,7 +826,7 @@ function layout(html, state = '') { if (refreshing && main.dataset.page === show
 
 // ---------- Today: the front page ----------
 function leadHTML(d) {
-  const effects = s => s.effects && s.effects.length ? `<p class="effects"><span class="lbl">Likely to move</span>${s.effects.map(e => `<span class="eff ${esc(e.dir)}">${esc(e.market)} ${e.dir === 'up' ? '↑' : e.dir === 'down' ? '↓' : '↕'}</span>`).join('')}</p>` : '';
+  const effects = s => s.effects && s.effects.length ? `<p class="effects"><span class="lbl">Markets it touches</span>${s.effects.map(e => `<span class="eff">${esc(e.market)}</span>`).join('')}</p>` : '';
   const used = [...new Set([...(d.stories || []).map(s => s.ref), ...((d.summary || '') + JSON.stringify(d.forYou || [])).match(/\[(\d+)\]/g)?.map(x => +x.slice(1, -1)) || []])].filter(n => d.refs[n - 1]).sort((a, b) => a - b);
   return `<p class="kicker"><span class="live" aria-hidden="true"></span>The main story · Updated ${fmtTime(d.updated)}${d.source === 'ai' ? ' · Written by AI from live prices and news' : ''}</p>
     <h1 class="lead-h">${esc(d.headline)}</h1>
@@ -1034,13 +1034,13 @@ function dayPlanHTML(plans) {
   setTimeout(fillDayWhen, 0);
   return `<li class="dayplan">${plans.map(p => { const ss = daySession(p.market);
     return `<div class="dp ${p.call}">
-    <div class="dp-top"><span class="dp-mk">${esc(p.short)} · ${esc(ss.label)}, ${minsTxt(ss.from)}–${minsTxt(ss.to)} ET</span><span class="pill ${p.call === 'up' ? 'up' : p.call === 'down' ? 'down' : ''}">${esc(p.conf)} confidence</span></div>
+    <div class="dp-top"><span class="dp-mk">${esc(p.short)} · ${esc(ss.label)}, ${minsTxt(ss.from)}–${minsTxt(ss.to)} ET</span>${p.conf ? `<span class="pill ${p.call === 'up' ? 'up' : p.call === 'down' ? 'down' : ''}">${esc(p.conf)} confidence</span>` : ''}</div>
     <p class="dp-h"><i>${arrow[p.call]}</i>${esc(p.head)}${p.call !== 'range' ? `<span class="dp-sub">for your session</span>` : ''}</p>
     <div class="dp-when" data-tk="${esc(p.timing || 'NQ')}" data-from="${ss.from}" data-to="${ss.to}" data-call="${p.call}" data-ict="${p.plans.some(x => x.strategy === 'ict') ? 1 : 0}" data-st="${esc(p.plans.map(x => x.strategy).join(','))}" data-mk="${esc(p.market)}"><span class="dp-k">Most likely move</span><span class="dp-wt">${p.event ? `${esc(p.event.time)}, when ${esc(p.event.name)} comes out` : 'Working it out…'}</span></div>
     <ul class="dp-why">${p.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>
     ${p.plans.map(pl => `<div class="dp-plan"><p class="dp-k">Your plan · ${esc(pl.name)}</p><ol>${pl.steps.map(x => `<li>${esc(pl.strategy === 'ict' ? ictWords(x, p.market) : x)}</li>`).join('')}</ol></div>`).join('')}
     ${p.flip ? `<p class="dp-flip">${esc(p.flip)}</p>` : ''}
-    ${p.call !== 'range' || p.why.length ? `<div class="dai"><button type="button" class="ai-btn" data-dayai="${esc(p.market)}">${SPARK}AI read on today’s bias</button><div class="dai-out"></div></div>` : ''}
+    ${!p.gated && (p.call !== 'range' || p.why.length) ? `<div class="dai"><button type="button" class="ai-btn" data-dayai="${esc(p.market)}">${SPARK}AI read on today’s bias</button><div class="dai-out"></div></div>` : ''}
     ${p.capped ? `<p class="pl-cap">${esc(p.capped)}${scLink()}</p>` : ''}
   </div>`; }).join('')}<p class="dp-note">From today’s news, price and the Live read, for the session you trade. A lean, not a promise, and not financial advice.</p></li>`;
 }
@@ -1675,7 +1675,11 @@ const NR_MK = { NQ: 'NQ', BTC: 'Bitcoin', EURUSD: 'EUR/USD' };
 function nrMarkets() { const k = [...new Set(myMarkets().map(m => PULSE_KEY[m]).filter(Boolean))]; return k.length ? k : ['NQ', 'BTC', 'EURUSD']; }
 const nrArrow = d => d > 0 ? '<i class="up">↑</i>' : d < 0 ? '<i class="down">↓</i>' : '<i>↕</i>';
 const nrWord = d => d > 0 ? 'Likely up' : d < 0 ? 'Likely down' : 'Unclear';
-function nrChips(i) { const d = i.dirs || {}; return nrMarkets().filter(k => d[k]).map(k => `<span class="nr-chip">${esc(NR_MK[k])} ${nrArrow(d[k])}</span>`).join(''); }
+// Headline arrows follow the same 60% rule as every other call: a market's arrows only show once its story calls have proven themselves
+let STORY_ON = {};
+function loadGuard() { api('guard', 5 * 60e3, { ahead: true }).then(g => { const next = {}; Object.entries((g && g.story) || {}).forEach(([k, v]) => { next[k] = !!(v && v.on); }); STORY_ON = next; }).catch(() => {}); }
+const nrShown = () => nrMarkets().filter(k => STORY_ON[k]);
+function nrChips(i) { const d = i.dirs || {}; return nrShown().filter(k => d[k]).map(k => `<span class="nr-chip">${esc(NR_MK[k])} ${nrArrow(d[k])}</span>`).join(''); }
 // ---------- News: a newsroom front page ----------
 // Top stories first (one lead, two beside it), then everything else by time. Each row: time, headline, one quiet line.
 function nrMeta(i, explain) {
@@ -1709,7 +1713,7 @@ function newsroomHTML(items, ranked, mineFirst = true, cap = 10) {
       <a class="nr-h1" href="${esc(safeUrl(lead.link))}" target="_blank" rel="noopener">${esc(lead.title)}</a>
       ${why(lead) ? `<p class="nr-why">${esc(lead.why)}</p>` : ''}
       ${fy ? `<p class="nr-fy"><b>For you</b> ${esc(fy)}</p>` : ''}
-      <div class="rel-nums nr-stats">${nrMarkets().map(k => { const d = (lead.dirs || {})[k] || 0; return `<div><small>${esc(NR_MK[k])}</small><b class="${d > 0 ? 'up' : d < 0 ? 'down' : 'flat'}">${d > 0 ? '↑' : d < 0 ? '↓' : '↕'} ${nrWord(d)}</b></div>`; }).join('')}
+      <div class="rel-nums nr-stats">${nrShown().map(k => { const d = (lead.dirs || {})[k] || 0; return `<div><small>${esc(NR_MK[k])}</small><b class="${d > 0 ? 'up' : d < 0 ? 'down' : 'flat'}">${d > 0 ? '↑' : d < 0 ? '↓' : '↕'} ${nrWord(d)}</b></div>`; }).join('')}
         <div><small>Price since</small><b class="${lead.reaction ? (lead.reaction.change > 0 ? 'up' : lead.reaction.change < 0 ? 'down' : '') : 'flat'}">${lead.reaction ? esc(`${lead.reaction.label} ${lead.reaction.change > 0 ? '+' : lead.reaction.change < 0 ? '−' : ''}${Math.abs(lead.reaction.change).toLocaleString('en-US', { maximumFractionDigits: 1 })}${lead.reaction.unit === '$' ? '' : ' ' + lead.reaction.unit}`) : '—'}</b></div>
         <div><small>Reported by</small><b>${(lead.outlets || lead.count || 1)} ${(lead.outlets || lead.count || 1) === 1 ? 'outlet' : 'outlets'}</b></div>
       </div>
@@ -3782,6 +3786,7 @@ function prefetchAll(force) {
   if (!started || (!force && Date.now() - prefetchAt < 2 * 60e3)) return;
   prefetchAt = Date.now();
   const q = profileQuery(), free = isPaid() ? { free: true } : {};
+  loadGuard();
   const list = [['wire?section=all', 60e3], ['movers', 180e3], ['world', 120e3], ['crypto', 120e3], ['memes', 120e3], ['calendar', 10 * 60e3], ['earnings', 30 * 60e3], ['threads', 5 * 60e3],
     ['markets?section=futures', 120e3], ['markets?section=forex', 120e3], ['markets?section=options', 120e3],
     ['wire?section=futures', 60e3], ['wire?section=forex', 60e3], ['wire?section=crypto', 60e3], ['wire?section=options', 60e3],
@@ -3921,7 +3926,7 @@ function whatIfHTML(e, kind) {
   const why = pick === 'hot' ? sx.why : pick === 'soft' ? WI_SOFT[kind] : 'Close to what traders expect means most of it is already priced in. Price often spikes both ways for a few minutes, then goes back to what it was doing.';
   return `<div class="wi" data-wik="${esc(key)}" data-wkind="${kind}">
     <div class="wi-seg" role="radiogroup" aria-label="If it comes in">${['soft', 'exp', 'hot'].map(k => `<button type="button" role="radio" data-wi="${k}" aria-checked="${k === pick}">${esc(word[k])}</button>`).join('')}</div>
-    <p class="wi-arrs">${tnSyms().map(sym => { const d = dirOf(sym); return `<span>${esc(TN_NAME[sym])} <b class="tn-arr ${d}">${d === 'flat' ? '→' : TN_ARROW[d]}</b><small>${d === 'up' ? 'Likely up' : d === 'down' ? 'Likely down' : d === 'flat' ? 'Small move' : 'Either way'}</small></span>`; }).join('')}</p>
+    <p class="wi-arrs">${tnSyms().map(sym => { const d = dirOf(sym); return `<span>${esc(TN_NAME[sym])} <b class="tn-arr ${d}">${d === 'flat' ? '→' : TN_ARROW[d]}</b><small>${d === 'up' ? 'Usually up' : d === 'down' ? 'Usually down' : d === 'flat' ? 'Small move' : 'Either way'}</small></span>`; }).join('')}</p>
     <p class="wi-why">${esc(why)}</p></div>`;
 }
 document.addEventListener('click', ev => {

@@ -2238,7 +2238,10 @@ function effectsFor(h, prof) {
     if (m === "learning") return;
     const mine = relevantFor(h, m) || (h.markets || []).includes(m) || (m === "stocks" && (h.markets || []).includes("futures"));
     if (!mine) return;
-    const labels = x.assets.length && !["memes"].includes(m) ? x.assets.filter((a) => !(/^M[A-Z]{1,3}$/.test(a) && x.assets.includes(a.slice(1)))).slice(0, 2).map(ASSET_LABEL).join(", ") : { stocks: "Stocks", futures: "Index futures", options: "Stocks", crypto: "Crypto", memes: "Memecoins", forex: "Dollar" }[m];
+    // Dec 2: an arrow names the market the site actually reads and grades (NQ, Bitcoin, EUR/USD), never a borrowed
+    // label like gold, oil or Ethereum, which the headline reader doesn't read on their own
+    const labels = { stocks: "NQ", futures: "NQ", options: "NQ", crypto: "Bitcoin", memes: "Bitcoin" }[m];
+    if (out.some((o) => o.label === labels)) return;
     const cs = callStrength(h, m);
     const push = (label, d, reason) => {
       const dir = d > 0 ? "up" : d < 0 ? "down" : "mixed";
@@ -2246,8 +2249,7 @@ function effectsFor(h, prof) {
       else out.push({ market: m, label, dir, reason: d ? reason : (r.skip ? `No call: this is ${r.skip}.` : "No clear direction for this market in the headline. Watch the first reaction.") });
     };
     if (m === "forex") {
-      const pairs = x.assets.filter((a) => /^[A-Z]{6}$/.test(a));
-      (pairs.length ? pairs : ["EURUSD"]).slice(0, 2).forEach((p) => {
+      ["EURUSD"].forEach((p) => {
         const b = p.slice(0, 3), q = p.slice(3);
         const d = Math.sign((ccy[b] || 0) - (ccy[q] || 0));
         const k = (b === "EUR" || q === "EUR") && r.EUR ? r.EUR.kind : r.USD ? r.USD.kind : "";
@@ -2261,7 +2263,7 @@ function effectsFor(h, prof) {
     const d = rd ? rd.d : 0;
     let reason = "";
     if (rd) { const key = crypto && ["fed", "inflation", "yields"].includes(rd.kind) ? "c" + rd.kind : rd.kind; reason = (RD_WHY[key] || {})[d > 0 ? "up" : "down"] || ""; }
-    if (m === "memes" && d) reason += " Memecoins usually move more than the rest of crypto.";
+    if (m === "memes" && d) reason += " Memecoins usually follow Bitcoin, with bigger swings.";
     push(labels, d, reason);
   });
   return out;
@@ -2302,7 +2304,7 @@ async function priceBars() {
 }
 // AI read: for briefing stories the rules can't call, ask Claude how the market most likely reacts.
 // Price that has already answered wins over the AI; the AI only fills in what's still unclear.
-var AI_MK = { futures: "NQ (Nasdaq 100 futures)", stocks: "US stocks (S&P 500)", options: "S&P 500", crypto: "Bitcoin", memes: "memecoins", forex: "the currency pair named" };
+var AI_MK = { futures: "NQ (Nasdaq 100 futures)", stocks: "NQ (Nasdaq 100 futures)", options: "NQ (Nasdaq 100 futures)", crypto: "Bitcoin", memes: "Bitcoin", forex: "EUR/USD" };
 async function aiBriefReads(briefing) {
   if (!hasAI()) return "off";
   const asks = [];
@@ -2729,6 +2731,18 @@ Pick the 4-6 most important stories, world events first. effects should only lis
   const px = await priceBars().catch(() => null);
   out.briefing = briefingFor(allStories, prof, upcoming, focus, px);
   out.aiReads = aiOn(q, "plus") ? await aiBriefReads(out.briefing).catch((e) => "error: " + String(e.message || e).slice(0, 120)) : "plan";
+  // AI read calls are saved and graded with the rule calls (a story the rules already called isn't logged twice)
+  {
+    const rows = [];
+    out.briefing.forEach((b) => (b.effects || []).forEach((e) => {
+      const k = EFF_KEY(e); if (e.by !== "ai" || !k || !b.id || !b.time || now - b.time > 45 * 6e4) return;
+      const qq = pick(CALL_MKTS[k].sym);
+      rows.push({ story_id: String(b.id).slice(0, 120), market: k, dir: e.dir, headline: String(b.headline).slice(0, 300), source: String(b.source || "").slice(0, 120), link: String(b.link || "").slice(0, 1000), outlets: b.sources ? b.sources.length : 1, price: qq && qq.price != null ? +qq.price : null });
+    }));
+    out.aiCallLog = rows.length ? await logCalls(rows) : "none";
+  }
+  const GD = await guardGet().catch(() => null);
+  gateEffects(GD, out.briefing, "story");
   // When each story is most likely to hit price: its test time, with how much that slot usually moves
   {
     const m0 = focus || (prof.find((x) => x.m !== "learning") || {}).m || "futures";
@@ -2753,6 +2767,12 @@ Pick the 4-6 most important stories, world events first. effects should only lis
   out.playbook = playbookFor(prof, states);
   // Memecoins have no single chart to plan a session around, so they get no Bitcoin stand-in
   out.dayplan = await dayPlanFor(prof.filter((x) => x.m !== "memes"), states, res.cal && res.cal.events || [], now).catch(() => []);
+  // The day call follows the same 60% rule; the held call is still logged at 9:30 and graded
+  out.dayplan.forEach((d) => {
+    if (d.call === "range") return;
+    const why = gateOf(GD, "day", DAY_LOG_MKTS[d.market] || ({ stocks: "NQ", options: "NQ" })[d.market]);
+    if (why) Object.assign(d, { heldCall: d.call, heldConf: d.conf, call: "range", conf: null, capped: null, head: "No direction call for this session", why: [why, "The session timing and key levels below still apply."], plans: [], flip: "", gated: why });
+  });
   if (!out.glance) {
     const top = stories.find((h) => h.why) || stories[0], o = outlook[0];
     out.glance = {
@@ -3177,6 +3197,19 @@ async function build16(date) {
   const relRows = isToday ? relCallsToLog(out) : [];
   const relLog = isToday ? await logRelCalls(out).catch((e) => "not logged: " + String(e.message || e).slice(0, 160)) : "not today";
   await addCrowd(out).catch(() => null);
+  // Dec 2: after a release, an up/down call is shown only for a market whose release calls have proven themselves
+  // (20+ graded, 60%+ right). Releases from other countries aren't graded, so they get no arrow. The calls are still logged.
+  {
+    const GR = await guardGet().catch(() => null);
+    out.forEach((x) => {
+      (x.effects || []).forEach((e, i) => {
+        if (e.dir !== "up" && e.dir !== "down") return;
+        const why = !["USD", "EUR"].includes(x.country) ? "No call: the site only grades its calls on US and euro-area releases." : gateOf(GR, "rel", EFF_KEY(e));
+        if (why) x.effects[i] = { ...e, dir: "mixed", held: e.dir, paused: true, gated: true, reason: why };
+      });
+      if (x.bot) Object.keys(x.bot).forEach((mk) => { if (gateOf(GR, "rel", mk)) x.bot[mk] = { ...x.bot[mk], hidden: true }; });
+    });
+  }
   const relDiag = isToday ? out.filter((x) => x.impact === "High" && (x.country === "USD" || x.country === "EUR")).map((x) => ({ key: x.key, released: !!x.released, dir: x.dir || null, actual: x.actual || null, forecast: x.forecast || null, mins: Math.round((now - x.time) / 6e4) })) : [];
   return { relLog, relRows: /^logged/.test(relLog) ? [] : relRows, relDiag, events: out, matched: out.filter((x) => x.actual).length, updated: now };
 }
@@ -3591,7 +3624,7 @@ async function pulseRows(since, extra = "") {
 }
 async function computeGuard() {
   const since = Date.now() - GUARD.days * 864e5;
-  const [rows, charts, calls, day] = await Promise.all([pulseRows(since, "&engine=eq.ai"), pulseCharts(), buildCalls().catch(() => null), buildDayScore().catch(() => null)]);
+  const [rows, charts, calls, day, rel] = await Promise.all([pulseRows(since, "&engine=eq.ai"), pulseCharts(), buildCalls().catch(() => null), buildDayScore().catch(() => null), buildRelScore().catch(() => null)]);
   // Only leans made the way the site makes them now: AI-checked, strong enough
   const g = gradeEpisodes(leanEpisodes(rows.filter((r) => Math.abs(+r.score || 0) >= PULSE_MIN)), charts);
   const NAME = { NQ: "NQ", BTC: "Bitcoin", EURUSD: "EUR/USD" };
@@ -3602,12 +3635,41 @@ async function computeGuard() {
     pulse[k] = { right: t.right, n, rate: +rate.toFixed(3), on, status: on ? "on" : n < GUARD.min ? "learning" : "paused" };
     checks.push({ area: "Live read", market: NAME[k], right: t.right, n, rate: pulse[k].rate, ok: on, action: on ? "Shown" : "Hidden until 60%+" });
   });
-  // Story calls (1 hour) and the 9:30 day bias aren't hidden automatically, but a drop under 60% is flagged
-  if (calls && calls.ready) calls.byMarket.forEach((b) => { const n = b.hour.right + b.hour.wrong; if (n) checks.push({ area: "Story calls (1 hour)", market: NAME[b.market] || b.market, right: b.hour.right, n, rate: +(b.hour.right / n).toFixed(3), ok: n < GUARD.warnMin || b.hour.right / n >= GUARD.warnRate, action: "Flagged under 60%" }); });
-  if (day && day.ready) { const t = day.summary, n = t.right + t.wrong; if (n) checks.push({ area: "Day bias", market: "All markets", right: t.right, n, rate: +(t.right / n).toFixed(3), ok: n < GUARD.warnMin || t.right / n >= GUARD.warnRate, action: "Flagged under 60%" }); }
-  return { rule: { rate: GUARD.rate, min: GUARD.min, days: GUARD.days }, pulse, checks, updated: Date.now() };
+  // Dec 2: every other kind of up/down call follows the same rule. A market's calls are shown only once they've been
+  // graded at least 20 times and right at least 60%. Hidden calls are still saved and graded, so they come back on their own.
+  const gate = (t, area, k) => {
+    t = t || { right: 0, wrong: 0 };
+    const n = t.right + t.wrong, rate = n ? t.right / n : 0, on = n >= GUARD.min && rate >= GUARD.rate;
+    checks.push({ area, market: NAME[k] || k, right: t.right, n, rate: +rate.toFixed(3), ok: on, action: on ? "Shown" : "Hidden until 60%+" });
+    return { right: t.right, n, rate: +rate.toFixed(3), on, status: on ? "on" : n < GUARD.min ? "learning" : "paused" };
+  };
+  const story = {}, dayG = {}, relG = {};
+  const cBy = Object.fromEntries(((calls && calls.ready && calls.byMarket) || []).map((b) => [b.market, b.hour]));
+  Object.keys(CALL_MKTS).forEach((k) => { story[k] = calls && calls.ready ? gate(cBy[k], "Story calls (1 hour)", k) : null; });
+  Object.keys(CALL_MKTS).forEach((k) => { dayG[k] = day && day.ready ? gate(day.byMarket[k], "Day bias", k) : null; });
+  Object.keys(CALL_MKTS).forEach((k) => { relG[k] = rel && rel.ready ? gate((rel.byMarket || {})[k], "Release calls (1 hour)", k) : null; });
+  return { rule: { rate: GUARD.rate, min: GUARD.min, days: GUARD.days }, pulse, story, day: dayG, rel: relG, checks, updated: Date.now() };
 }
 var guardGet = () => memo("guard", 10 * 6e4, computeGuard);
+// Is this kind of call shown for this market right now? (null guard = still loading: hold the call)
+var GATE_NAME = { story: "Story calls", day: "Day calls", rel: "Release calls" };
+function gateOf(G, area, k) {
+  const g = G && G[area] && G[area][k];
+  if (g && g.on) return null;
+  const name = { NQ: "NQ", BTC: "Bitcoin", EURUSD: "EUR/USD" }[k] || k;
+  // one wording for every market, so the same note isn't repeated under each one (the per-market numbers are on the admin scorecard)
+  void name;
+  return !g ? `No call while the accuracy check loads.`
+    : `No call: the site only shows a direction once its ${GATE_NAME[area].toLowerCase()} for that market have been right at least ${Math.round(GUARD.rate * 100)}% of the time over ${GUARD.min}+ graded. Until then they’re tested in the background.`;
+}
+var EFF_KEY = (e) => e.market === "forex" ? "EURUSD" : ({ futures: "NQ", stocks: "NQ", options: "NQ", crypto: "BTC", memes: "BTC" })[e.market] || null;
+function gateEffects(G, list, area) {
+  (list || []).forEach((b) => { (b.effects || []).forEach((e, i) => {
+    if (e.dir !== "up" && e.dir !== "down") return;
+    const why = gateOf(G, area, EFF_KEY(e));
+    if (why) b.effects[i] = { ...e, dir: "mixed", held: e.dir, paused: true, gated: true, reason: why };
+  }); });
+}
 // The Scorecard's Live read section: only leans readers actually saw, each counted once, graded an hour later
 async function buildPulseScore() {
   const since = Date.now() - GUARD.days * 864e5;
@@ -3704,7 +3766,7 @@ async function buildRelScore() {
     settle(Object.fromEntries(keys.map((k) => [k, yahooChart(CALL_MKTS[k].sym, { interval: "15m", range: "1mo" })])))
   ]);
   const tally = () => ({ right: 0, wrong: 0, flat: 0, pending: 0 });
-  const sum = { m15: tally(), hour: tally(), close: tally() }, byRule = {}, byHow = { rule: tally(), react: tally() };
+  const sum = { m15: tally(), hour: tally(), close: tally() }, byRule = {}, byHow = { rule: tally(), react: tally() }, byMarket = {};
   const calls = rows.map((r) => {
     const c = CALL_MKTS[r.market]; if (!c) return null;
     const from = r.how === "rule" ? Date.parse(r.released_at) : Date.parse(r.called_at);
@@ -3715,10 +3777,11 @@ async function buildRelScore() {
     if (![m15, hour, close].every((g) => sum.hour.hasOwnProperty(g.result))) return null;
     sum.m15[m15.result]++; sum.hour[hour.result]++; sum.close[close.result]++;
     byHow[r.how] && byHow[r.how][hour.result]++;
+    (byMarket[r.market] = byMarket[r.market] || tally())[hour.result]++;
     if (r.how === "rule") { const rk = ruleKind(r.kind, r.country) + "|" + r.market; (byRule[rk] = byRule[rk] || tally())[hour.result]++; }
     return { ...r, time: Date.parse(r.released_at), m15, hour, close };
   }).filter(Boolean);
-  return { ready: true, days: 90, total: calls.length, summary: sum, byHow, byRule, calls: calls.slice(0, 40), updated: Date.now() };
+  return { ready: true, days: 90, total: calls.length, summary: sum, byHow, byRule, byMarket, calls: calls.slice(0, 40), updated: Date.now() };
 }
 
 // ---------- Crowd vs the bot (rules in crowd.js): readers call before the number, the site after; same 1-hour grade ----------
@@ -3998,7 +4061,9 @@ async function buildRecap(q) {
   const now = Date.now();
   const [ch, cal] = await Promise.all([yahooChart(I.sym, { interval: "5m", range: "1mo" }), memo("calendar", 6e4, () => build()).catch(() => null)]);
   let biases = [];
-  if (I.bias) { try { biases = (await sb(`open_daybias?select=call,conf,logged_at&market=eq.${I.bias}&day=gte.${new Date(now - 9 * 864e5).toISOString().slice(0, 10)}&order=day.desc&limit=10`)).map((r) => ({ call: r.call, conf: r.conf, at: Date.parse(r.logged_at) })); } catch {} }
+  // a day call held back by the 60% rule isn't shown afterwards either
+  const GRc = I.bias ? await guardGet().catch(() => null) : null;
+  if (I.bias && !gateOf(GRc, "day", I.bias)) { try { biases = (await sb(`open_daybias?select=call,conf,logged_at&market=eq.${I.bias}&day=gte.${new Date(now - 9 * 864e5).toISOString().slice(0, 10)}&order=day.desc&limit=10`)).map((r) => ({ call: r.call, conf: r.conf, at: Date.parse(r.logged_at) })); } catch {} }
   const ccy = I.kind === "fx" ? [I.name.slice(0, 3), I.name.slice(4, 7)] : ["USD"];
   const events = (cal && cal.events || []).filter((e) => e.impact === "High" && ccy.includes(e.country) && !e.allDay).map((e) => ({ time: e.time, name: e.name || e.title }));
   // the reader's follow-up answers per strategy (e.g. ICT: fair value gaps vs order blocks), "ict:fvg.ob;pa:sr"
@@ -4154,9 +4219,9 @@ async function logDayBias(now, reads) {
   try { have = await sb(`open_daybias?select=market&day=eq.${t.date}`); } catch {}
   if (have.length >= 3) return "already logged";
   const out = await build11({ p: Object.keys(DAY_LOG_MKTS).join(";") });
-  const rows = (out.dayplan || []).filter((d) => DAY_LOG_MKTS[d.market] && d.call !== "range").map((d) => {
+  const rows = (out.dayplan || []).filter((d) => DAY_LOG_MKTS[d.market] && (d.heldCall || d.call) !== "range").map((d) => {
     const key = DAY_LOG_MKTS[d.market], r = reads.find((x) => x.key === key);
-    return { day: t.date, market: key, call: d.call, conf: d.rawConf || d.conf, score: d.score, price: r && r.price != null ? r.price : null };
+    return { day: t.date, market: key, call: d.heldCall || d.call, conf: d.rawConf || d.conf, score: d.score, price: r && r.price != null ? r.price : null };
   }).filter((r) => !have.some((h) => h.market === r.market));
   if (!rows.length) return "nothing to log";
   await sbLog("open_daybias", "day,market", rows);
