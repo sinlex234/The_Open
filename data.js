@@ -4104,10 +4104,10 @@ async function buildReplay(q) {
       const p = c && c.bars ? REPLAY.pathAt(c.bars, t, fine ? 3e5 : 36e5, fine ? {} : { before: 2 * 36e5, after: 6 * 36e5 }) : null;
       if (p) mk[key] = p;
     });
-    releases.push({ date: d.date, t, res: fine ? "5m" : "1h", name: row ? row.name : null, actual: row ? row.actual : null, consensus: row ? row.consensus : null, previous: row ? row.previous : null, surprise: REPLAY.surpriseOf(row, k.kind), mk });
+    releases.push({ date: d.date, t, res: fine ? "5m" : "1h", name: row ? row.name : null, actual: row ? row.actual : null, consensus: row ? row.consensus : null, previous: row ? row.previous : null, surprise: REPLAY.surpriseOf(row, k.kind), vs: REPLAY.vsOf(row), mk });
   }
   const recent = releases.slice(-want);
-  const summary = Object.fromEntries(Object.keys(REPLAY_MK).map((key) => [key, REPLAY.summarize(recent, key, k.name, REPLAY_MK[key].label)]));
+  const summary = Object.fromEntries(Object.keys(REPLAY_MK).map((key) => [key, REPLAY.summarize(recent, key, k.many, REPLAY_MK[key].label)]));
   return { title, name: k.name, kind: k.kind, supported: true, markets: Object.entries(REPLAY_MK).map(([key, x]) => ({ key, label: x.label })), releases: recent, summary, updated: now };
 }
 

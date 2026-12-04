@@ -13,15 +13,15 @@
 
 // rule 1: event title (our calendar's wording) -> FRED release id, or the Fed's schedule
 const KINDS = [
-  { re: /\bcore pce\b|\bpce\b|personal (income|spending)/i, rid: 54, kind: "pce", name: "PCE inflation" },
-  { re: /\bcore cpi\b|\bcpi\b|consumer price/i, rid: 10, kind: "cpi", name: "CPI" },
-  { re: /\bcore ppi\b|\bppi\b|producer price/i, rid: 46, kind: "ppi", name: "PPI" },
-  { re: /non-?farm|payroll|unemployment rate|average hourly earnings|employment change/i, rid: 50, kind: "jobs", name: "Jobs report" },
-  { re: /unemployment claims|jobless claims|initial claims/i, rid: 180, kind: "claims", name: "Jobless claims" },
-  { re: /\bretail sales\b/i, rid: 9, kind: "retail", name: "Retail sales" },
-  { re: /\bgdp\b|gross domestic/i, rid: 53, kind: "gdp", name: "GDP" },
-  { re: /jolts|job openings/i, rid: 192, kind: "jolts", name: "Job openings (JOLTS)" },
-  { re: /federal funds rate|fomc statement|fed interest rate|rate decision/i, fed: true, kind: "fed", name: "Fed decision" }
+  { re: /\bcore pce\b|\bpce\b|personal (income|spending)/i, rid: 54, kind: "pce", name: "PCE inflation", many: "PCE inflation reports" },
+  { re: /\bcore cpi\b|\bcpi\b|consumer price/i, rid: 10, kind: "cpi", name: "CPI", many: "CPI reports" },
+  { re: /\bcore ppi\b|\bppi\b|producer price/i, rid: 46, kind: "ppi", name: "PPI", many: "PPI reports" },
+  { re: /non-?farm|payroll|unemployment rate|average hourly earnings|employment change/i, rid: 50, kind: "jobs", name: "Jobs report", many: "jobs reports" },
+  { re: /unemployment claims|jobless claims|initial claims/i, rid: 180, kind: "claims", name: "Jobless claims", many: "weekly jobless claims reports" },
+  { re: /\bretail sales\b/i, rid: 9, kind: "retail", name: "Retail sales", many: "retail sales reports" },
+  { re: /\bgdp\b|gross domestic/i, rid: 53, kind: "gdp", name: "GDP", many: "GDP reports" },
+  { re: /jolts|job openings/i, rid: 192, kind: "jolts", name: "Job openings (JOLTS)", many: "job openings reports" },
+  { re: /federal funds rate|fomc statement|fed interest rate|rate decision/i, fed: true, kind: "fed", name: "Fed decision", many: "Fed decisions" }
 ];
 function kindOf(title, country) {
   if (country && country !== "USD") return null;
@@ -68,7 +68,7 @@ function nqMins(date, hhmm) {
 }
 
 // rule 3: the closest name among that day's rows for the same country, within 5 minutes
-const words = (s) => String(s || "").toLowerCase().replace(/unemployment claims/g, "initial jobless claims").replace(/non-?farm/g, "nonfarm").replace(/payrolls?/g, "nonfarm").replace(/employment change/g, "nonfarm").replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 1 && !["the", "of", "and", "us", "s", "sa"].includes(w));
+const words = (s) => String(s || "").toLowerCase().replace(/federal funds rate|fed interest rate decision/g, "fed rate decision").replace(/unemployment claims/g, "initial jobless claims").replace(/non-?farm/g, "nonfarm").replace(/payrolls?/g, "nonfarm").replace(/employment change/g, "nonfarm").replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 1 && !["the", "of", "and", "us", "s", "sa"].includes(w));
 function pickRow(rows, title, mins) {
   const want = new Set(words(title));
   const wantMm = /m\/m|mom/i.test(title), wantYy = /y\/y|yoy/i.test(title);
@@ -83,6 +83,7 @@ function pickRow(rows, title, mins) {
     if (/index|n\.s\.a|cleveland|government|private|manufacturing|4-week/i.test(r.name) && !/index|n\.s\.a/i.test(title)) score -= 0.3;
     if (wantMm && /y\/y|yoy/i.test(r.name)) score -= 0.4;
     if (wantYy && /m\/m|mom/i.test(r.name)) score -= 0.4;
+    if (numOf(r.actual) != null) score += 0.01; // a row with a number beats a same-named one without
     if (score > bestScore) { best = r; bestScore = score; }
   });
   return bestScore >= 0.5 ? best : null;
@@ -115,6 +116,14 @@ function pathAt(bars, t, barMs, { before = 30 * 6e4, after = 120 * 6e4 } = {}) {
   return { p0, pts: [[0, 0], ...pts.filter((p) => p[0] !== 0)].sort((a, b) => a[0] - b[0]), m15: at(15), m60: at(60), m120: at(120), up: +((hi - p0) / p0 * 100).toFixed(3), down: +((lo - p0) / p0 * 100).toFixed(3) };
 }
 
+// Plainly where the number landed against the forecast (what readers see; no "good or bad" judgment)
+function vsOf(row) {
+  if (!row) return null;
+  const a = numOf(row.actual), c = numOf(row.consensus);
+  if (a == null || c == null) return null;
+  return a > c ? "above" : a < c ? "below" : "same";
+}
+
 // A plain-words summary of the history (facts only)
 function summarize(releases, mk, name, label) {
   const done = releases.filter((r) => r.mk[mk] && r.mk[mk].m60 != null);
@@ -122,13 +131,13 @@ function summarize(releases, mk, name, label) {
   const up = done.filter((r) => r.mk[mk].m60 > 0).length, down = done.filter((r) => r.mk[mk].m60 < 0).length;
   const avg = done.reduce((s, r) => s + Math.abs(r.mk[mk].m60), 0) / done.length;
   const big = done.reduce((s, r) => s + Math.max(Math.abs(r.mk[mk].up), Math.abs(r.mk[mk].down)), 0) / done.length;
-  const hot = done.filter((r) => r.surprise === "hot"), cool = done.filter((r) => r.surprise === "cool");
+  const hot = done.filter((r) => r.vs === "above"), cool = done.filter((r) => r.vs === "below");
   const lean = (list) => { const u = list.filter((r) => r.mk[mk].m60 > 0).length; return `${label} rose ${u} of ${list.length} times`; };
   const times = (n) => n === 1 ? "once" : `${n} times`;
-  const parts = [`Over the last ${done.length} ${name} reports, ${label} was higher an hour later ${times(up)} and lower ${times(down)}, moving ${avg.toFixed(2)}% on average (and up to ${big.toFixed(2)}% at some point inside the hour).`];
+  const parts = [`Over the last ${done.length} ${name}, ${label} was higher an hour later ${times(up)} and lower ${times(down)}, moving ${avg.toFixed(2)}% on average (and up to ${big.toFixed(2)}% at some point inside the hour).`];
   if (hot.length >= 2) parts.push(`When it came in above forecast, ${lean(hot)}.`);
   if (cool.length >= 2) parts.push(`When it came in below forecast, ${lean(cool)}.`);
   return parts.join(" ");
 }
 
-module.exports = { nqMins, KINDS, FOMC, kindOf, parseFredCalendar, pastDates, pickRow, surpriseOf, pathAt, summarize, numOf };
+module.exports = { vsOf, nqMins, KINDS, FOMC, kindOf, parseFredCalendar, pastDates, pickRow, surpriseOf, pathAt, summarize, numOf };

@@ -62,9 +62,9 @@ test("rules 4-5: the path starts at the last close before the release; moves at 
 });
 
 test("summary: facts only, and only with 2+ reports", () => {
-  const mk = (m60, s) => ({ surprise: s, mk: { NQ: { m60, up: Math.max(m60, 0.1), down: Math.min(m60, -0.1) } } });
-  assert.equal(R.summarize([mk(0.4, "hot")], "NQ", "CPI", "NQ"), null);
-  const s = R.summarize([mk(-0.5, "hot"), mk(-0.3, "hot"), mk(0.6, "cool"), mk(0.2, "cool")], "NQ", "CPI", "NQ");
+  const mk = (m60, s) => ({ vs: s === "hot" ? "above" : s === "cool" ? "below" : "same", mk: { NQ: { m60, up: Math.max(m60, 0.1), down: Math.min(m60, -0.1) } } });
+  assert.equal(R.summarize([mk(0.4, "hot")], "NQ", "CPI reports", "NQ"), null);
+  const s = R.summarize([mk(-0.5, "hot"), mk(-0.3, "hot"), mk(0.6, "cool"), mk(0.2, "cool")], "NQ", "CPI reports", "NQ");
   assert.match(s, /last 4 CPI reports, NQ was higher an hour later 2 times and lower 2 times/);
   assert.match(s, /above forecast, NQ rose 0 of 2 times/);
   assert.doesNotMatch(s, /will|likely/i);
@@ -81,4 +81,11 @@ test("claims means initial claims, and the first of two same-named CPI rows (the
   assert.equal(R.pickRow(rows, "Unemployment Claims", 510).name, "Initial Jobless Claims");
   const cpi = [{ name: "CPI", ccy: "USD", mins: 510, actual: "0.6%", consensus: "0.6%" }, { name: "CPI", ccy: "USD", mins: 510, actual: "3.7%", consensus: "3.6%" }, { name: "CPI Index, n.s.a.", ccy: "USD", mins: 510, actual: "336.94", consensus: "336.65" }];
   assert.equal(R.pickRow(cpi, "CPI m/m", 510).actual, "0.6%");
+});
+
+test("where the number landed is plain: above, below or the same as forecast (claims too)", () => {
+  assert.equal(R.vsOf({ actual: "181K", consensus: "192K" }), "below");
+  assert.equal(R.vsOf({ actual: "0.4%", consensus: "0.3%" }), "above");
+  assert.equal(R.vsOf({ actual: "3.75%", consensus: "3.75%" }), "same");
+  assert.equal(R.pickRow([{ name: "FOMC Statement", ccy: "USD", mins: 840, actual: "", consensus: "" }, { name: "Fed Interest Rate Decision", ccy: "USD", mins: 840, actual: "4.00%", consensus: "4.00%" }], "Federal Funds Rate", 840).name, "Fed Interest Rate Decision");
 });

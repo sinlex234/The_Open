@@ -3913,8 +3913,8 @@ const REPLAY_RE = [/\bcore pce\b|\bpce\b|personal (income|spending)/i, /\bcore c
 const replayable = e => e && (e.country || 'USD') === 'USD' && REPLAY_RE.some(re => re.test(e.title || ''));
 const rpBtn = e => replayable(e) ? `<button type="button" class="linkbtn rp-btn" data-rp="${esc(e.title)}" data-rpm="${e.time ? nyMins(e.time) : ''}"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M2 12l3.5-4 3 2.5L14 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M2 14h12" stroke="currentColor" stroke-width="1.2" opacity=".5"/></svg>How markets moved the last times</button>` : '';
 function nyMins(t) { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(t)); const g = Object.fromEntries(p.map(x => [x.type, x.value])); return +g.hour * 60 + +g.minute; }
-const RP_COL = { hot: 'var(--warn)', cool: 'var(--acc)', inline: 'var(--ink-3)' };
-const RP_WORD = { hot: 'Above forecast', cool: 'Below forecast', inline: 'As forecast' };
+const RP_COL = { above: 'var(--warn)', below: 'var(--acc)', same: 'var(--ink-3)' };
+const RP_WORD = { above: 'Above forecast', below: 'Below forecast', same: 'As forecast' };
 let rpEl = null, rpData = null, rpMk = 'NQ', rpBack = null;
 function rpDefaultMk() { const ms = myMarkets() || []; return ms.includes('futures') || ms.includes('stocks') || ms.includes('options') ? 'NQ' : ms.includes('crypto') || ms.includes('memes') ? 'BTC' : ms.includes('forex') ? 'EURUSD' : 'NQ'; }
 async function openReplay(title, usualMins, from) {
@@ -3954,12 +3954,12 @@ function rpDraw() {
     <line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" class="rp-zero"/>
     ${ticks.map(m => `<line x1="${X(m)}" x2="${X(m)}" y1="0" y2="${H}" class="${m === 0 ? 'rp-rel' : 'rp-grid'}"/><text x="${X(m)}" y="${H + 16}" text-anchor="middle" class="rp-tx">${tLab(m)}</text>`).join('')}
     <text x="4" y="12" class="rp-tx">+${mx.toFixed(2)}%</text><text x="4" y="${H - 4}" class="rp-tx">−${mx.toFixed(2)}%</text>
-    ${show.map(r => { const i = d.releases.indexOf(r); const pts = r.mk[mk.key].pts.filter(p => p[0] >= x0 && p[0] <= x1); return `<polyline data-rpi="${i}" class="rp-line" points="${pts.map(p => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(' ')}" style="stroke:${RP_COL[r.surprise] || 'var(--ink-2)'}" vector-effect="non-scaling-stroke"/>`; }).join('')}
+    ${show.map(r => { const i = d.releases.indexOf(r); const pts = r.mk[mk.key].pts.filter(p => p[0] >= x0 && p[0] <= x1); return `<polyline data-rpi="${i}" class="rp-line" points="${pts.map(p => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(' ')}" style="stroke:${RP_COL[r.vs] || 'var(--ink-2)'}" vector-effect="non-scaling-stroke"/>`; }).join('')}
   </svg>`;
   const pct = v => v == null ? '—' : `<span class="${v > 0 ? 'up' : v < 0 ? 'down' : 'flat'}">${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}%</span>`;
   const rows = [...d.releases].reverse().filter(r => r.mk[mk.key]).map(r => { const i = d.releases.indexOf(r), p = r.mk[mk.key];
-    return `<tr data-rpi="${i}"><td><span class="rp-dot" style="background:${RP_COL[r.surprise] || 'var(--ink-2)'}"></span>${esc(new Date(r.t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' }))}</td>
-      <td>${r.actual ? `<b>${esc(r.actual)}</b>${r.consensus ? ` <small>vs ${esc(r.consensus)} expected</small>` : ''}` : '<small class="faint">Number not found</small>'}${r.surprise ? `<small class="rp-s">${esc(RP_WORD[r.surprise])}</small>` : ''}</td>
+    return `<tr data-rpi="${i}"><td><span class="rp-dot" style="background:${RP_COL[r.vs] || 'var(--ink-2)'}"></span>${esc(new Date(r.t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' }))}</td>
+      <td>${r.actual ? `<b>${esc(r.actual)}</b>${r.consensus ? ` <small>vs ${esc(r.consensus)} expected</small>` : ''}` : '<small class="faint">Number not found</small>'}${r.vs ? `<small class="rp-s">${esc(RP_WORD[r.vs])}</small>` : ''}</td>
       <td>${r.res === '5m' ? pct(p.m15) : '<small class="faint">—</small>'}</td><td>${pct(p.m60)}</td><td><small>${pct(p.up)} / ${pct(p.down)}</small></td></tr>`; }).join('');
   body.innerHTML = `<div class="chips rp-mk" role="group" aria-label="Market">${d.markets.map(m => `<button type="button" class="chip" data-rpk="${m.key}" aria-pressed="${m.key === mk.key}">${esc(m.label)}</button>`).join('')}</div>
     ${d.summary && d.summary[mk.key] ? `<p class="rp-sum">${esc(d.summary[mk.key])}</p>` : ''}
