@@ -3,7 +3,7 @@ import {
   initMe, me, myMarkets, myAssets, isBeginner, isLearning, depth, hasStrat, levelTrader, intraday, stratsFor, followUps,
   forYouEvent, forYouHeadline, forYouStrength, relevance, greeting, windowStatus, startAlerts, openAlerts, editSetup,
   profileQuery, marketLabel, myStruggles, isProp, newsRestricted, notify,
-  userTZ, ASSETS, plan, isPaid, authToken, rpc, loadPlan, signedIn, mySessions as mySessionsC, sbClient, setProfileLocal, hasProfile, SESSIONS as SESSIONS_C, toast,
+  userTZ, plan, isPaid, authToken, rpc, loadPlan, signedIn, mySessions as mySessionsC, sbClient, setProfileLocal, hasProfile, SESSIONS as SESSIONS_C, toast,
 } from './me.js';
 import { GLOSSARY } from './glossary.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
@@ -386,14 +386,6 @@ function ensureCdTimer() { if (!cdTimer) cdTimer = setInterval(() => { if (docum
 function tvChart(el, symbol) {
   if (typeof el === 'string') el = document.getElementById(el);
   if (!el) return;
-  if (el._nc) { try { el._nc.chart.remove(); } catch {} el._nc = null; clearInterval(el._ncTimer); el._ncTok = (el._ncTok || 0) + 1; }
-  el.classList.toggle('nc-mode', chartView() === 'news' && !!tvToY(symbol));
-  if (chartView() === 'news' && tvToY(symbol)) {
-    el.classList.add('chartbox'); el.dataset.sym = symbol; el.dataset.tvToken = 'nc';
-    const shell = el.parentElement, cd = shell && shell.querySelector(':scope > .cd, :scope > .tfrow > .cd');
-    if (cd) { cd.dataset.sym = symbol; cd.dataset.tf = chartTf(); tickCountdowns(); ensureCdTimer(); }
-    newsChart(el, symbol); return;
-  }
   el.classList.add('chartbox');
   el.dataset.sym = symbol;
   const dark = tvTheme() === 'dark';
@@ -418,11 +410,7 @@ function chartPicker(boxId, pickId, options) {
     bar.querySelector('.tf-reload').onclick = () => tvChart(boxId, box.dataset.sym);
     bar.querySelectorAll('button[data-tf]').forEach(b => b.onclick = () => { store.set('chartTf', b.dataset.tf); document.querySelectorAll('.tfbar button[data-tf]').forEach(x => x.setAttribute('aria-pressed', x.dataset.tf === b.dataset.tf)); tvChart(boxId, box.dataset.sym); });
     // The bar-close countdown sits right next to the timeframe buttons
-    const row = document.createElement('div'); row.className = 'tfrow';
-    const vw = document.createElement('div'); vw.className = 'wi-seg nc-view'; vw.setAttribute('role', 'radiogroup'); vw.setAttribute('aria-label', 'Chart view');
-    vw.innerHTML = [['news', 'News on chart'], ['live', 'Live chart']].map(([k, l]) => `<button type="button" role="radio" data-cv="${k}" aria-checked="${chartView() === k}">${l}</button>`).join('');
-    vw.querySelectorAll('[data-cv]').forEach(b => b.onclick = () => { store.set('chartView', b.dataset.cv); track('chart-view-' + b.dataset.cv); document.querySelectorAll('.nc-view [data-cv]').forEach(x => x.setAttribute('aria-checked', String(x.dataset.cv === b.dataset.cv))); document.querySelectorAll('.chartbox').forEach(bx => { if (bx.dataset.sym && bx.isConnected) tvChart(bx, bx.dataset.sym); }); });
-    row.appendChild(vw); row.appendChild(bar);
+    const row = document.createElement('div'); row.className = 'tfrow'; row.appendChild(bar);
     const oldCd = shell.querySelector(':scope > .cd'); if (oldCd) row.appendChild(oldCd);
     shell.insertBefore(row, box);
   }
@@ -3918,7 +3906,7 @@ async function usageHTML() {
   const nameOf = f => USAGE_NAME[f] || (f.startsWith('page-') ? ((QS_PAGES.find(([, h]) => h.slice(1) === f.slice(5) || (h === '/' && f === 'page-today')) || [])[0] || f.slice(5).replace(/-/g, ' ').replace(/^./, c => c.toUpperCase())) + ' page' : f);
   return `<div class="us-list">${rows.map(([f, n]) => `<div class="us-row"><span>${esc(nameOf(f))}</span><span class="us-bar"><i style="width:${(n / mx * 100).toFixed(1)}%"></i></span><b>${n.toLocaleString()}</b><small>${(tdy[f] || 0).toLocaleString()} today</small></div>`).join('')}</div><p class="sc-fine">Last 7 days. Each feature counts at most once every 8 seconds per visitor, and nothing about who used it is stored.</p>`;
 }
-const USAGE_NAME = { 'since-chart': 'Price chart behind a headline', save: 'Saved a story', unsave: 'Removed a saved story', 'saved-view': 'Opened saved stories', 'what-if': 'What-if switch', term: 'Market term opened', 'world-row': 'World market row opened', search: 'Quick search opened', 'search-go': 'Quick search result picked', 'timing-slot': 'Timing chart slot picked', 'story-chart': 'Developing story chart dot', 'ai-read': 'AI read', ask: 'Ask the market', replay: 'Release replay opened', 'chart-pin': 'News marker on the chart', 'chart-view-news': 'Switched to News on chart', 'chart-view-live': 'Switched to Live chart' };
+const USAGE_NAME = { 'since-chart': 'Price chart behind a headline', save: 'Saved a story', unsave: 'Removed a saved story', 'saved-view': 'Opened saved stories', 'what-if': 'What-if switch', term: 'Market term opened', 'world-row': 'World market row opened', search: 'Quick search opened', 'search-go': 'Quick search result picked', 'timing-slot': 'Timing chart slot picked', 'story-chart': 'Developing story chart dot', 'ai-read': 'AI read', ask: 'Ask the market', replay: 'Release replay opened' };
 
 // ---------- Release replay: how markets moved the last several times this release came out (history, never a call) ----------
 const REPLAY_RE = [/\bcore pce\b|\bpce\b|personal (income|spending)/i, /\bcore cpi\b|\bcpi\b|consumer price/i, /\bcore ppi\b|\bppi\b|producer price/i, /non-?farm|payroll|unemployment rate|average hourly earnings|employment change/i, /unemployment claims|jobless claims|initial claims/i, /\bretail sales\b/i, /\bgdp\b|gross domestic/i, /jolts|job openings/i, /federal funds rate|fomc statement|fed interest rate|rate decision/i];
@@ -3981,94 +3969,6 @@ function rpDraw() {
     <p class="faint small rp-fine">Prices from Yahoo Finance; release dates from FRED and the Fed; numbers from Nasdaq’s economic calendar. Reports older than about two months only have hourly prices, so their moves are rougher. Past reactions don’t say what will happen next time.</p>`;
 }
 document.addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('.rp-btn'); if (b) { ev.preventDefault(); openReplay(b.dataset.rp, +b.dataset.rpm || null, b); } });
-
-// ---------- The chart with the news on it ----------
-const NC_LIB = 'https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js';
-let ncLib = null;
-const ncLoad = () => ncLib || (ncLib = new Promise((ok, no) => { if (window.LightweightCharts) return ok(window.LightweightCharts); const s = document.createElement('script'); s.src = NC_LIB; s.async = true; s.onload = () => ok(window.LightweightCharts); s.onerror = () => { ncLib = null; no(new Error('chart library')); }; document.head.append(s); }));
-const chartView = () => store.get('chartView', 'news');
-const TV_Y = { 'OANDA:NAS100USD': 'NQ=F', 'OANDA:SPX500USD': 'ES=F', 'OANDA:US30USD': 'YM=F', 'OANDA:US2000USD': 'RTY=F', 'OANDA:XAUUSD': 'GC=F', 'OANDA:XAGUSD': 'SI=F', 'OANDA:NATGASUSD': 'NG=F', 'OANDA:USB10YUSD': '^TNX', 'TVC:USOIL': 'CL=F' };
-function tvToY(tv) {
-  if (TV_Y[tv]) return TV_Y[tv];
-  const [ex, tk] = String(tv || '').split(':'); if (!tk) return null;
-  if (ex === 'BINANCE' && /USDT$/.test(tk)) return tk.replace(/USDT$/, '') + '-USD';
-  if (ex === 'FX' && /^[A-Z]{6}$/.test(tk)) return tk + '=X';
-  if (['NASDAQ', 'NYSE', 'AMEX'].includes(ex)) return tk;
-  return null;
-}
-const NC_CLASS = y => /=X$/.test(y) ? 'fx' : /^(GC|SI)=F$/.test(y) ? 'gold' : /^(CL|NG)=F$/.test(y) ? 'energy' : /-USD$/.test(y) ? 'crypto' : y === '^TNX' ? 'rates' : 'idx';
-const NC_THEMES = { idx: ['rates', 'inflation', 'jobs', 'earnings', 'ai', 'trade', 'world', 'growth', 'gov'], fx: ['rates', 'dollar', 'inflation', 'jobs', 'growth', 'trade', 'world'], gold: ['gold', 'rates', 'dollar', 'inflation', 'world'], energy: ['energy', 'world', 'trade', 'growth'], crypto: ['crypto', 'rates', 'inflation', 'world', 'gov'], rates: ['rates', 'inflation', 'jobs', 'growth', 'gov'] };
-const NC_TF = tf => tf === '1' ? '1m' : tf === '5' ? '5m' : '15m';
-function ncOff(sec) { const d = new Date(sec * 1e3), p = new Intl.DateTimeFormat('en-US', { timeZone: userTZ(), hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(d); const g = Object.fromEntries(p.map(x => [x.type, x.value])); return (Date.UTC(+g.year, +g.month - 1, +g.day, +g.hour, +g.minute, +g.second) - d.getTime()) / 1e3; }
-async function newsChart(el, tv) {
-  const y = tvToY(tv), tf = NC_TF(chartTf());
-  const token = (el._ncTok = (el._ncTok || 0) + 1);
-  if (el._nc) { try { el._nc.chart.remove(); } catch {} el._nc = null; }
-  clearInterval(el._ncTimer);
-  el.innerHTML = `<div class="nc"><div class="nc-c" aria-label="Price chart with news markers"></div><div class="nc-load">${skel(1)}</div></div><div class="nc-panel" aria-live="polite"></div>`;
-  let LW, d;
-  try { [LW, d] = await Promise.all([ncLoad(), api(`newschart?s=${encodeURIComponent(y)}&tf=${tf}`, 30e3, { ahead: true })]); }
-  catch { if (el._ncTok === token) el.querySelector('.nc-load').innerHTML = '<p class="empty">Couldn’t load the chart. Switch to Live chart, or try again in a minute.</p>'; return; }
-  if (el._ncTok !== token || !el.isConnected) return;
-  if (!d || !d.bars || d.bars.length < 3) { el.querySelector('.nc-load').innerHTML = '<p class="empty">No prices for this market right now.</p>'; return; }
-  el.querySelector('.nc-load').remove();
-  const css = getComputedStyle(document.documentElement), v = k => css.getPropertyValue(k).trim();
-  const box = el.querySelector('.nc-c');
-  const chart = LW.createChart(box, { autoSize: true, layout: { background: { type: 'solid', color: 'transparent' }, textColor: v('--ink-3'), fontFamily: v('--sans') || 'system-ui', fontSize: 11 },
-    grid: { vertLines: { color: v('--rule') }, horzLines: { color: v('--rule') } }, rightPriceScale: { borderColor: v('--rule') }, timeScale: { borderColor: v('--rule'), timeVisible: true, secondsVisible: false, rightOffset: 4 },
-    crosshair: { mode: LW.CrosshairMode.Normal } });
-  const s = chart.addCandlestickSeries({ upColor: v('--up'), downColor: v('--down'), wickUpColor: v('--up'), wickDownColor: v('--down'), borderVisible: false, priceFormat: { type: 'price', precision: d.dp, minMove: Math.pow(10, -d.dp) } });
-  const off = ncOff(d.bars[d.bars.length - 1][0]);
-  const asset = Object.values(ASSETS).flat().find(a => a.tv === tv);
-  const cls = NC_CLASS(y), themes = new Set(NC_THEMES[cls]);
-  const relevant = p => p.impact === 'high' || themes.has(p.theme) || (asset && asset.kw && asset.kw.test(p.title));
-  const st = { el, chart, s, d, sel: null };
-  const fill = (dd) => {
-    st.d = dd; const ms = { '1m': 60, '5m': 300, '15m': 900 }[dd.tf] || 300;
-    s.setData(dd.bars.map(([t, o, h, l, c]) => ({ time: t + off, open: o, high: h, low: l, close: c })));
-    const first = dd.bars[0][0], last = dd.bars[dd.bars.length - 1][0];
-    const snap = t => { const sec = Math.floor(t / 1e3 / ms) * ms; return Math.min(Math.max(sec, first), last); };
-    const groups = new Map();
-    dd.pins.filter(relevant).forEach(p => { const k = snap(p.t); const g = groups.get(k) || { t: k, news: [], rels: [] }; g.news.push(p); groups.set(k, g); });
-    (dd.rels || []).forEach(r => { const k = snap(r.t); const g = groups.get(k) || { t: k, news: [], rels: [] }; g.rels.push(r); groups.set(k, g); });
-    st.groups = groups;
-    const marks = [];
-    [...groups.values()].sort((a, b) => a.t - b.t).forEach(g => {
-      if (g.rels.length) marks.push({ time: g.t + off, position: 'belowBar', shape: 'square', color: g.rels.some(r => r.impact === 'High') ? v('--warn') : v('--ink-3'), id: 'g' + g.t, text: g.rels.length === 1 && g.rels[0].impact === 'High' ? shortRel(g.rels[0]) : '', size: 1 });
-      if (g.news.length) marks.push({ time: g.t + off, position: 'aboveBar', shape: 'circle', color: g.news.some(n => n.impact === 'high') ? v('--acc') : v('--ink-3'), id: 'g' + g.t, text: '', size: g.news.some(n => n.impact === 'high') ? 1.2 : 0.8 });
-    });
-    s.setMarkers(marks);
-  };
-  fill(d);
-  chart.timeScale().fitContent();
-  const showAt = (key) => {
-    const g = st.groups && st.groups.get(key); const pan = el.querySelector('.nc-panel'); if (!pan) return;
-    if (!g) { pan.innerHTML = ''; return; }
-    st.sel = key; track('chart-pin');
-    const bars = st.d.bars, bi = bars.findIndex(b => b[0] >= key), atBar = bars[Math.max(0, bi)], last = bars[bars.length - 1][4], dp = st.d.dp;
-    const ch = last - atBar[4], pc = ch / atBar[4] * 100;
-    pan.innerHTML = `<div class="nc-ph"><b>${fmtTime(key * 1e3)}</b><span class="${ch > 0 ? 'up' : ch < 0 ? 'down' : 'flat'}">${esc(asset ? (asset.short || asset.label) : 'Price')} ${ch >= 0 ? '+' : '−'}${Math.abs(pc).toFixed(2)}% since then</span><button type="button" class="linkbtn nc-px" aria-label="Close">✕</button></div>
-      <ul class="nc-list">${g.rels.map(r => `<li class="nc-rel"><span class="nc-k sq"></span><div><b>${esc(r.name || r.title)}</b> <small class="faint">${esc(r.country)}${r.impact === 'High' ? ' · High impact' : ''}</small>${r.forecast || r.previous ? `<p class="small faint">${r.forecast ? 'Forecast ' + esc(r.forecast) : ''}${r.forecast && r.previous ? ' · ' : ''}${r.previous ? 'Previous ' + esc(r.previous) : ''}</p>` : ''}${rpBtn(r)}</div></li>`).join('')}
-        ${g.news.map(n => `<li><span class="nc-k ${n.impact === 'high' ? 'hi' : ''}"></span><div>${n.link ? `<a href="${esc(safeUrl(n.link))}" target="_blank" rel="noopener">${esc(n.title)}</a>` : `<span>${esc(n.title)}</span>`}<small class="faint">${esc(n.source || '')}${n.outlets > 1 ? ` and ${n.outlets - 1} more` : ''} · ${fmtTime(n.t)}</small></div></li>`).join('')}</ul>`;
-  };
-  chart.subscribeClick(p => {
-    if (!p || p.time == null) return;
-    const key = (p.hoveredObjectId && String(p.hoveredObjectId).startsWith('g')) ? +String(p.hoveredObjectId).slice(1) : (() => { const t = p.time - off, ks = [...(st.groups || new Map()).keys()]; const ms = { '1m': 60, '5m': 300, '15m': 900 }[st.d.tf] || 300; const near = ks.filter(k => Math.abs(k - t) <= ms * 2).sort((a, b) => Math.abs(a - t) - Math.abs(b - t))[0]; return near; })();
-    if (key != null) showAt(key);
-  });
-  el.addEventListener('click', ev => { if (ev.target.closest('.nc-px')) { el.querySelector('.nc-panel').innerHTML = ''; st.sel = null; } });
-  el._nc = st;
-  // a hint until a marker is picked: the newest important story
-  const newest = [...st.groups.values()].filter(g => g.news.some(n => n.impact === 'high') || g.rels.length).sort((a, b) => b.t - a.t)[0];
-  el.querySelector('.nc-panel').innerHTML = `<p class="nc-hint"><span class="nc-k hi"></span>News <span class="nc-k sq"></span>Scheduled release · Tap a marker to see what landed there.${newest ? ` <button type="button" class="linkbtn nc-latest">Show the latest</button>` : ''}</p>`;
-  const lb = el.querySelector('.nc-latest'); if (lb) lb.onclick = () => showAt(newest.t);
-  el._ncTimer = setInterval(async () => {
-    if (!el.isConnected) { clearInterval(el._ncTimer); return; }
-    if (document.visibilityState !== 'visible' || el._ncTok !== token) return;
-    try { const nd = await api(`newschart?s=${encodeURIComponent(y)}&tf=${tf}`, 30e3, { ahead: true }); if (nd && nd.bars && nd.bars.length && el._ncTok === token) { const r = chart.timeScale().getVisibleLogicalRange(); fill(nd); if (r) chart.timeScale().setVisibleLogicalRange(r); if (st.sel != null) showAt(st.sel); } } catch {}
-  }, 45e3);
-}
-function shortRel(r) { const n = String(r.title || ''); const m = n.match(/\b(CPI|PPI|PCE|GDP|NFP|JOLTS|FOMC)\b/i); return m ? m[1].toUpperCase() : /non-?farm/i.test(n) ? 'NFP' : /claims/i.test(n) ? 'Claims' : /retail/i.test(n) ? 'Retail' : /rate/i.test(n) ? 'Rates' : ''; }
 
 // ---------- What if? Pick how a release comes in and see the usual reaction for each of your markets ----------
 const WI_WORDS = { inflation: ['Cooler', 'Hotter'], jobs: ['Weaker', 'Stronger'], fed: ['Softer', 'Tougher'], growth: ['Weaker', 'Stronger'], cb: ['Softer', 'Tougher'], other: ['Lower', 'Higher'] };

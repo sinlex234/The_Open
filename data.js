@@ -4112,31 +4112,6 @@ async function buildReplay(q) {
   return { title, name: k.name, kind: k.kind, supported: true, markets: Object.entries(REPLAY_MK).map(([key, x]) => ({ key, label: x.label })), releases: recent, summary, updated: now };
 }
 
-// ---------- The chart with news on it: candles plus the headlines and releases that landed while it traded ----------
-var NC_TF = { "1m": ["1m", "1d", 6e4], "5m": ["5m", "2d", 3e5], "15m": ["15m", "5d", 9e5] };
-async function buildNewsChart(q) {
-  const sym = String(q.s || "");
-  if (!/^[A-Z0-9^=.\-]{1,15}$/i.test(sym)) return { error: "bad symbol" };
-  const tfKey = NC_TF[q.tf] ? q.tf : "5m", [iv, rg, ms] = NC_TF[tfKey];
-  const [c, wire, cal, hist] = await Promise.all([
-    yahooChart(sym, { interval: iv, range: rg }),
-    memo("w8all", 6e4, () => build8("all")).catch(() => null),
-    memo("calendar", 6e4, () => build()).catch(() => null),
-    tfKey === "15m" ? rhymeHistory().catch(() => []) : Promise.resolve([])
-  ]);
-  const bars = c.bars.slice(-700);
-  if (bars.length < 3) return { sym, tf: tfKey, bars: [], pins: [], rels: [] };
-  const t0 = bars[0].t, t1 = bars[bars.length - 1].t + ms, last = bars[bars.length - 1].c;
-  const dp = last >= 100 ? 2 : last >= 1 ? 4 : 6;
-  const items = (wire && wire.items || []).filter((i) => i.time && i.time >= t0 && i.time <= t1 + 6e4 && !i.noise && i.impact !== "low");
-  const wireMin = items.length ? Math.min(...items.map((i) => i.time)) : t1;
-  const pins = items.map((i) => ({ id: i.id, t: i.time, title: i.title, source: i.source, link: i.link, impact: i.impact, theme: i.theme || i.topic || "", outlets: i.outlets || 1 }))
-    .concat((hist || []).filter((h) => h.t >= t0 && h.t < wireMin - 6e4 && h.title).map((h) => ({ id: h.id, t: h.t, title: h.title, source: h.source, link: null, impact: "past", theme: h.theme || "", outlets: 1 })))
-    .sort((a, b) => b.t - a.t).slice(0, 260);
-  const rels = (cal && cal.events || []).filter((e) => !e.allDay && e.time >= t0 && e.time <= t1 && ["High", "Medium"].includes(e.impact))
-    .map((e) => ({ t: e.time, title: e.title, name: e.name || e.title, country: e.country, impact: e.impact, forecast: e.forecast, previous: e.previous, replay: !!REPLAY.kindOf(e.title, e.country) }));
-  return { sym, tf: tfKey, dp, bars: bars.map((b) => [Math.round(b.t / 1e3), +b.o.toFixed(dp + 1), +b.h.toFixed(dp + 1), +b.l.toFixed(dp + 1), +b.c.toFixed(dp + 1)]), pins, rels, updated: Date.now() };
-}
 var RECAP = require("./recap.js");
 var SURPRISE = require("./surprise.js");
 var CROWD = require("./crowd.js");
@@ -4797,7 +4772,6 @@ var ROUTES = {
   rhyme: [(q) => buildRhyme(q), 600, 21600],
   since: [(q) => buildSince(q), 60, 300],
   replay: [(q) => buildReplay(q), 3600, 21600],
-  newschart: [(q) => buildNewsChart(q), 30, 120],
   threads: [() => buildThreads(), 300, 10800],
   watch: [() => buildWatch(), 60],
   bg: [(q) => buildBackground(q), 21600],
