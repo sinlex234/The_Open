@@ -69,3 +69,16 @@ test("summary: facts only, and only with 2+ reports", () => {
   assert.match(s, /above forecast, NQ rose 0 of 2 times/);
   assert.doesNotMatch(s, /will|likely/i);
 });
+
+test("Nasdaq times are fixed UTC-5: an hour early in summer, right in winter", () => {
+  assert.equal(R.nqMins("2026-10-14", "07:30"), 8 * 60 + 30, "October (summer time): 07:30 on Nasdaq is 8:30 AM New York");
+  assert.equal(R.nqMins("2026-11-10", "08:30"), 8 * 60 + 30, "November (winter time): no change");
+  assert.equal(R.nqMins("2026-11-10", ""), null);
+});
+
+test("claims means initial claims, and the first of two same-named CPI rows (the monthly one) wins", () => {
+  const rows = [{ name: "Continuing Jobless Claims", ccy: "USD", mins: 510, actual: "1,730K", consensus: "1,720K" }, { name: "Initial Jobless Claims", ccy: "USD", mins: 510, actual: "220K", consensus: "225K" }, { name: "Jobless Claims 4-Week Avg.", ccy: "USD", mins: 510, actual: "222K", consensus: "" }];
+  assert.equal(R.pickRow(rows, "Unemployment Claims", 510).name, "Initial Jobless Claims");
+  const cpi = [{ name: "CPI", ccy: "USD", mins: 510, actual: "0.6%", consensus: "0.6%" }, { name: "CPI", ccy: "USD", mins: 510, actual: "3.7%", consensus: "3.6%" }, { name: "CPI Index, n.s.a.", ccy: "USD", mins: 510, actual: "336.94", consensus: "336.65" }];
+  assert.equal(R.pickRow(cpi, "CPI m/m", 510).actual, "0.6%");
+});

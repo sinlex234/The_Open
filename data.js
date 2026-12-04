@@ -3141,8 +3141,8 @@ async function build16(date) {
     cal: memo("calendar", 6e4, () => build())
   });
   const rows = (res.nq && res.nq.data && res.nq.data.rows || []).map((r) => {
-    const [hh, mm] = String(r.gmt || "").split(":").map(Number);
-    return { name: decode(r.eventName || "").trim(), ccy: NQ_CCY[String(r.country || "").trim()] || null, mins: isNaN(hh) ? null : hh * 60 + (mm || 0), actual: decode(String(r.actual || "")).replace(/\u00a0/g, " ").trim(), consensus: decode(String(r.consensus || "")).replace(/\u00a0/g, " ").trim(), previous: decode(String(r.previous || "")).replace(/\u00a0/g, " ").trim() };
+    // Dec 3: Nasdaq's times are fixed UTC-5 all year, so in summer they were an hour off and no release matched
+    return { name: decode(r.eventName || "").trim(), ccy: NQ_CCY[String(r.country || "").trim()] || null, mins: REPLAY.nqMins(today, r.gmt), actual: decode(String(r.actual || "")).replace(/\u00a0/g, " ").trim(), consensus: decode(String(r.consensus || "")).replace(/\u00a0/g, " ").trim(), previous: decode(String(r.previous || "")).replace(/\u00a0/g, " ").trim() };
   });
   const evs = (res.cal && res.cal.events || []).filter((e) => ny(e.time).date === today && ["High", "Medium", "Low"].includes(e.impact) && !e.allDay);
   let charts = {};
@@ -4061,8 +4061,7 @@ async function econRows(date) {
   const past = date < ny(Date.now()).date;
   const j = await memo("econ:" + date, past ? 20 * 864e5 : 10 * 6e4, () => getJSON(`https://api.nasdaq.com/api/calendar/economicevents?date=${addDays(date, 1)}`, NQ_HDR2)).catch(() => null);
   return (j && j.data && j.data.rows || []).map((r) => {
-    const [hh, mm] = String(r.gmt || "").split(":").map(Number);
-    return { name: decode(r.eventName || "").trim(), ccy: NQ_CCY[String(r.country || "").trim()] || null, mins: isNaN(hh) ? null : hh * 60 + (mm || 0), actual: decode(String(r.actual || "")).replace(/ /g, " ").trim(), consensus: decode(String(r.consensus || "")).replace(/ /g, " ").trim(), previous: decode(String(r.previous || "")).replace(/ /g, " ").trim() };
+    return { name: decode(r.eventName || "").trim(), ccy: NQ_CCY[String(r.country || "").trim()] || null, mins: REPLAY.nqMins(date, r.gmt), actual: decode(String(r.actual || "")).replace(/ /g, " ").trim(), consensus: decode(String(r.consensus || "")).replace(/ /g, " ").trim(), previous: decode(String(r.previous || "")).replace(/ /g, " ").trim() };
   });
 }
 // Past release dates: FRED's release calendar (this year and last), Thursdays for jobless claims, the Fed's schedule for decisions

@@ -56,8 +56,19 @@ function pastDates(list, todayDate, nowMins, n) {
   }).slice(-n);
 }
 
+// Nasdaq's calendar gives times in fixed US winter time (UTC-5) all year, so in summer they read an hour early
+// (an 8:30 AM CPI shows as 07:30). This turns its "hh:mm" on a date into New York minutes after midnight.
+function nqMins(date, hhmm) {
+  const [hh, mm] = String(hhmm || "").split(":").map(Number);
+  if (!/^\d{1,2}:\d{2}$/.test(String(hhmm || "").trim()) || isNaN(hh) || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) return null;
+  const [y, m, d] = date.split("-").map(Number);
+  const t = Date.UTC(y, m - 1, d, hh + 5, mm || 0);
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+  return +p.hour * 60 + +p.minute;
+}
+
 // rule 3: the closest name among that day's rows for the same country, within 5 minutes
-const words = (s) => String(s || "").toLowerCase().replace(/non-?farm/g, "nonfarm").replace(/payrolls?/g, "nonfarm").replace(/employment change/g, "nonfarm").replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 1 && !["the", "of", "and", "us", "s", "sa"].includes(w));
+const words = (s) => String(s || "").toLowerCase().replace(/unemployment claims/g, "initial jobless claims").replace(/non-?farm/g, "nonfarm").replace(/payrolls?/g, "nonfarm").replace(/employment change/g, "nonfarm").replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 1 && !["the", "of", "and", "us", "s", "sa"].includes(w));
 function pickRow(rows, title, mins) {
   const want = new Set(words(title));
   const wantMm = /m\/m|mom/i.test(title), wantYy = /y\/y|yoy/i.test(title);
@@ -68,6 +79,8 @@ function pickRow(rows, title, mins) {
     if (!hit) return;
     let score = hit / Math.max(want.size, 1);
     if (/\bcore\b/i.test(r.name) !== /\bcore\b/i.test(title)) score -= 0.5;
+    if (/continuing/i.test(r.name) && !/continuing/i.test(title)) score -= 0.5;
+    if (/index|n\.s\.a|cleveland|government|private|manufacturing|4-week/i.test(r.name) && !/index|n\.s\.a/i.test(title)) score -= 0.3;
     if (wantMm && /y\/y|yoy/i.test(r.name)) score -= 0.4;
     if (wantYy && /m\/m|mom/i.test(r.name)) score -= 0.4;
     if (score > bestScore) { best = r; bestScore = score; }
@@ -118,4 +131,4 @@ function summarize(releases, mk, name, label) {
   return parts.join(" ");
 }
 
-module.exports = { KINDS, FOMC, kindOf, parseFredCalendar, pastDates, pickRow, surpriseOf, pathAt, summarize, numOf };
+module.exports = { nqMins, KINDS, FOMC, kindOf, parseFredCalendar, pastDates, pickRow, surpriseOf, pathAt, summarize, numOf };
