@@ -89,14 +89,19 @@ const skel = (n = 4) => Array.from({ length: n }, (_, i) => `<div class="skel" s
 const busy = el => !!(el && (el.querySelector('.air-box, .repform, .wi-explain:not([hidden]), .rh-box:not([hidden])') || (el.contains(document.activeElement) && document.activeElement.matches('input, textarea, select, [contenteditable]'))));
 // The loading screen waits for the first page's sections (each fill started while it's up)
 let bootFills = [], bootSettled = 0;
-const bootTick = () => { bootSettled++; if (bootFills && window.bootProgress) window.bootProgress(0.1 + 0.9 * bootSettled / Math.max(1, bootFills.length)); };
+const bootTick = () => { bootSettled++; };
+// Dec 5: it also loads every other page's data before it opens, so every tab is ready the moment it's tapped.
+// (A slow or failed request never holds it up past 18 seconds; anything late keeps loading in the background.)
 async function bootFinish() {
   await new Promise(r => setTimeout(r, 60)); // let the page start its sections
-  const wait = Promise.allSettled(bootFills || []);
-  await Promise.race([wait, new Promise(r => setTimeout(r, 9000))]);
+  const rest = preloadEverything();
+  const all = [...(bootFills || []), ...rest];
+  let done = 0; const total = all.length;
+  all.forEach(p => p.then(() => { done++; if (window.bootProgress) window.bootProgress(0.08 + 0.92 * done / total); if (window.bootStep) window.bootStep(done < total ? `Loading every section · ${done} of ${total}` : 'Ready'); }));
+  await Promise.race([Promise.allSettled(all), new Promise(r => setTimeout(r, 18000))]);
   bootFills = null;
+  prefetchAt = Date.now();
   if (window.bootDone) window.bootDone();
-  setTimeout(() => prefetchAll(true), 400);
 }
 async function fill(el, what, promise, render) {
   if (typeof el === 'string') el = document.getElementById(el);
@@ -3786,15 +3791,40 @@ new MutationObserver(() => { clearTimeout(markScrollers.t); markScrollers.t = se
 
 // ---------- Load every tab's data in the background once the first page is up, so switching tabs is instant ----------
 let prefetchAt = 0;
+// Everything any page asks for when it opens (checked by recording each page's requests)
+function everyRoute() {
+  const q = profileQuery(), free = isPaid() ? { free: true } : {};
+  const timing = [...new Set([...timingKeys(), store.get('timingKey', ''), 'BTC'].filter(k => TIMING_NAME[k]))];
+  const recap = [...new Set([store.get('recap:futRecap', 'NQ'), store.get('recap:fxRecap', 'EURUSD'), store.get('recap:cRecap', 'BTC')])];
+  return [['wire?section=all', 60e3], ['movers', 180e3], ['world', 120e3], ['crypto', 120e3], ['memes', 120e3], ['calendar', 10 * 60e3], ['earnings', 30 * 60e3], ['threads', 5 * 60e3],
+    ['markets?section=futures', 120e3], ['markets?section=forex', 120e3], ['markets?section=options', 120e3],
+    ['wire?section=futures', 60e3], ['wire?section=forex', 60e3], ['wire?section=crypto', 60e3], ['wire?section=options', 60e3],
+    ['desk?' + q, 5 * 60e3, free], ...['futures', 'stocks', 'forex', 'crypto', 'memes', 'options'].map(f => ['desk?' + q + '&focus=' + f, 5 * 60e3, free]), ['memedesk?' + q, 3 * 60e3, free],
+    ['calls', 5 * 60e3], ['guard', 5 * 60e3], ...timing.map(k => ['timing?m=' + k, 15 * 60e3]), ...recap.map(k => ['recap?sym=' + k, 3 * 60e3])];
+}
+// At start-up: everything at once (the loading screen waits for it), plus the calendar's results for this week
+function preloadEverything() {
+  if (!started) return [];
+  loadGuard();
+  const today = nyParts().date, ws = weekStart(today);
+  const days = Array.from({ length: 7 }, (_, k) => addDay(ws, k)).filter(d => d <= today);
+  // "your plan, replayed" for each market the reader trades (same settings the page's card uses)
+  // (a card with no plan of the reader's own asks with no strategies, so both versions are loaded)
+  const plans = myMarkets().filter(m => PULSE_KEY[m] && m !== 'stocks').flatMap(m => [stratsFor(m).join(','), '']).map((st, i, arr) => [myMarkets().filter(m => PULSE_KEY[m] && m !== 'stocks')[Math.floor(i / 2)], st]).map(([m, st]) => {
+    const ss = daySession(m), el = { dataset: { mk: m, tk: PULSE_KEY[m], from: ss.from, to: ss.to, st } };
+    const fu = st.split(',').filter(Boolean).map(sid => { const f = followUps(m, sid); return f.length ? `${sid}:${f.join('.')}` : ''; }).filter(Boolean).join(';');
+    const inst = recapInstruments(el)[0];
+    return inst ? 'recap?' + new URLSearchParams({ i: inst, from: ss.from, to: ss.to, st, fu }).toString() : null;
+  }).filter((k, i, a) => k && a.indexOf(k) === i);
+  return [...everyRoute().map(([path, ttl, opt]) => api(path, ttl, { ...(opt || {}), ahead: true }).then(() => {}, () => {})),
+    ...plans.map(k => api(k, 10 * 60e3, { ahead: true }).then(() => {}, () => {})), ...days.map(d => ffDayResults(d).then(() => {}, () => {}))];
+}
+// After that, every 2 minutes in the background, one at a time when the browser is idle
 function prefetchAll(force) {
   if (!started || (!force && Date.now() - prefetchAt < 2 * 60e3)) return;
   prefetchAt = Date.now();
-  const q = profileQuery(), free = isPaid() ? { free: true } : {};
   loadGuard();
-  const list = [['wire?section=all', 60e3], ['movers', 180e3], ['world', 120e3], ['crypto', 120e3], ['memes', 120e3], ['calendar', 10 * 60e3], ['earnings', 30 * 60e3], ['threads', 5 * 60e3],
-    ['markets?section=futures', 120e3], ['markets?section=forex', 120e3], ['markets?section=options', 120e3],
-    ['wire?section=futures', 60e3], ['wire?section=forex', 60e3], ['wire?section=crypto', 60e3], ['wire?section=options', 60e3],
-    ...['futures', 'stocks', 'forex', 'crypto', 'memes', 'options'].map(f => ['desk?' + q + '&focus=' + f, 5 * 60e3, free]), ['memedesk?' + q, 3 * 60e3, free]];
+  const list = everyRoute();
   let i = 0;
   const idle = window.requestIdleCallback ? (f) => requestIdleCallback(f, { timeout: 2000 }) : (f) => setTimeout(f, 200);
   const next = () => {

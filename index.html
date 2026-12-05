@@ -34,8 +34,9 @@
 <script>(function(){var b=document.getElementById('boot'),i=document.getElementById('bootBar'),m=document.getElementById('bootMsg'),done=false,msgs=['Loading today’s markets','Pulling the latest headlines','Reading what moved overnight','Almost there'],k=0;
 var spin=setInterval(function(){if(k<msgs.length-1)m.textContent=msgs[++k]},2600);
 window.bootProgress=function(p){if(!done)i.style.transform='scaleX('+Math.max(.06,Math.min(1,p))+')'};
+window.bootStep=function(t){if(!done){clearInterval(spin);m.textContent=t}};
 window.bootDone=function(){if(done)return;done=true;clearInterval(spin);i.style.transform='scaleX(1)';setTimeout(function(){b.classList.add('out');setTimeout(function(){b.remove()},350)},150)};
-setTimeout(window.bootDone,12000)})();</script>
+setTimeout(window.bootDone,20000)})();</script>
 <a class="skip" href="#main">Skip to content</a>
 <header class="mast">
   <div class="mast-row wrap">
