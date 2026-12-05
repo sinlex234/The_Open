@@ -89,6 +89,8 @@ try {
   for (const [w, h] of WIDTHS) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h } });
     await ctx.addInitScript(seed);
+    // a wide test font everywhere (here and on GitHub), so results match and anything that fits also fits the site's narrower font
+    await ctx.addInitScript(() => document.addEventListener("DOMContentLoaded", () => { const st = document.createElement("style"); st.textContent = ':root{--sans:"DejaVu Sans",sans-serif!important;--mono:"DejaVu Sans Mono",monospace!important}'; document.head.append(st); }));
     await ctx.route("**/*", (r) => r.request().url().includes("supabase-js") ? r.fulfill({ body: MOCK, contentType: "application/javascript" }) : r.request().url().startsWith(BASE) ? r.continue() : r.abort());
     const pg = await ctx.newPage();
     let errs = [];

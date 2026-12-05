@@ -2298,3 +2298,13 @@ html{scroll-behavior:smooth}
 .t-left,.t-more-below{container-type:inline-size}
 @container (max-width:40rem){.grid2{grid-template-columns:minmax(0,1fr)}}
 .qcell .r{flex-shrink:0;min-width:max-content}
+.rel-top > *{min-width:0}
+.ssc-eye{flex:1 1 auto;overflow-wrap:anywhere}
+.ssc-list{grid-template-columns:minmax(0,1fr)}
+.ssc{min-width:0}
+.ssc-nums{display:flex;flex-wrap:wrap;gap:0.375rem 1.25rem}
+.ssc-nums b{white-space:nowrap}
+.ssc{container-type:inline-size}
+@container (max-width:24rem){.ssc .brow{grid-template-columns:minmax(0,1fr);gap:0.375rem}}
+.ssc-pills{grid-template-columns:minmax(0,1fr)}
+.ssc-pills .pill{white-space:normal;min-width:0}
