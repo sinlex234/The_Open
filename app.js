@@ -1243,7 +1243,9 @@ function marketBriefing(id, focus, label) {
   if (shut) {
     const brief = `<section class="mbrief t-news"><div class="sec-row"><h2 class="sec">Briefing for ${esc(label)}</h2></div>${closedHTML(shut, `The ${label} market`)}</section>`;
     return { closed: true, brief, next: nextP, play: '', html: brief + `<section class="mbrief"><div id="${id}Next"></div></section>`,
-      load: () => { fill(id + 'Next', 'what’s next', api('desk?' + profileQuery() + '&focus=' + focus, 5 * 60e3), nextHTML); bindWeekend(); } };
+      // the shared version (loaded before the site opened) shows at once; a paid reader's AI version swaps in when ready
+      load: () => { const { first, full } = twoStep('desk?' + profileQuery() + '&focus=' + focus, 5 * 60e3); fill(id + 'Next', 'what’s next', first, nextHTML); bindWeekend();
+        if (full) full.then(d => { const el = document.getElementById(id + 'Next'); if (el && !busy(el)) el.innerHTML = nextHTML(d); }).catch(() => {}); } };
   }
   const brief = `<section class="mbrief t-news"><div class="sec-row"><h2 class="sec">Briefing for ${esc(label)}</h2><a href="/news">All news</a></div><ol class="bfeed" id="${id}">${'<li>' + skel(3) + '</li>'}</ol></section>`;
   const play = `<div class="tab-links"><button class="linkbtn" type="button" data-edit>Change strategies</button></div><div id="${id}Play"></div>`;
