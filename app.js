@@ -486,6 +486,10 @@ function relVerdict(r) {
     if (main.how === 'rule') { if (r.text) why.push(r.text); if (main.reason) why.push(main.reason); if (main.record) why.push(main.record); }
     else if (main.paused) { why.push(main.reason); why.push(`So far, ${relMoveTxt(main.move)} since the release.`); }
     else { const rs = (main.reason || '').replace(/\s*Watch the first reaction\.?/i, '').replace(/\.$/, ''); why.push(`On paper this cuts both ways: ${rs.charAt(0).toLowerCase() + rs.slice(1)}.`); why.push(`When it's a toss-up, the first real move usually decides it, and ${relMoveTxt(main.move)} since the release.`); }
+  } else if (main && (main.gated || main.mixedParts)) {
+    // held back by the 60% rule: say so plainly, and don't promise a call that won't come
+    head = `${main.market === 'futures' ? 'NQ & ES' : main.label}: no call`;
+    why.push((main.reason || '').replace(/^No call:\s*/i, 'No call yet: '));
   } else if (main) {
     head = `${main.market === 'futures' ? 'NQ & ES' : main.label}: waiting for the first move`;
     why.push((main.reason || '').replace(/\s*Watch the first reaction\.?/i, ''), main.paused ? 'It will call it as soon as the market picks a side, usually within a minute or two.' : 'The site will call it up or down as soon as the market picks a side, usually within a minute or two.');
@@ -729,7 +733,7 @@ function eventRow(e, mini = false, showFy = true) {
       <span class="t">${e.allDay ? 'All day' : fmtTime(e.time)}</span><span class="dot ${e.impact}" title="${e.impact} impact"></span>
       ${mini ? '' : `<span class="cc">${esc(e.country)}</span>`}
       <span class="nm">${esc(e.name)}<small>${mini ? esc(e.country) + (e.name !== e.title ? ', ' + esc(e.title) : '') : (e.name !== e.title ? esc(e.title) : '')}</small></span>
-      ${mini ? (rel ? `<span class="act ${rel.dir || ''}">${esc(rel.actual)}</span>${meterChip(rel)}` : '') : `<span class="fp">${rel ? `<b class="act ${rel.dir || ''}">${esc(rel.actual)}</b> ${meterChip(rel)}` : ''}${esc(fp.replace(/^Actual [^,]*, ?/, ''))}</span>`}
+      ${mini ? (rel ? `<span class="ev-res"><span class="act ${rel.dir || ''}">${esc(rel.actual)}</span>${meterChip(rel)}</span>` : '') : `<span class="fp">${rel ? `<b class="act ${rel.dir || ''}">${esc(rel.actual)}</b> ${meterChip(rel)}` : ''}${esc(fp.replace(/^Actual [^,]*, ?/, ''))}</span>`}
       ${fy ? `<span class="fy"><b>For you</b>${esc(fy)}</span>` : ''}</summary>
     <div class="body">${body}</div></details>`;
 }
@@ -2205,7 +2209,7 @@ function thesisHTML(th, news) {
     <div class="th-sec"><h4>The story it rides</h4><p>${esc(th.narrative)}</p></div>
     <div class="th-sec"><h4>How it’s doing</h4><p>${esc(th.doing)}</p></div>
     ${news && news.length ? `<div class="th-sec"><h4>Latest news</h4><ul class="tnews">${news.slice(0, 3).map(n => `<li><a href="${esc(safeUrl(n.link))}" target="_blank" rel="noopener">${esc(n.title)}</a><small>${esc(n.source)}, ${ago(n.time)}</small></li>`).join('')}</ul></div>` : ''}
-    <div class="th-cases"><div class="th-sec bull"><h4>Bull case</h4>${list(th.bull, 'th-list')}</div><div class="th-sec bear"><h4>Bear case</h4>${list(th.bear, 'th-list')}</div></div>
+    <div class="th-cases"><div class="th-sec bull"><h4>Bull case</h4>${list(th.bull, 'mt-list')}</div><div class="th-sec bear"><h4>Bear case</h4>${list(th.bear, 'mt-list')}</div></div>
     <div class="th-sec"><h4>What to watch</h4><p>${esc(th.watch)}</p></div>
   </div>`;
 }
@@ -2659,7 +2663,7 @@ PAGES.scorecard = () => {
     if (!d.total) return `<div class="sc-empty"><p><b>Tracking starts with the next big release.</b> When CPI, jobs, PPI, retail sales or a Fed decision comes out, the site’s call for NQ, Bitcoin and EUR/USD is saved with the price and graded 15 minutes later, an hour later and at the close.</p></div>`;
     const s = d.summary;
     return `<div class="sc-tiles sc3">${scoreTile('After 15 minutes', s.m15, 'The first move, often a fake-out')}${scoreTile('After 1 hour', s.hour, 'The main grade for release calls')}${scoreTile('By the close', s.close)}</div>
-      <p class="sc-fine">Last ${d.days} days, ${d.total} calls. Rule calls (the “if above / if below” read, set before the number) are graded from the price at the release. Calls that follow the first move are graded from the price when they were made, so they get no credit for the move they followed.</p>
+      <p class="sc-fine">Last ${d.days} days, ${d.total} calls. Every call is graded from the price when the site made it (the numbers often reach the site 10–20 minutes after the release), so it gets no credit for a move that happened before readers could see it. Calls before Dec 5 used the price at the release.</p>
       ${Object.keys(d.byRule).length ? `<h2 class="sec">By rule, after 1 hour</h2><div class="sc-mk">${Object.entries(d.byRule).map(([k, t]) => { const [kind, mk] = k.split('|'); return `<div class="sc-mrow"><b>${esc(kind)} → ${esc(CALL_NAME[mk] || mk)}</b><span>${hitRate(t) == null ? '—' : hitRate(t) + '%'} <small>(${t.right + t.wrong} graded)</small></span><span></span></div>`; }).join('')}</div>` : ''}
       <div class="sc-list" role="table" aria-label="Latest release calls">
         <div class="sc-row sc-rel sc-head" role="row"><span role="columnheader">Call</span><span role="columnheader">Release</span><span role="columnheader">15 min</span><span role="columnheader">1 hour</span><span role="columnheader">Close</span></div>

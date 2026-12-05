@@ -3197,6 +3197,15 @@ async function build16(date) {
   const relRows = isToday ? relCallsToLog(out) : [];
   const relLog = isToday ? await logRelCalls(out).catch((e) => "not logged: " + String(e.message || e).slice(0, 160)) : "not today";
   await addCrowd(out).catch(() => null);
+  // numbers out at the same moment that point opposite ways for a market: no call for it, and say why
+  relMoments(out).forEach(({ events, mk }) => {
+    Object.entries(mk).forEach(([key, m]) => {
+      if (!m.conflict) return;
+      const up = m.parts.filter((x) => x.dir === "up").map((x) => x.ev.name || x.ev.title), dn = m.parts.filter((x) => x.dir === "down").map((x) => x.ev.name || x.ev.title);
+      const why = `No call for ${REL_NAME[key]}: the numbers out at the same time point different ways (${up.join(" and ")} on the up side, ${dn.join(" and ")} on the down side).`;
+      events.forEach((x) => (x.effects || []).forEach((e, i) => { if (mktKeyOf(e.market) === key && (e.dir === "up" || e.dir === "down")) x.effects[i] = { ...e, dir: "mixed", held: e.dir, paused: true, mixedParts: true, reason: why }; }));
+    });
+  });
   // Dec 2: after a release, an up/down call is shown only for a market whose release calls have proven themselves
   // (20+ graded, 60%+ right). Releases from other countries aren't graded, so they get no arrow. The calls are still logged.
   {
@@ -3725,25 +3734,54 @@ async function buildStreams() {
 var REL_MKTS = { NQ: { m: ["futures", "stocks", "options"], react: "NQ", min: 3 }, BTC: { m: ["crypto", "memes"], react: "BTC", min: 20 }, EURUSD: { m: ["forex"], react: "EURUSD", min: 2 } };
 var mktKeyOf = (m) => Object.keys(REL_MKTS).find((k) => REL_MKTS[k].m.includes(m)) || null;
 var _relLogged = new Set();
-function relCallsToLog(out) {
-  const now = Date.now(), rows = [];
+// Dec 4: numbers that come out at the same moment (the jobs report's payrolls, unemployment rate and wages) get ONE call per
+// market, made on the lead release. If the parts point opposite ways for a market, there is no call for it: on Dec 4
+// weak payrolls said "NQ up" while the lower unemployment rate said "NQ down" at the same second, so one was always wrong.
+function relRuleDir(ev, key) {
+  const sc = SCEN.find((x) => x.re.test(ev.name || "") || x.re.test(ev.title)) || null;
+  const e = releaseEffects(sc, ev.country, ev.dir).find((x) => x.market === REL_MKTS[key].m[0]);
+  if (!e) return { sc, dir: null };
+  let dir = e.dir;
+  if (key === "EURUSD" && e.ccy === "USD" && (dir === "up" || dir === "down")) dir = dir === "up" ? "down" : "up";
+  return { sc, dir: dir === "up" || dir === "down" ? dir : null };
+}
+var REL_NAME = { NQ: "NQ", BTC: "Bitcoin", EURUSD: "EUR/USD" };
+function relMoments(out) {
+  const groups = new Map();
   out.forEach((ev) => {
     if (!ev.released || !["up", "down"].includes(ev.dir) || ev.impact !== "High" || !["USD", "EUR"].includes(ev.country)) return;
+    const k = ev.country + "|" + ev.time; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(ev);
+  });
+  return [...groups.values()].map((events) => {
+    const rank = (ev) => { const i = SCEN.findIndex((x) => x.re.test(ev.name || "") || x.re.test(ev.title)); return i < 0 ? 999 : i; };
+    const sorted = [...events].sort((a, b) => rank(a) - rank(b));
+    const mk = {};
+    Object.keys(REL_MKTS).forEach((key) => {
+      const parts = sorted.map((ev) => ({ ev, ...relRuleDir(ev, key) })).filter((x) => x.dir);
+      const dirs = new Set(parts.map((x) => x.dir));
+      mk[key] = { dir: dirs.size === 1 ? [...dirs][0] : null, conflict: dirs.size > 1, parts };
+    });
+    return { lead: sorted[0], events: sorted, mk };
+  });
+}
+function relCallsToLog(out) {
+  const now = Date.now(), rows = [];
+  relMoments(out).forEach(({ lead: ev, events, mk }) => {
     if (now - ev.time > 30 * 6e4 || now < ev.time) return;
     const sc = SCEN.find((x) => x.re.test(ev.name || "") || x.re.test(ev.title)) || null;
-    const raw = releaseEffects(sc, ev.country, ev.dir);
     Object.entries(REL_MKTS).forEach(([key, cfg]) => {
       if (_relLogged.has(ev.key + "|" + key)) return;
-      const e = raw.find((x) => x.market === cfg.m[0]);
-      if (!e) return;
+      const m = mk[key];
+      if (m.conflict) return; // the parts disagree: no call
       const s = (ev.since || []).find((x) => x.label === REACT[cfg.react].label);
-      let dir = e.dir, how = "rule", price = s ? s.from : null;
-      if (key === "EURUSD" && e.ccy === "USD" && (dir === "up" || dir === "down")) dir = dir === "up" ? "down" : "up";
-      if (dir !== "up" && dir !== "down") {
+      // the price when the call is made: calls are graded from that moment, since that's when a reader could first see them
+      let dir = m.dir, how = "rule";
+      if (!dir) {
         if (!s || Math.abs(s.change) < cfg.min) return;
-        dir = s.change > 0 ? "up" : "down"; how = "react"; price = s.now;
+        dir = s.change > 0 ? "up" : "down"; how = "react";
       }
-      rows.push({ event_key: String(ev.key).slice(0, 200), title: String(ev.name || ev.title).slice(0, 160), kind: sc ? sc.title : "Economic data", country: ev.country, released_at: new Date(ev.time).toISOString(), actual: String(ev.actual).slice(0, 30), forecast: String(ev.forecast || "").slice(0, 30), surprise: ev.dir, market: key, dir, how, price });
+      const title = String(ev.name || ev.title) + (events.length > 1 ? ` (with ${events.length - 1} more at the same time)` : "");
+      rows.push({ event_key: String(ev.key).slice(0, 200), title: title.slice(0, 160), kind: sc ? sc.title : "Economic data", country: ev.country, released_at: new Date(ev.time).toISOString(), actual: String(ev.actual).slice(0, 30), forecast: String(ev.forecast || "").slice(0, 30), surprise: ev.dir, market: key, dir, how, price: s ? s.now : null });
     });
   });
   return rows;
@@ -3769,7 +3807,9 @@ async function buildRelScore() {
   const sum = { m15: tally(), hour: tally(), close: tally() }, byRule = {}, byHow = { rule: tally(), react: tally() }, byMarket = {};
   const calls = rows.map((r) => {
     const c = CALL_MKTS[r.market]; if (!c) return null;
-    const from = r.how === "rule" ? Date.parse(r.released_at) : Date.parse(r.called_at);
+    // graded from when the call was made (the numbers often reach the site 10-20 minutes after the release), so the record
+    // only counts moves a reader could have used; calls before Dec 5 used the release time
+    const from = r.called_at && Date.parse(r.released_at) >= Date.parse("2026-12-05T00:00:00Z") ? Date.parse(r.called_at) : r.how === "rule" ? Date.parse(r.released_at) : Date.parse(r.called_at);
     const b5 = c5.res[r.market] && c5.res[r.market].bars, b15 = c15.res[r.market] && c15.res[r.market].bars;
     const m15 = grade(b5, from, (s) => s + 15 * 6e4, { ...c, flat: c.flat / 3 }, r.dir, 5 * 6e4);
     const hour = grade(b15, from, (s) => s + 36e5, { ...c, flat: c.flat / 2 }, r.dir);

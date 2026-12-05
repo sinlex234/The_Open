@@ -1,6 +1,9 @@
 // Layout check: every page, at phone, tablet, laptop and big-monitor widths, must load without script errors and fit the screen.
-// Fails if the page scrolls sideways, if a button or tab is cut off, or if content is clipped by a box
-// that doesn't show it can scroll. Uses sample data (tests/harness), so it needs no network.
+// Fails if the page scrolls sideways, if a button or tab is cut off, if content is clipped by a box
+// that doesn't show it can scroll, if boxes in the same row or grid overlap each other, or if a box spills out of
+// the column it sits in. Every tab on a page is opened in turn and every "show more" section is expanded, so hidden
+// panels are checked too (Dec 4: the memecoin cards sat in a tab this check never opened, and spilled over the chart).
+// Uses sample data (tests/harness), so it needs no network.
 // Run: node tests/layout.check.mjs   (needs Playwright: npm i -D playwright && npx playwright install chromium)
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -13,7 +16,10 @@ const { chromium } = require("playwright");
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, "..");
 const PORT = 3411, BASE = `http://127.0.0.1:${PORT}`;
 const PAGES = ["/", "/news", "/markets", "/heatmaps", "/futures", "/forex", "/crypto", "/memecoins", "/options", "/calendar", "/glossary"]; // /scorecard is admins only (readers get "Page not found")
-const WIDTHS = [[360, 740], [390, 844], [768, 1024], [1024, 768], [1366, 768], [1920, 1080]];
+const WIDTHS = [[360, 740], [390, 844], [768, 1024], [1024, 768], [1366, 768], [1536, 864], [1920, 1080], [2560, 1440]];
+// to re-check a few pages or sizes quickly: LAYOUT_PAGES=/forex,/calendar LAYOUT_WIDTHS=1024,1366 node tests/layout.check.mjs
+if (process.env.LAYOUT_PAGES) PAGES.splice(0, PAGES.length, ...process.env.LAYOUT_PAGES.split(","));
+if (process.env.LAYOUT_WIDTHS) { const ws = process.env.LAYOUT_WIDTHS.split(",").map(Number); WIDTHS.splice(0, WIDTHS.length, ...WIDTHS.filter(([w]) => ws.includes(w))); }
 // Rows allowed to scroll sideways: each shows a fade on the side that has more (see HSCROLL in app.js).
 // .strip is the moving price ticker; .skip is the keyboard "Skip to content" link, hidden until focused.
 const SCROLLERS = ".strip, .skip, .nav, .tfbar, .tn-strip, .th-row, .tv, .tv-wrap, .tvw, iframe, .tbl-wrap, .t-scroll, pre, code";
@@ -25,25 +31,7 @@ const seed = `localStorage.setItem('__mocksess',JSON.stringify({user:{id:'u1',em
 
 const server = spawn(process.execPath, [path.join(here, "harness/server.mjs"), root, String(PORT)], { stdio: ["ignore", "pipe", "inherit"] });
 await new Promise((ok) => server.stdout.on("data", (d) => /test server/.test(String(d)) && ok()));
-const browser = await chromium.launch();
-const problems = [];
-try {
-  for (const [w, h] of WIDTHS) {
-    const ctx = await browser.newContext({ viewport: { width: w, height: h } });
-    await ctx.addInitScript(seed);
-    await ctx.route("**/*", (r) => r.request().url().includes("supabase-js") ? r.fulfill({ body: MOCK, contentType: "application/javascript" }) : r.request().url().startsWith(BASE) ? r.continue() : r.abort());
-    const pg = await ctx.newPage();
-    let errs = [];
-    // any script error fails the check: a script that doesn't load leaves a blank page that "fits" any screen
-    pg.on("pageerror", (e) => errs.push(String(e.message || e).slice(0, 160)));
-    for (const p of PAGES) {
-      errs = [];
-      await pg.goto(BASE + p); await pg.waitForTimeout(4500);
-      [...new Set(errs)].forEach((e) => problems.push(`${p} at ${w}px: script error: ${e}`));
-      const text = await pg.evaluate(() => (document.querySelector("main") || document.body).innerText.trim().length);
-      if (text < 200) problems.push(`${p} at ${w}px: page is nearly empty (${text} characters), so something didn't load`);
-      // open every tab so hidden panels get checked too
-      const found = await pg.evaluate(({ SCROLLERS }) => {
+const AUDIT = ({ SCROLLERS }) => {
         const out = [], vw = innerWidth;
         if (document.documentElement.scrollWidth > vw + 1) out.push(`page scrolls sideways (${document.documentElement.scrollWidth}px wide on a ${vw}px screen)`);
         const vis = (el) => { const r = el.getBoundingClientRect(), cs = getComputedStyle(el); return r.width > 0 && r.height > 0 && cs.visibility !== "hidden" && cs.display !== "none"; };
@@ -68,9 +56,64 @@ try {
           if (!/(hidden|clip|auto|scroll)/.test(cs.overflowX) || cs.textOverflow === "ellipsis" || /line-clamp|-webkit-box/.test(cs.display + cs.webkitLineClamp)) return;
           if (el.scrollWidth > el.clientWidth + 2 && el.children.length) out.push(`content clipped sideways in "${name(el)}" (${el.scrollWidth}px in a ${el.clientWidth}px box)`);
         });
+        // boxes in the same row or grid must not overlap, and a box must not spill out of the box it sits in
+        const flow = (el) => { const cs = getComputedStyle(el); return vis(el) && !/(absolute|fixed|sticky)/.test(cs.position) && cs.float === "none"; };
+        const inScroller = (el) => el.closest(SCROLLERS) || el.closest("[hidden]");
+        const r2 = (el) => el.getBoundingClientRect();
+        document.querySelectorAll("main *").forEach((box) => {
+          if (!vis(box) || inScroller(box)) return;
+          const cs = getComputedStyle(box);
+          const kids = [...box.children].filter((c) => flow(c) && c.tagName !== "SCRIPT" && c.tagName !== "STYLE");
+          if (/(grid|flex)/.test(cs.display) && kids.length > 1 && kids.length < 80) {
+            for (let a = 0; a < kids.length; a++) for (let b = a + 1; b < kids.length; b++) {
+              const A = r2(kids[a]), B = r2(kids[b]);
+              const ox = Math.min(A.right, B.right) - Math.max(A.left, B.left), oy = Math.min(A.bottom, B.bottom) - Math.max(A.top, B.top);
+              if (ox > 3 && oy > 3) { out.push(`boxes overlap: "${name(kids[a])}" and "${name(kids[b])}"`); a = kids.length; break; }
+            }
+          }
+          // spilling out sideways: a child wider than its parent's inside, when the parent doesn't clip or scroll
+          if (!/(hidden|clip|auto|scroll)/.test(cs.overflowX) && box.tagName !== "svg" && !box.closest("svg")) {
+            const B = r2(box), pl = parseFloat(cs.paddingLeft) || 0, pr = parseFloat(cs.paddingRight) || 0, bl = parseFloat(cs.borderLeftWidth) || 0, br = parseFloat(cs.borderRightWidth) || 0;
+            for (const c of kids) {
+              const C = r2(c), ml = parseFloat(getComputedStyle(c).marginLeft) || 0, mr = parseFloat(getComputedStyle(c).marginRight) || 0;
+              if (ml < 0 || mr < 0) continue; // pulled outward on purpose
+              if (C.right > B.right - br + 2 || C.left < B.left + bl - 2) { out.push(`spills out of its box: "${name(c)}" (${Math.round(C.width)}px inside "${name(box)}", ${Math.round(B.width - pl - pr - bl - br)}px wide)`); break; }
+            }
+          }
+        });
         return [...new Set(out)].slice(0, 12);
-      }, { SCROLLERS });
-      found.forEach((f) => problems.push(`${p} at ${w}px: ${f}`));
+      };
+const browser = await chromium.launch();
+const problems = [];
+try {
+  for (const [w, h] of WIDTHS) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h } });
+    await ctx.addInitScript(seed);
+    await ctx.route("**/*", (r) => r.request().url().includes("supabase-js") ? r.fulfill({ body: MOCK, contentType: "application/javascript" }) : r.request().url().startsWith(BASE) ? r.continue() : r.abort());
+    const pg = await ctx.newPage();
+    let errs = [];
+    // any script error fails the check: a script that doesn't load leaves a blank page that "fits" any screen
+    pg.on("pageerror", (e) => errs.push(String(e.message || e).slice(0, 160)));
+    for (const p of PAGES) {
+      errs = [];
+      await pg.goto(BASE + p); await pg.waitForTimeout(4500);
+      [...new Set(errs)].forEach((e) => problems.push(`${p} at ${w}px: script error: ${e}`));
+      const text = await pg.evaluate(() => (document.querySelector("main") || document.body).innerText.trim().length);
+      if (text < 200) problems.push(`${p} at ${w}px: page is nearly empty (${text} characters), so something didn't load`);
+      // check the page as it opens, then with each tab open in turn (every "show more" section expanded)
+      const tabCount = await pg.evaluate(() => { document.querySelectorAll("details").forEach((d) => { d.open = true; }); return [...document.querySelectorAll("main [role=tab]")].length; });
+      const states = [null, ...Array.from({ length: tabCount }, (_, k) => k)];
+      for (const k of states) {
+        let label = "";
+        if (k != null) {
+          label = await pg.evaluate((k) => { const t = [...document.querySelectorAll("main [role=tab]")][k]; if (!t || !t.offsetParent) return null; t.click(); document.querySelectorAll("details").forEach((d) => { d.open = true; }); return (t.innerText || "").trim().slice(0, 30); }, k);
+          if (label == null) continue;
+          await pg.waitForTimeout(350);
+        }
+        const found = await pg.evaluate(AUDIT, { SCROLLERS });
+        found.forEach((f) => problems.push(`${p} at ${w}px${label ? ` (tab "${label}")` : ""}: ${f}`));
+      }
+
     }
     await ctx.close();
   }

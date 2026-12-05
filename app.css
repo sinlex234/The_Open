@@ -411,10 +411,12 @@ table.t td small{display:block;color:var(--ink-3);font-size:0.75rem;font-family:
 .thesis{display:grid;gap:0.75rem;margin-top:0.75rem}
 .th-sec h4{margin:0 0 0.25rem;font:500 0.6875rem var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3)}
 .th-sec p{margin:0;font-size:0.8438rem;line-height:1.6;color:var(--ink-2)}
-.th-cases{display:grid;grid-template-columns:1fr 1fr;gap:0.625rem}
+.th-cases{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:0.625rem}
+.th-cases > *,.thesis > *,.mgrid > *{min-width:0}
+.thesis p,.thesis li,.tok{overflow-wrap:break-word}
 .th-cases .th-sec{background:var(--panel-2);border-radius:var(--r-sm);padding:0.625rem 0.75rem}
 .th-sec.bull h4{color:var(--up)} .th-sec.bear h4{color:var(--down)}
-.th-list{margin:0;padding-left:1rem;display:grid;gap:0.3125rem;font-size:0.8125rem;line-height:1.5;color:var(--ink-2)}
+.mt-list{margin:0;padding-left:1rem;display:grid;gap:0.3125rem;font-size:0.8125rem;line-height:1.5;color:var(--ink-2)}
 .thesis .tnews{border-top:none;padding-top:0}
 @media (max-width:640px){.th-cases{grid-template-columns:1fr}.mgrid{grid-template-columns:1fr}}
 
@@ -2264,3 +2266,35 @@ html{scroll-behavior:smooth}
 .rp-fine{margin:0.75rem 0 0;line-height:1.5}
 @media (max-width:640px){.rp{padding-top:0.5rem}.rp-top{padding:0.875rem 1rem 0.25rem}.rp-body{padding:0.25rem 1rem 1rem}.rp-svg{height:11rem}}
 @media (max-width:640px){.rp-t{min-width:0}.rp-t th:nth-child(5),.rp-t td:nth-child(5){display:none}.rp-t td,.rp-t th{padding:0.5rem 0.375rem}.rp-tx{font-size:18px}}
+
+/* ---------- Dec 4 layout sweep: nothing spills out of its box at any width ---------- */
+/* movers and "strongest to weakest" rows: the value column takes what it needs, the name and bar shrink */
+.gb{grid-template-columns:minmax(3.5rem,9.375rem) minmax(1.5rem,1fr) max-content}
+@media (max-width:1100px){.gb{grid-template-columns:minmax(3.5rem,6rem) minmax(1.5rem,1fr) max-content}}
+@media (max-width:640px){.gb{grid-template-columns:minmax(3.5rem,5rem) minmax(1.5rem,1fr) max-content}}
+.gb > *{min-width:0}
+/* earnings numbers wrap instead of running past the card */
+.ce-card .rel-nums{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0.625rem 0.75rem}
+/* levels: the write-up and the ladder sit side by side only when there's room for both */
+.leader{display:flex;flex-wrap:wrap;align-items:flex-start}
+.leader > :first-child{flex:1 1 15rem;min-width:0}
+.leader > :last-child:not(:first-child){flex:1 1 15rem;max-width:22rem;min-width:0}
+.leader-h > *{min-width:0}
+/* session cards, crowd rows, surprise meter, release buttons, what-if switch */
+.rc h4{flex-wrap:wrap}
+.cw-side > *,.cw-vs > *{min-width:0}
+.cw-side small{overflow-wrap:anywhere}
+.smt-row{grid-template-columns:minmax(0,auto) minmax(3rem,9rem) minmax(0,1fr)}
+.ff-e{min-width:0}
+.ff-e .ls-btn{white-space:normal;max-width:100%}
+.ev.mini .ev-res{grid-column:3;display:flex;flex-wrap:wrap;align-items:center;gap:0.25rem 0.375rem}
+.ev.mini .ev-res .smt-chip{margin-left:0}
+@media (max-width:480px){.wi-seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%}.wi-seg button{padding:0.4375rem 0.25rem;text-align:center}}
+.qgrid{grid-template-columns:repeat(auto-fill,minmax(min(100%,11.25rem),1fr))}
+.qcell > *{min-width:0}
+.qcell small{overflow-wrap:anywhere}
+.ev .nm{min-width:0;overflow-wrap:anywhere}
+/* two side-by-side boxes inside a narrow column stack instead of squeezing to ~160px each */
+.t-left,.t-more-below{container-type:inline-size}
+@container (max-width:40rem){.grid2{grid-template-columns:minmax(0,1fr)}}
+.qcell .r{flex-shrink:0;min-width:max-content}
