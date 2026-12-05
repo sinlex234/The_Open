@@ -60,21 +60,44 @@ const cache = new Map();
 // what the page on screen asked for: the 1-minute refresh only throws these away, so data loaded ahead for the
 // other tabs stays ready
 const pageKeys = new Set();
-function api(path, maxAgeMs = 90e3, { free = false, ahead = false } = {}) {
-  const key = (free ? 'free:' : '') + path;
-  if (!ahead) pageKeys.add(key);
-  const hit = cache.get(key);
-  if (hit && Date.now() - hit.t < maxAgeMs) return hit.p;
+function apiFetch(path, free) {
   const planRoute = !free && isPaid() && /^(desk|brief|explain|memedesk|recap)\b/.test(path);
-  const p = (planRoute ? authToken() : Promise.resolve(null)).then(tok => fetch('/api/data?fn=' + path.replace('?', '&') + (tok ? '&plan=' + plan.tier : ''), tok ? { headers: { Authorization: 'Bearer ' + tok } } : undefined)).then(async r => {
+  return (planRoute ? authToken() : Promise.resolve(null)).then(tok => fetch('/api/data?fn=' + path.replace('?', '&') + (tok ? '&plan=' + plan.tier : ''), tok ? { headers: { Authorization: 'Bearer ' + tok } } : undefined)).then(async r => {
     const j = await r.json().catch(() => ({}));
     if (r.status === 404) throw new Error('the data service isn’t reachable');
     if (!r.ok || j.error) throw new Error(j.error || 'request failed, ' + r.status);
     return j;
   });
-  cache.set(key, { t: Date.now(), p });
-  p.catch(() => cache.delete(key));
+}
+// Dec 5: data loaded earlier (up to 15 minutes ago) shows straight away while a fresh copy loads in the background,
+// so a tab never sits on a loading bar because its data turned a minute and a half old. When the fresh copy arrives
+// the page on screen redraws itself (the same quiet redraw the 1-minute refresh does).
+const STALE_OK = 15 * 60e3;
+function api(path, maxAgeMs = 90e3, { free = false, ahead = false } = {}) {
+  const key = (free ? 'free:' : '') + path;
+  if (!ahead) pageKeys.add(key);
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.t < maxAgeMs) return hit.p;
+  if (hit && hit.ok && Date.now() - hit.t < STALE_OK) {
+    if (!hit.next) {
+      hit.next = apiFetch(path, free).then(j => {
+        if (cache.get(key) === hit) cache.set(key, { t: Date.now(), p: Promise.resolve(j), ok: true });
+        if (pageKeys.has(key)) redrawSoon();
+        return j;
+      }, e => { hit.next = null; throw e; });
+      hit.next.catch(() => {});
+    }
+    return ahead ? hit.next : hit.p;
+  }
+  const p = apiFetch(path, free), ent = { t: Date.now(), p };
+  cache.set(key, ent);
+  p.then(() => { ent.ok = true; }, () => { if (cache.get(key) === ent) cache.delete(key); });
   return p;
+}
+let redrawT = 0;
+function redrawSoon() {
+  clearTimeout(redrawT);
+  redrawT = setTimeout(() => { if (started && !bootFills && document.visibilityState === 'visible' && !document.body.classList.contains('locked')) route(true); }, 700);
 }
 // Paid readers get an AI-written version of some data, which can take 15+ seconds. Show the shared (instant)
 // version first and hand back the AI one to swap in when it's ready. Free readers just get the one request.
@@ -2973,7 +2996,9 @@ addEventListener('open:plan', () => {
   if (!started) return;
   orderTabs();
   if (planKey() === shownPlan) return;
-  if (plan.tier !== shownPlan.split(':')[0]) cache.clear();
+  // only the plan's own data (AI desks, replays) is thrown away: news, prices and the calendar are the same for
+  // every plan, and clearing them made every tab load again right after the loading screen
+  if (plan.tier !== shownPlan.split(':')[0]) { [...cache.keys()].filter(k => /^(desk|brief|explain|memedesk|recap)\b/.test(k)).forEach(k => cache.delete(k)); route(); preloadEverything(); return; }
   route();
 });
 
@@ -3816,7 +3841,16 @@ function preloadEverything() {
     const inst = recapInstruments(el)[0];
     return inst ? 'recap?' + new URLSearchParams({ i: inst, from: ss.from, to: ss.to, st, fu }).toString() : null;
   }).filter((k, i, a) => k && a.indexOf(k) === i);
-  return [...everyRoute().map(([path, ttl, opt]) => api(path, ttl, { ...(opt || {}), ahead: true }).then(() => {}, () => {})),
+  // the briefing's own day plans name their strategies, and its "your plan, replayed" card asks with exactly those,
+  // so once each briefing arrives its replays are loaded too (the loading screen waits for them as well)
+  const dayplanReplays = d => Promise.all((d && d.dayplan || []).map(p => {
+    const ss = daySession(p.market), st = (p.plans || []).map(x => x.strategy).join(',');
+    const el = { dataset: { mk: p.market, tk: p.timing || 'NQ', from: ss.from, to: ss.to, st } };
+    const fu = st.split(',').filter(Boolean).map(sid => { const f = followUps(p.market, sid); return f.length ? `${sid}:${f.join('.')}` : ''; }).filter(Boolean).join(';');
+    const inst = recapInstruments(el)[0];
+    return inst ? api('recap?' + new URLSearchParams({ i: inst, from: ss.from, to: ss.to, st, fu }).toString(), 10 * 60e3, { ahead: true }).catch(() => {}) : null;
+  }));
+  return [...everyRoute().map(([path, ttl, opt]) => api(path, ttl, { ...(opt || {}), ahead: true }).then(d => /^desk\?/.test(path) ? dayplanReplays(d) : null).then(() => {}, () => {})),
     ...plans.map(k => api(k, 10 * 60e3, { ahead: true }).then(() => {}, () => {})), ...days.map(d => ffDayResults(d).then(() => {}, () => {}))];
 }
 // After that, every 2 minutes in the background, one at a time when the browser is idle
@@ -4288,7 +4322,7 @@ function minuteRefresh() {
   setTimeout(minuteRefresh, 60e3 - Date.now() % 60e3 + 1500);
   if (!started || document.visibilityState !== 'visible' || document.body.classList.contains('locked')) return;
   pageKeys.forEach(k => cache.delete(k)); pageKeys.clear(); mountStrip(); lastRefresh = Date.now();
-  api('calendar').then(d => { calendarCache = d.events; }).catch(() => {});
+  api('calendar', 60e3, { ahead: true }).then(d => { calendarCache = d.events; }).catch(() => {});
   route(true);
   setTimeout(() => prefetchAll(), 3000);
 }
