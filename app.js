@@ -2869,9 +2869,10 @@ PAGES.scorecard = () => {
       ${Object.keys(d.byMarket).length ? `<div class="sc-mk">${Object.entries(d.byMarket).map(([k, t]) => `<div class="sc-mrow"><b>${esc(CALL_NAME[k] || k)}</b><span>1 hour: ${hitRate(t) == null ? '—' : hitRate(t) + '%'} <small>(${t.right + t.wrong} graded)</small></span><span></span></div>`).join('')}</div>` : ''}`;
   });
   fill('scGuardB', 'the accuracy check', api('guard', 5 * 60e3), d => {
-    const pct = x => `${Math.round(x.rate * 100)}%`;
+    // one decimal near the 60% bar, so 59.7% never shows as "60%" next to "Paused"
+    const pct = x => { const v = x.rate * 100; return `${Math.abs(v - 60) < 1 ? v.toFixed(1) : Math.round(v)}%`; };
     return `<p class="sc-fine">Every kind of call is checked against a ${Math.round(d.rule.rate * 100)}% bar over the last ${d.rule.days} days. Live read leans only show for a market once they’ve cleared it (${d.rule.min}+ graded). Below it they’re hidden but still tracked, and they come back on their own when the numbers do.</p>
-      <div class="sc-mk">${d.checks.map(c => `<div class="sc-mrow"><b>${esc(c.area)} · ${esc(c.market)}</b><span>${c.n ? `${pct(c)} <small>(${c.right} of ${c.n})</small>` : '<small>Nothing graded yet</small>'}</span>${c.ok ? `<span class="up">${c.area === 'Live read' ? 'Shown' : 'OK'}</span>` : c.area === 'Live read' && c.n < d.rule.min ? `<span class="faint">Hidden: needs ${d.rule.min} graded</span>` : `<span class="down">${c.area === 'Live read' ? 'Paused' : 'Under 60%'}</span>`}</div>`).join('')}</div>${stamp(d)}`;
+      <div class="sc-mk">${d.checks.map(c => `<div class="sc-mrow"><b>${esc(c.area)} · ${esc(c.market)}</b><span>${c.n ? `${pct(c)} <small>(${c.right} of ${c.n})</small>` : '<small>Nothing graded yet</small>'}</span>${c.ok ? `<span class="up">${c.area === 'Live read' ? 'Shown' : 'OK'}</span>` : c.n < d.rule.min ? `<span class="faint">${c.area === 'Live read' ? 'Hidden' : 'Off'}: needs ${d.rule.min} graded</span>` : `<span class="down">${c.area === 'Live read' ? 'Paused' : 'Under 60%'}</span>`}</div>`).join('')}</div>${stamp(d)}`;
   });
   fill('scBody', 'the scorecard', api('calls', 5 * 60e3), d => {
     if (!d.ready) return `<div class="sc-empty"><p><b>The scorecard is being set up.</b> Calls will start showing here once tracking is switched on.</p></div>`;
