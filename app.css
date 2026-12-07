@@ -318,7 +318,9 @@ body.fs-open{overflow:hidden}
 .rc h4{font:600 0.8438rem var(--sans);margin:0 0 0.375rem;display:flex;gap:0.5rem;align-items:baseline}
 .rc h4 span{font-weight:400;color:var(--ink-3);font-size:0.75rem}
 .rc p{margin:0;font-size:0.8438rem;line-height:1.55;color:var(--ink-2)}
-.rc.upcoming p{color:var(--ink-3)}
+.rc.rc-upcoming p{color:var(--ink-3)}
+.rc.rc-live{border-color:var(--acc-line)}
+.rc.rc-live h4 span{color:var(--acc-2)}
 .tl{list-style:none;margin:1rem 0 0;padding:0}
 .tl li{display:grid;grid-template-columns:4.5rem 1fr;gap:0.75rem;padding:0.5625rem 0;border-top:1px solid var(--rule);font-size:0.8438rem}
 .tl .tt{color:var(--ink-3);font:500 0.7812rem var(--mono)}
