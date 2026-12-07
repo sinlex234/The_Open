@@ -572,23 +572,23 @@ function crowdInner(key, t, r) {
       const cdir = n >= 3 && tot.up !== tot.down ? (tot.up > tot.down ? 'up' : 'down') : null;
       const bot = done && r.bot && r.bot[mk] && !r.bot[mk].hidden ? r.bot[mk] : null, mine = CROWD.mine[cwId(key, mk)];
       return `<div class="cw-vs"><span class="cw-mk">${CW_NAME[mk]}</span>
-        <span class="cw-side"><small>Readers · before the number</small>${cdir ? `<span class="pill ${cdir}">${cwDir(cdir)} ${cwPct(tot, cdir)}%</span> <span class="faint">${n} calls</span>` : `<span class="faint">${n ? (tot.up === tot.down ? `Split ${tot.up}–${tot.down}` : `${n} call${n === 1 ? '' : 's'}, too few to count`) : 'No calls'}</span>`}</span>
+        <span class="cw-side"><small>Readers · before the number</small>${cdir ? `<span class="pill ${cdir}">${cwDir(cdir)} ${cwPct(tot, cdir)}%</span> <span class="faint">${n} guesses</span>` : `<span class="faint">${n ? (tot.up === tot.down ? `Split ${tot.up}–${tot.down}` : `${n} call${n === 1 ? '' : 's'}, too few to count`) : 'No guesses'}</span>`}</span>
         <span class="cw-side"><small>The site · after the number</small>${bot ? `<span class="pill ${bot.dir}">${cwDir(bot.dir)}</span>${bot.how === 'react' ? ' <span class="faint">followed the first move</span>' : ''}` : `<span class="faint">${done ? 'No lean' : 'Waiting'}</span>`}</span>
-        <span class="cw-side"><small>You</small>${mine ? `<span class="pill ${mine}">${cwDir(mine)}</span>` : '<span class="faint">No call</span>'}</span></div>`;
+        <span class="cw-side"><small>You</small>${mine ? `<span class="pill ${mine}">${cwDir(mine)}</span>` : '<span class="faint">No guess</span>'}</span></div>`;
     }).join('');
-    return `<p class="cw-q"><b>Crowd vs the bot</b>${done ? '' : ' <span class="faint">· calls are locked, waiting for the number</span>'}</p>${rows}
-      <p class="cw-fine">Everyone is graded on the same thing: where the market is an hour after the release, from the price at the release. The crowd needs 3+ calls. ${plan.admin ? 'Results land on the <a href="/scorecard">Scorecard</a>.' : ''}</p>`;
+    return `<p class="cw-q"><b>Crowd vs the site</b>${done ? '' : ' <span class="faint">· guesses are locked, waiting for the number</span>'}</p>${rows}
+      <p class="cw-fine">Everyone is graded on the same thing: where the market is an hour after the release, from the price at the release. The crowd needs 3+ guesses. ${plan.admin ? 'Results land on the <a href="/scorecard">Scorecard</a>.' : ''}</p>`;
   }
   const voted = mks.some(mk => CROWD.mine[cwId(key, mk)]);
   const rows = mks.map(mk => {
     const mine = CROWD.mine[cwId(key, mk)];
     return `<div class="cw-row"><span class="cw-mk">${CW_NAME[mk]}</span>
-      <span class="cw-btns" role="group" aria-label="Your call for ${CW_NAME[mk]}">${['up', 'down'].map(d => `<button type="button" class="cw-b ${d}${mine === d ? ' on' : ''}" data-cv="${d}" data-mk="${mk}" aria-pressed="${mine === d}">${cwDir(d)}</button>`).join('')}</span>
+      <span class="cw-btns" role="group" aria-label="Your guess for ${CW_NAME[mk]}">${['up', 'down'].map(d => `<button type="button" class="cw-b ${d}${mine === d ? ' on' : ''}" data-cv="${d}" data-mk="${mk}" aria-pressed="${mine === d}">${cwDir(d)}</button>`).join('')}</span>
       ${mine ? cwSplit((CROWD.tally[key] || {})[mk]) : ''}</div>`;
   }).join('');
   const err = CROWD.err[key];
-  return `<p class="cw-q"><b>Your call</b> Where is ${mks.map(m => CW_NAME[m]).join(' / ')} an hour after the number?</p>${rows}
-    <p class="cw-fine">${err ? `<span class="cw-err">${esc(err)}</span> ` : ''}${signedIn() ? (voted ? 'Locked in when the number comes out; you can change it until then. The site makes its own call after the number, and you’re both graded an hour later.' : 'Make your call to see what other readers think. The site calls it after the number; can the crowd beat it before?') : 'Sign in to make your call.'}</p>`;
+  return `<p class="cw-q"><b>Your guess</b> Where is ${mks.map(m => CW_NAME[m]).join(' / ')} an hour after the number?</p>${rows}
+    <p class="cw-fine">${err ? `<span class="cw-err">${esc(err)}</span> ` : ''}${signedIn() ? (voted ? 'Locked in when the number comes out; you can change it until then. The site shows its own lean after the number, and you’re both graded an hour later.' : 'Make your guess to see what other readers think. The site shows its lean after the number. Can the crowd beat it?') : 'Sign in to make your guess.'}</p>`;
 }
 const cwRes = key => CROWD.res[key] || results.map[key] || null;
 function crowdHTML(e, res) {
@@ -633,7 +633,7 @@ new MutationObserver(ms => { if (ms.some(m => [...m.addedNodes].some(n => n.node
 async function crowdVote(b) {
   const box = b.closest('[data-cw]'); if (!box) return;
   const key = box.dataset.cw, t = +box.dataset.t, mk = b.dataset.mk, dir = b.dataset.cv, id = cwId(key, mk);
-  if (!signedIn()) { CROWD.err[key] = 'Sign in to make your call.'; return crowdPaint(key); }
+  if (!signedIn()) { CROWD.err[key] = 'Sign in to make your guess.'; return crowdPaint(key); }
   if (Date.now() >= t) return crowdPaint(key);
   const prev = CROWD.mine[id]; if (prev === dir) return;
   CROWD.mine[id] = dir; delete CROWD.err[key]; crowdPaint(key);
@@ -2460,7 +2460,9 @@ function histHTML(d, fc, act) {
   if (a != null && Math.abs(bars[bars.length - 1].v - a) > 1e-9 && bars.length) bars.push({ v: a, t: act, lab: 'Now', now: true });
   const all = bars.map(b => b.v).concat(f != null ? [f] : []);
   const lo = Math.min(0, ...all), hi = Math.max(0, ...all), span = (hi - lo) || 1;
-  const n = bars.length + (f != null ? 1 : 0), W = 300, H = 96, top = 14, bot = 18, gap = 3;
+  // a value printed under a below-zero bar needs its own room, or it lands on the date labels (Dec 7)
+  const negLab = bars[bars.length - 1].v < 0 || (f != null && f < 0);
+  const n = bars.length + (f != null ? 1 : 0), W = 300, H = negLab ? 110 : 96, top = 14, bot = negLab ? 32 : 18, gap = 3;
   const bw = (W - gap * (n - 1)) / n, y = v => top + (hi - v) / span * (H - top - bot), y0 = y(0);
   let svg = '';
   bars.forEach((b, i) => {

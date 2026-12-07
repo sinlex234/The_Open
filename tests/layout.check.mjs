@@ -89,6 +89,14 @@ const AUDIT = ({ SCROLLERS }) => {
           const words = (el.innerText || "").trim().length;
           if (boxed && words > 25 && R.width < 48 && R.width > 0 && el.children.length) out.push(`squeezed: "${name(el)}" is only ${Math.round(R.width)}px wide`);
           if (boxed && cs.overflowY === "visible" && el.children.length && el.scrollHeight > el.clientHeight + 6 && el.clientHeight > 0 && !/(absolute|fixed)/.test(cs.position)) out.push(`content spills out of the bottom of "${name(el)}"`);
+          // Dec 6: a line of text sitting right against the box above it (the "For you" line under the crowd box)
+          const prev = el.previousElementSibling;
+          if (!boxed && /^(P|LI|H3|H4|DIV|SPAN)$/.test(el.tagName) && (el.innerText || "").trim().length > 10 && prev && vis(prev) && !/(absolute|fixed)/.test(cs.position) && getComputedStyle(el).display !== "inline") {
+            const ps = getComputedStyle(prev), P = prev.getBoundingClientRect();
+            const pBox = (ps.backgroundColor !== "rgba(0, 0, 0, 0)" || (parseFloat(ps.borderBottomWidth) > 0 && parseFloat(ps.borderLeftWidth) > 0 && parseFloat(ps.borderTopWidth) > 0)) && P.height > 30 && P.width > 120; // a real box, not a row divider
+            const gap = R.top - P.bottom;
+            if (pBox && prev.tagName !== "SUMMARY" && prev.classList[0] !== el.classList[0] && gap >= -1 && gap < 6 && R.left < P.right && R.right > P.left && !/(inline|table-cell)/.test(ps.display)) out.push(`"${name(el)}" touches the box above it (${Math.round(gap)}px, under .${prev.classList[0] || prev.tagName.toLowerCase()})`);
+          }
         });
         return [...new Set(out)].slice(0, 12);
       };
