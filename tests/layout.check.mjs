@@ -14,7 +14,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
 
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, "..");
-const PORT = 3411, BASE = `http://127.0.0.1:${PORT}`;
+const PORT = +(process.env.LAYOUT_PORT || 3411), BASE = `http://127.0.0.1:${PORT}`;
 const PAGES = ["/", "/news", "/markets", "/heatmaps", "/futures", "/forex", "/crypto", "/memecoins", "/options", "/calendar", "/glossary"]; // /scorecard is admins only (readers get "Page not found")
 const WIDTHS = [[360, 740], [390, 844], [768, 1024], [1024, 768], [1366, 768], [1536, 864], [1920, 1080], [2560, 1440]];
 // to re-check a few pages or sizes quickly: LAYOUT_PAGES=/forex,/calendar LAYOUT_WIDTHS=1024,1366 node tests/layout.check.mjs
@@ -80,6 +80,15 @@ const AUDIT = ({ SCROLLERS }) => {
               if (C.right > B.right - br + 2 || C.left < B.left + bl - 2) { out.push(`spills out of its box: "${name(c)}" (${Math.round(C.width)}px inside "${name(box)}", ${Math.round(B.width - pl - pr - bl - br)}px wide)`); break; }
             }
           }
+        });
+        // squeezed or spilling downward (Dec 6: a session card shrank to a 30px dot and its words ran down the page)
+        document.querySelectorAll("main *").forEach((el) => {
+          if (!vis(el) || inScroller(el) || el.closest("svg")) return;
+          const cs = getComputedStyle(el), R = el.getBoundingClientRect();
+          const boxed = cs.backgroundColor !== "rgba(0, 0, 0, 0)" || parseFloat(cs.borderTopWidth) > 0;
+          const words = (el.innerText || "").trim().length;
+          if (boxed && words > 25 && R.width < 48 && R.width > 0 && el.children.length) out.push(`squeezed: "${name(el)}" is only ${Math.round(R.width)}px wide`);
+          if (boxed && cs.overflowY === "visible" && el.children.length && el.scrollHeight > el.clientHeight + 6 && el.clientHeight > 0 && !/(absolute|fixed)/.test(cs.position)) out.push(`content spills out of the bottom of "${name(el)}"`);
         });
         return [...new Set(out)].slice(0, 12);
       };

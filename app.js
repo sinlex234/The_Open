@@ -1525,7 +1525,7 @@ function mountComingUp() {
     const pulse = document.getElementById('pulseBlock'), sess = document.getElementById('sessBlock');
     const items = () => [...box.querySelectorAll('.cu-list li')];
     const beside = () => pulse && !pulse.hidden && sess && Math.abs(pulse.getBoundingClientRect().top - sess.getBoundingClientRect().top) < 4;
-    keepFitted('cu', () => { if (!beside()) items().forEach((x, i) => { x.hidden = i >= 5; }); else fitTo(items(), pulse, 2); }, pulse);
+    keepFitted('cu', () => { if (!beside()) { items().forEach((x, i) => { x.hidden = i >= 3; }); box.hidden = false; return; } box.hidden = false; fitTo(items(), pulse, 0); box.hidden = !items().some(x => !x.hidden); }, pulse);
     box.querySelectorAll('[data-cu-date]').forEach(a => a.onclick = ev => { ev.preventDefault(); CAL.sel = a.dataset.cuDate; CAL.month = monthKey(a.dataset.cuDate); go('/calendar'); });
   }).catch(() => { box.hidden = true; });
 }
@@ -2144,7 +2144,7 @@ PAGES.heatmaps = () => {
   main.querySelectorAll('[data-map]').forEach(b => b.onclick = () => save('map', b.dataset.map));
   // "Try it" shows as many ideas as fit beside "What the map is saying"
   const say = document.getElementById('hmSay'), tries = () => [...main.querySelectorAll('.hm-try-b')];
-  keepFitted('hm', () => { const tr = tries(); if (!say || !tr.length || Math.abs(say.parentElement.getBoundingClientRect().top - tr[0].closest('section').getBoundingClientRect().top) > 4) { tr.forEach(x => { x.hidden = false; }); return; } fitTo(tr, say, 1); }, say);
+  keepFitted('hm', () => { const tr = tries(), hb = main.querySelector('.hm-try'); if (hb) hb.hidden = false; if (!say || !tr.length || Math.abs(say.parentElement.getBoundingClientRect().top - tr[0].closest('section').getBoundingClientRect().top) > 4) { tr.forEach(x => { x.hidden = false; }); return; } fitTo(tr, say, 0); const h = main.querySelector('.hm-try'); if (h) h.hidden = !tr.some(x => !x.hidden); }, say);
   main.querySelectorAll('[data-tf]').forEach(b => b.onclick = () => save('tf', b.dataset.tf));
   const tall = Math.round((innerWidth < 640 ? 460 : 640) * remScale());
   tvWidget('hmMap', h.kind, { ...HM_BASE, ...h.cfg(tf), colorTheme: tvTheme() }, h.id === 'fx' ? Math.round((innerWidth < 640 ? 360 : 460) * remScale()) : tall);
@@ -2187,9 +2187,20 @@ function ladder(table, price, dp, fmt = v => num(v, dp), adr = null) {
   if (!placed) h += `<div class="lrow price"><span>Price now</span><span>${fmt(price)}</span></div>`;
   return `<div class="ladder"><p>Levels traders are watching, highest first. Highlighted levels are close to the price.</p>${h}</div>`;
 }
+// Dec 6: where the price sits inside yesterday's and last week's range, drawn as a bar (from the same levels)
+function rangeGauges(L) {
+  const find = re => (L.table || []).find(r => re.test(r.label));
+  const pairs = [['Yesterday’s range', find(/^yesterday.s low/i), find(/^yesterday.s high/i)], ['Last week’s range', find(/^last week.s low/i), find(/^last week.s high/i)]]
+    .filter(([, lo, hi]) => lo && hi && hi.value > lo.value);
+  if (!pairs.length) return '';
+  return `<div class="rg">${pairs.map(([name, lo, hi]) => {
+    const p = (L.price - lo.value) / (hi.value - lo.value), at = Math.max(0, Math.min(1, p)) * 100;
+    const where = p > 1 ? 'above the top' : p < 0 ? 'below the bottom' : p >= 0.5 ? `${Math.round(p * 100)}% of the way up, the pricier half` : `${Math.round(p * 100)}% of the way up, the cheaper half`;
+    return `<div class="rg-row"><div class="rg-h"><b>${name}</b><span>Price is ${where}</span></div><div class="rg-bar" role="img" aria-label="${esc(name)}: price is ${esc(where)}"><i style="left:${at.toFixed(1)}%"></i><span class="rg-mid"></span></div></div>`; }).join('')}</div>`;
+}
 function leaderBlock(L, fmt) {
   return `<article class="leader"><div><div class="leader-h"><h3>${esc(L.name)}</h3><span class="big">${fmt ? fmt(L.price) : num(L.price, L.dp)}</span>${chg(L.changePct)}</div>
-    <ul class="notes">${L.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></div>${ladder(L.table, L.price, L.dp, fmt, L.levels && L.levels.adr)}</article>`;
+    <ul class="notes">${L.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>${rangeGauges(L)}</div>${ladder(L.table, L.price, L.dp, fmt, L.levels && L.levels.adr)}</article>`;
 }
 const RECAP_NAMES = { NQ: 'Nasdaq futures', ES: 'S&P futures', EURUSD: 'EUR/USD', GBPUSD: 'GBP/USD', USDJPY: 'USD/JPY', GOLD: 'Gold', BTC: 'Bitcoin' };
 function recapHTML(d) {
@@ -3082,12 +3093,12 @@ addEventListener('open:plan', () => {
 });
 
 // Today: keep the right column in view while the (longer) left column scrolls
+// Dec 6: both columns are sticky, so whichever is shorter follows the page instead of leaving an empty stretch
 function stickRight() {
-  const r = document.querySelector('.front3 .t-right');
-  if (!r) return;
-  if (innerWidth < 981) { r.style.top = ''; return; }
+  const cols = document.querySelectorAll('.front3>.t-right, .front3>.t-left');
+  if (!cols.length) return;
   const head = (document.querySelector('.mast') || { offsetHeight: 0 }).offsetHeight || 0;
-  r.style.top = Math.min(head + 16, innerHeight - r.offsetHeight - 16) + 'px';
+  cols.forEach(c => { c.style.top = innerWidth < 981 ? '' : Math.min(head + 16, innerHeight - c.offsetHeight - 16) + 'px'; });
 }
 addEventListener('resize', stickRight);
 setInterval(() => { if (document.visibilityState === 'visible') stickRight(); }, 1500);

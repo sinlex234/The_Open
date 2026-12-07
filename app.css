@@ -1523,7 +1523,7 @@ table.codes td:last-child{text-align:right!important}
 .dp-tl .dp-tx{grid-column:1/-1}
 
 /* Today: right column stays in view instead of leaving a blank side */
-@media (min-width:981px){.front3>.t-right{position:sticky;align-self:start}}
+@media (min-width:981px){.front3>.t-right,.front3>.t-left{position:sticky;align-self:start}}
 .t-right .tn-today{margin:0}
 
 /* ---------- Profile & badges ---------- */
@@ -2313,9 +2313,9 @@ html{scroll-behavior:smooth}
 
 /* ---------- Dec 6: no empty gaps ---------- */
 /* a lone card (or two) stretches across its row instead of leaving empty slots beside it */
-.outlook{grid-template-columns:repeat(auto-fit,minmax(18.75rem,1fr))}
-.t-left .outlook,.t-more-below .outlook{grid-template-columns:repeat(auto-fit,minmax(15rem,1fr))}
-.plays{grid-template-columns:repeat(auto-fit,minmax(21.25rem,1fr))}
+.outlook{grid-template-columns:repeat(auto-fit,minmax(min(18.75rem,100%),1fr))}
+.t-left .outlook,.t-more-below .outlook{grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr))}
+.plays{grid-template-columns:repeat(auto-fit,minmax(min(21.25rem,100%),1fr))}
 .outlook:has(>:only-child),.plays:has(>:only-child),.mgrid:has(>:only-child){grid-template-columns:minmax(0,1fr)!important}
 /* a wide card lays its parts side by side rather than in one long thin column */
 .ol,.play{container-type:inline-size}
@@ -2376,3 +2376,11 @@ html{scroll-behavior:smooth}
 .ssc-tog[aria-expanded="true"]{color:var(--ink-2)}
 .ssc.ssc-min .brow,.ssc.ssc-min .ssc-bar{display:none}
 .ssc.ssc-min{padding-bottom:0.75rem}
+/* Levels: where price sits inside yesterday's and last week's range */
+.rg{display:grid;gap:0.875rem;margin-top:1.125rem;padding-top:1rem;border-top:1px solid var(--rule)}
+.rg-h{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0.25rem 0.75rem;font-size:0.8125rem;color:var(--ink-3);margin-bottom:0.4375rem}
+.rg-h b{color:var(--ink-2);font-weight:600}
+.rg-bar{position:relative;height:0.375rem;border-radius:0.375rem;background:linear-gradient(90deg,color-mix(in srgb,var(--up) 35%,transparent),var(--panel-3) 50%,color-mix(in srgb,var(--down) 35%,transparent))}
+.rg-mid{position:absolute;left:50%;top:-0.1875rem;bottom:-0.1875rem;width:1px;background:var(--rule-2)}
+.rg-bar i{position:absolute;top:50%;width:0.75rem;height:0.75rem;border-radius:50%;background:var(--ink);border:2px solid var(--bg);transform:translate(-50%,-50%);box-shadow:0 0 0 1px var(--ink-3)}
+.hm-try[hidden]{display:none}
