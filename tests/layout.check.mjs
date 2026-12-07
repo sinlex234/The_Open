@@ -145,6 +145,18 @@ const GAPS = () => {
       }
     }
   });
+  // 4. (Dec 7) a big empty band between two stacked blocks: margins and gaps piling up
+  document.querySelectorAll("main, main *").forEach((box) => {
+    const cs = getComputedStyle(box);
+    if (box.tagName !== "MAIN" && (!vis(box) || skip(box))) return;
+    if (/(flex|grid)/.test(cs.display) && cs.flexDirection !== "column") return;
+    const kids = [...box.children].filter((k) => flow(k) && getComputedStyle(k).display !== "inline");
+    for (let i = 1; i < kids.length; i++) {
+      if (/flex/.test(cs.display) && parseFloat(getComputedStyle(kids[i]).marginTop) > 40) continue; // a footer pinned to the bottom of an equal-height card (margin-top: auto)
+      const A = kids[i - 1].getBoundingClientRect(), B = kids[i].getBoundingClientRect(), g = B.top - A.bottom;
+      if (g > 40 && B.top >= A.bottom) out.push(`${Math.round(g)}px of empty space between "${name(kids[i - 1])}" and "${name(kids[i])}"`);
+    }
+  });
   return [...new Set(out)].slice(0, 12);
 };
 const browser = await chromium.launch();

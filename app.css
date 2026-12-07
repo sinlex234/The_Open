@@ -2486,3 +2486,18 @@ button.eff-b{border:1px solid transparent}
 
 /* Dec 7: text never sits right against the box above it */
 .ff-earn+*{margin-top:0.75rem}
+
+/* ---------- Dec 7: blocks sit closer together ----------
+   One spacing between stacked blocks (the column gap), with no extra margins piling on top of it. */
+.t-left,.t-right{gap:1.125rem}
+.front3{column-gap:1.5rem}
+.t-left>*,.t-right>*{margin-top:0;margin-bottom:0}
+.newsroom{gap:1.25rem}
+.block{margin-top:1.5rem}
+.ce{margin-bottom:1.25rem}
+.tn-cal{margin-bottom:1.25rem}
+.page-intro{margin-bottom:1rem}
+#guide{margin-bottom:1rem}
+.mood{margin-bottom:1rem}
+.front3+.th-below,.front3~.t-more,.mv-strip+.t-more{margin-top:1.125rem}
+main{padding-top:1.375rem}
