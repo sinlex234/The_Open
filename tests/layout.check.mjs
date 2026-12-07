@@ -83,6 +83,53 @@ const AUDIT = ({ SCROLLERS }) => {
         });
         return [...new Set(out)].slice(0, 12);
       };
+// Empty gaps (Dec 6): a card left alone with a big empty stretch beside it, a box much narrower than the column it
+// sits in with nothing next to it, or a column that ends far above the one next to it. Each looks broken.
+const GAPS = () => {
+  const out = [], MIN = 200;
+  const vis = (el) => { const r = el.getBoundingClientRect(), cs = getComputedStyle(el); return r.width > 0 && r.height > 0 && cs.visibility !== "hidden" && cs.display !== "none" && !el.closest("[hidden]"); };
+  const name = (el) => (el.querySelector("h1,h2,h3,.sec,b") || el).innerText.trim().split("\n")[0].slice(0, 40) || el.className;
+  const flow = (el) => { const cs = getComputedStyle(el); return vis(el) && !/(absolute|fixed)/.test(cs.position) && cs.float === "none" && !["SCRIPT", "STYLE", "BR"].includes(el.tagName); };
+  const boxy = (el) => { const cs = getComputedStyle(el); return cs.backgroundColor !== "rgba(0, 0, 0, 0)" || parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderLeftWidth) > 0; };
+  const inner = (el) => { const r = el.getBoundingClientRect(), cs = getComputedStyle(el); return { l: r.left + (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.borderLeftWidth) || 0), r: r.right - (parseFloat(cs.paddingRight) || 0) - (parseFloat(cs.borderRightWidth) || 0), t: r.top, b: r.bottom - (parseFloat(cs.paddingBottom) || 0) }; };
+  const skip = (el) => el.closest(".strip, .tv, .tvbox, .tvw, iframe, svg, .chips, .nav, .tabs, table, .modal, .pop, [role=dialog], .tn-strip, .th-row");
+  const cards = new Set();
+  document.querySelectorAll("main *").forEach((box) => {
+    if (!vis(box) || skip(box)) return;
+    const cs = getComputedStyle(box), B = inner(box), W = B.r - B.l;
+    const kids = [...box.children].filter(flow);
+    // 1. the first row of a grid (or wrapping row) of cards ends with a big empty stretch
+    if ((cs.display.includes("grid") || (cs.display.includes("flex") && cs.flexWrap === "wrap")) && kids.length) {
+      const top = Math.min(...kids.map((k) => k.getBoundingClientRect().top));
+      const row = kids.filter((k) => Math.abs(k.getBoundingClientRect().top - top) < 4);
+      const right = Math.max(...row.map((k) => k.getBoundingClientRect().right));
+      if (row.every((k) => k.getBoundingClientRect().height >= 80 && boxy(k)) && B.r - right >= MIN && B.r - right >= 0.3 * W) { out.push(`card${row.length > 1 ? "s" : ""} leave ${Math.round(B.r - right)}px empty beside them in "${name(box)}"`); row.forEach((k) => cards.add(k)); }
+    }
+    // 2. a box much narrower than its column, with nothing beside it
+    if (!/(flex|grid)/.test(cs.display) || cs.flexDirection === "column") kids.forEach((k) => {
+      if (cards.has(k) || !boxy(k) || skip(k)) return;
+      const K = k.getBoundingClientRect();
+      if (K.height < 80 || K.width < 120) return;
+      const free = B.r - K.right;
+      if (free < MIN || free < 0.3 * W) return;
+      const beside = kids.some((o) => o !== k && o.getBoundingClientRect().left >= K.right - 2 && o.getBoundingClientRect().top < K.bottom && o.getBoundingClientRect().bottom > K.top);
+      if (!beside) out.push(`"${name(k)}" is ${Math.round(K.width)}px wide in a ${Math.round(W)}px column, leaving ${Math.round(free)}px empty beside it`);
+    });
+    // 3. side-by-side columns: one ends far above the others
+    if (/(flex|grid)/.test(cs.display) && cs.flexDirection !== "column" && kids.length > 1 && box.getBoundingClientRect().height > 400) {
+      // a sticky column follows the page as it scrolls, so it never leaves a hole
+      const cols = kids.filter((k) => k.getBoundingClientRect().width >= 200);
+      const sticky = (k) => getComputedStyle(k).position === "sticky";
+      const tops = cols.map((k) => k.getBoundingClientRect().top);
+      if (cols.length > 1 && Math.max(...tops) - Math.min(...tops) < 4) {
+        const ends = cols.map((k) => { const ch = [...k.children].filter(flow); return ch.length ? Math.max(...ch.map((c) => c.getBoundingClientRect().bottom)) : k.getBoundingClientRect().bottom; });
+        const low = Math.max(...ends);
+        cols.forEach((k, i) => { if (sticky(k)) return; const gap = low - ends[i]; if (gap >= 320 && gap >= 0.25 * (low - tops[i])) out.push(`column "${name(k)}" ends ${Math.round(gap)}px above the column next to it`); });
+      }
+    }
+  });
+  return [...new Set(out)].slice(0, 12);
+};
 const browser = await chromium.launch();
 const problems = [];
 try {
@@ -112,7 +159,8 @@ try {
           if (label == null) continue;
           await pg.waitForTimeout(350);
         }
-        const found = await pg.evaluate(AUDIT, { SCROLLERS });
+        const found = process.env.ONLY_GAPS ? [] : await pg.evaluate(AUDIT, { SCROLLERS });
+        if (w >= 1024) found.push(...await pg.evaluate(GAPS));
         found.forEach((f) => problems.push(`${p} at ${w}px${label ? ` (tab "${label}")` : ""}: ${f}`));
       }
 

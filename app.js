@@ -1280,7 +1280,7 @@ function bindTabSets() {
   });
 }
 const nowHTML = (sessKey, pulseKey) => `<div class="now t-now">
-    <section class="now-sec" id="sessBlock"><div class="sec-row"><h2 class="sec">${sessKey ? 'Session' : 'Your sessions'}</h2><span class="faint small">${esc(tzAbbr())}</span></div><div id="sessions" class="ssc-list"${sessKey ? ` data-keys="${sessKey}"` : ''}></div></section>
+    <section class="now-sec" id="sessBlock"><div class="sec-row"><h2 class="sec">${sessKey ? 'Session' : 'Your sessions'}</h2><span class="faint small">${esc(tzAbbr())}</span></div><div id="sessions" class="ssc-list"${sessKey ? ` data-keys="${sessKey}"` : ''}></div><div class="cu" id="comingUp" hidden></div></section>
     <section class="now-sec pulse" id="pulseBlock"><div class="sec-row"><h2 class="sec">Live read</h2><span class="pl-timer" id="pulseNext" aria-live="off">…</span></div><div id="pulse"${pulseKey ? ` data-keys="${pulseKey}"` : ''}>${skel(2)}</div></section>
   </div>`;
 function shellHTML({ left, chartId, sessKey, pulseKey, right = '', noChart = false }) {
@@ -1431,8 +1431,10 @@ function cdText(ms) {
 let sessTimer = null, sessState = {};
 function sessionsHTML(only) {
   const keys = only ? only.split(',') : [...new Set(myMarkets().map(m => SESS_OF[m]).filter(Boolean))];
-  return (keys.length ? keys : ['futures']).map(k => `<article class="ssc" data-sk="${k}">
-      <p class="rel-top"><span class="ssc-dot"></span><span class="ssc-eye"></span></p>
+  // Dec 6: with several markets, only the first card shows its session hours; tap "Hours" on another to open it
+  const list = keys.length ? keys : ['futures'], many = list.length > 1, open = store.get('sscOpen', [list[0]]);
+  return list.map(k => `<article class="ssc${many && !open.includes(k) ? ' ssc-min' : ''}" data-sk="${k}">
+      <p class="rel-top"><span class="ssc-dot"></span><span class="ssc-eye"></span>${many ? `<button type="button" class="ssc-tog" aria-expanded="${open.includes(k)}" data-sscfold="${k}">Hours</button>` : ''}</p>
       <div class="ssc-body"><div class="rel-nums ssc-nums"></div></div>
       <div class="ssc-bar" aria-hidden="true"><i></i></div>
       <div class="brow"><span class="bl">Sessions</span><div class="ssc-pills"></div></div>
@@ -1489,9 +1491,55 @@ function tickSessions() {
   });
 }
 function dayIn(t) { return new Date(t).toLocaleDateString('en-US', { timeZone: TZ }); }
+// Dec 6: under the session card, the next big releases for the reader's markets with a live countdown. It fills the
+// space beside the Live read, and each row opens that day on the calendar.
+// Hide trailing items that would reach below the bottom of the box beside them (min stay shown), so two side-by-side
+// boxes end level instead of one leaving a hole. Re-checked whenever the box beside it changes size.
+function fitTo(items, target, min = 1) {
+  items.forEach(x => { x.hidden = false; });
+  if (!target || !target.isConnected || !target.offsetParent) return;
+  const tb = target.getBoundingClientRect().bottom + 12;
+  for (let i = items.length - 1; i >= min && items[i].getBoundingClientRect().bottom > tb; i--) items[i].hidden = true;
+}
+const fitWatch = new Map();
+function keepFitted(key, run, target) {
+  const old = fitWatch.get(key); if (old) old.disconnect();
+  run();
+  if (!target || !window.ResizeObserver) return;
+  const ro = new ResizeObserver(() => requestAnimationFrame(run));
+  ro.observe(target); fitWatch.set(key, ro);
+}
+function mountComingUp() {
+  const box = document.getElementById('comingUp'); if (!box) return;
+  api('calendar', 10 * 60e3).then(cal => {
+    if (!box.isConnected) return;
+    const list = tnUpcoming(cal.events || [], 8), now = Date.now();
+    if (!list.length) { box.hidden = true; return; }
+    const day = t => dayIn(t) === dayIn(now) ? 'Today' : new Date(t).toLocaleDateString('en-US', { timeZone: TZ, weekday: 'short' });
+    box.innerHTML = `<div class="cu-h"><span>Coming up</span><a href="/calendar">Calendar</a></div><ol class="cu-list">${list.map(e => `<li><a href="/calendar" data-cu-date="${nyParts(e.time).date}" title="Open ${esc(day(e.time))} on the calendar">
+      <span class="cu-when"><b>${esc(day(e.time))}</b> ${fmtTime(e.time)}</span>
+      <span class="cu-name"><i class="ccy">${esc(e.country)}</i>${esc(e.title)}${e.also && e.also.length ? `<small> +${e.also.length} more</small>` : ''}</span>
+      <span class="cu-left" data-cu="${e.time}">${e.time <= now ? 'now' : 'in ' + leftTxt(e.time - now)}</span></a></li>`).join('')}</ol>`;
+    box.hidden = false;
+    // beside the Live read: only as many as fit next to it; stacked (phones, or no Live read): all of them
+    const pulse = document.getElementById('pulseBlock'), sess = document.getElementById('sessBlock');
+    const items = () => [...box.querySelectorAll('.cu-list li')];
+    const beside = () => pulse && !pulse.hidden && sess && Math.abs(pulse.getBoundingClientRect().top - sess.getBoundingClientRect().top) < 4;
+    keepFitted('cu', () => { if (!beside()) items().forEach((x, i) => { x.hidden = i >= 5; }); else fitTo(items(), pulse, 2); }, pulse);
+    box.querySelectorAll('[data-cu-date]').forEach(a => a.onclick = ev => { ev.preventDefault(); CAL.sel = a.dataset.cuDate; CAL.month = monthKey(a.dataset.cuDate); go('/calendar'); });
+  }).catch(() => { box.hidden = true; });
+}
 function mountSessions() {
+  mountComingUp();
   const el = document.getElementById('sessions'); if (!el) return;
-  if (!el.querySelector('.ssc')) { el.innerHTML = sessionsHTML(el.dataset.keys); sessState = {}; }
+  if (!el.querySelector('.ssc')) {
+    el.innerHTML = sessionsHTML(el.dataset.keys); sessState = {};
+    el.querySelectorAll('[data-sscfold]').forEach(b => b.onclick = () => {
+      const card = b.closest('.ssc'), on = card.classList.toggle('ssc-min') === false;
+      b.setAttribute('aria-expanded', on);
+      const open = new Set(store.get('sscOpen', [])); on ? open.add(b.dataset.sscfold) : open.delete(b.dataset.sscfold); store.set('sscOpen', [...open]);
+    });
+  }
   tickSessions();
   if (!sessTimer) sessTimer = setInterval(() => { if (document.visibilityState === 'visible') tickSessions(); }, 1000);
 }
@@ -1625,7 +1673,7 @@ PAGES.today = () => {
       <div class="t-right">
         <section class="hero-chart t-chart"><div class="chart-h"><h2 class="sec">Live chart</h2><div class="chips tight" id="todayChartPick"></div></div><div id="todayChart" class="tvbox"></div></section>
         <div class="now t-now">
-          <section class="now-sec" id="sessBlock"><div class="sec-row"><h2 class="sec">Your sessions</h2><span class="faint small">${esc(tzAbbr())}</span></div><div id="sessions" class="ssc-list"></div></section>
+          <section class="now-sec" id="sessBlock"><div class="sec-row"><h2 class="sec">Your sessions</h2><span class="faint small">${esc(tzAbbr())}</span></div><div id="sessions" class="ssc-list"></div><div class="cu" id="comingUp" hidden></div></section>
           <section class="now-sec pulse" id="pulseBlock"><div class="sec-row"><h2 class="sec">Live read</h2><span class="pl-timer" id="pulseNext" aria-live="off">…</span></div><div id="pulse">${skel(2)}</div></section>
         </div>
         <section class="tn tn-today t-expect" id="todayExpect" hidden></section>
@@ -2023,8 +2071,29 @@ PAGES.markets = () => {
   const mv = api('movers', 2 * 60e3);
   fill('mvIntro', 'summary', mv, x => esc(x.lines.slice(0, 2).join(' ')));
   fill('giants', 'the biggest stocks', mv, x => `<p class="small faint">How many Nasdaq 100 points each of the biggest companies is adding or taking away, based on approximate index weights.</p>` + giantsHTML(x.giants));
-  fill('sectors', 'sectors', mv, x => sectorsHTML(x.sectors));
+  fill('sectors', 'sectors', mv, x => sectorsHTML(x.sectors) + sectorReadHTML(x.sectors));
 };
+// Dec 6: under the sector bars, what they add up to (facts from the bars, in plain words)
+const SAFE_SECTORS = /health|utilit|real estate|everyday|staples/i, GROWTH_SECTORS = /tech|chip|semi|communication|consumer spending|discretionary/i;
+function sectorReadHTML(s) {
+  if (!s || s.length < 4) return '';
+  const up = s.filter(x => x.pct > 0).length, avg = list => list.length ? list.reduce((a, x) => a + x.pct, 0) / list.length : null;
+  const safe = avg(s.filter(x => SAFE_SECTORS.test(x.name))), growth = avg(s.filter(x => GROWTH_SECTORS.test(x.name)));
+  const sorted = [...s].sort((a, b) => b.pct - a.pct), best = sorted[0], worst = sorted[sorted.length - 1];
+  const pct = v => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}%`;
+  let rot = 'No clear rotation: safer and growth sectors are moving about the same.', tone = '';
+  if (safe != null && growth != null && Math.abs(safe - growth) >= 0.5) {
+    rot = safe > growth ? `Safer sectors (${pct(safe)} on average) are beating growth sectors (${pct(growth)}). Money moving into safety like this often shows traders are nervous.` : `Growth sectors (${pct(growth)} on average) are beating safer sectors (${pct(safe)}). Traders are willing to take more risk today.`;
+    tone = safe > growth ? 'down' : 'up';
+  }
+  const share = Math.round(up / s.length * 100);
+  return `<div class="sr">
+    <div class="sr-breadth"><span><b>${up} of ${s.length}</b> sectors are up</span><span class="sr-bar" role="img" aria-label="${share}% of sectors up"><i style="width:${share}%"></i></span></div>
+    <p class="sr-rot ${tone}">${esc(rot)}</p>
+    <p class="sr-gap">Widest gap: <b>${esc(best.name)}</b> <span class="${best.pct >= 0 ? 'up' : 'down'}">${pct(best.pct)}</span> against <b>${esc(worst.name)}</b> <span class="${worst.pct >= 0 ? 'up' : 'down'}">${pct(worst.pct)}</span>.</p>
+    <a class="sr-go" href="/heatmaps">See every company on the heatmap</a>
+  </div>`;
+}
 
 // ---------- Heatmaps ----------
 const HM_TF = [['d', 'Today'], ['w', 'Week'], ['m', 'Month'], ['y', 'This year']];
@@ -2064,10 +2133,18 @@ PAGES.heatmaps = () => {
         <li><b>Index green, most boxes red?</b> Only a few giants are holding it up. Moves like that are fragile and can reverse.</li>
         <li><b>One sector a different color from the rest?</b> Money is rotating. Check the news for that sector.</li>
         <li><b>Everything the same color?</b> A big-picture driver like rates, the dollar or a headline is moving the whole market.</li>
-      </ul></section>
+      </ul>
+      <div class="hm-try"><p class="hm-try-h">Try it</p>${[
+        h.tfFixed || tf === 'w' ? null : ['tf', 'w', 'Switch to the week', 'Is today’s move part of a bigger trend, or a one-day blip?'],
+        pickId === 'crypto' ? ['map', 'ndx', 'Open the Nasdaq 100', 'See which giant companies are moving the index.'] : ['map', 'crypto', 'Open the crypto map', 'Is the whole crypto market moving together?'],
+        pickId === 'fx' ? ['map', 'spx', 'Open the S&P 500', 'See which sectors are leading.'] : ['map', 'fx', 'Open the currency map', 'Which currency is strongest right now?']
+      ].filter(Boolean).map(([k, v, l, why]) => `<button type="button" class="hm-try-b" data-${k}="${v}"><b>${l}</b><span>${why}</span></button>`).join('')}</div></section>
     </div>`)) return;
   const save = (k, v) => { store.set('hm', { ...store.get('hm', {}), map: pickId, tf, [k]: v }); refreshing = false; PAGES.heatmaps(); };
   main.querySelectorAll('[data-map]').forEach(b => b.onclick = () => save('map', b.dataset.map));
+  // "Try it" shows as many ideas as fit beside "What the map is saying"
+  const say = document.getElementById('hmSay'), tries = () => [...main.querySelectorAll('.hm-try-b')];
+  keepFitted('hm', () => { const tr = tries(); if (!say || !tr.length || Math.abs(say.parentElement.getBoundingClientRect().top - tr[0].closest('section').getBoundingClientRect().top) > 4) { tr.forEach(x => { x.hidden = false; }); return; } fitTo(tr, say, 1); }, say);
   main.querySelectorAll('[data-tf]').forEach(b => b.onclick = () => save('tf', b.dataset.tf));
   const tall = Math.round((innerWidth < 640 ? 460 : 640) * remScale());
   tvWidget('hmMap', h.kind, { ...HM_BASE, ...h.cfg(tf), colorTheme: tvTheme() }, h.id === 'fx' ? Math.round((innerWidth < 640 ? 360 : 460) * remScale()) : tall);
@@ -4311,6 +4388,7 @@ setInterval(() => {
   mStatus();
   // keep "Reopens … in 3h 12m" counting down
   main.querySelectorAll('[data-until]').forEach(x => { const t = hmLeft(+x.dataset.until - Date.now()); if (x.textContent !== t) x.textContent = t; });
+  main.querySelectorAll('[data-cu]').forEach(x => { const ms = +x.dataset.cu - Date.now(), t = ms <= 0 ? 'now' : 'in ' + leftTxt(ms); if (x.textContent !== t) x.textContent = t; });
 }, 1000);
 
 // Headlines: check for new stories every 30 seconds on the News page

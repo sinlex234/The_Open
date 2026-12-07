@@ -2308,3 +2308,69 @@ html{scroll-behavior:smooth}
 @container (max-width:24rem){.ssc .brow{grid-template-columns:minmax(0,1fr);gap:0.375rem}}
 .ssc-pills{grid-template-columns:minmax(0,1fr)}
 .ssc-pills .pill{white-space:normal;min-width:0}
+
+/* ---------- Dec 6: no empty gaps ---------- */
+/* a lone card (or two) stretches across its row instead of leaving empty slots beside it */
+.outlook{grid-template-columns:repeat(auto-fit,minmax(18.75rem,1fr))}
+.t-left .outlook,.t-more-below .outlook{grid-template-columns:repeat(auto-fit,minmax(15rem,1fr))}
+.plays{grid-template-columns:repeat(auto-fit,minmax(21.25rem,1fr))}
+.outlook:has(>:only-child),.plays:has(>:only-child),.mgrid:has(>:only-child){grid-template-columns:minmax(0,1fr)!important}
+/* a wide card lays its parts side by side rather than in one long thin column */
+.ol,.play{container-type:inline-size}
+@container (min-width:40rem){
+  .ol .sc{grid-template-columns:repeat(2,minmax(0,1fr));gap:0.5rem}
+  .ol>p{max-width:75ch}
+  .play ol{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:1.75rem}
+}
+/* Session and Live read: the session side grows to match, with the next releases filling it */
+.t-now{align-items:stretch}
+.t-now>#sessBlock{display:flex;flex-direction:column;min-width:0}
+.t-now>#pulseBlock{align-self:start}
+.t-now:has(>.now-sec:only-child),.t-now:has(>#pulseBlock[hidden]){grid-template-columns:minmax(0,1fr)!important}
+.cu{flex:1;margin-top:0.75rem;border:1px solid var(--rule);border-radius:var(--r);background:var(--panel);padding:0.875rem 1rem 0.5rem;display:flex;flex-direction:column;min-height:0}
+.cu-h{display:flex;justify-content:space-between;align-items:baseline;font:500 0.75rem var(--mono);color:var(--ink-3);margin-bottom:0.375rem}
+.cu-h a{color:var(--acc-2);text-decoration:none}
+.cu-h a:hover{text-decoration:underline}
+.cu-list{list-style:none;margin:0;padding:0;display:grid}
+.cu-list li+li{border-top:1px solid var(--rule)}
+.cu-list a{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name left" "when left";gap:0.125rem 0.75rem;padding:0.5625rem 0.375rem;margin:0 -0.375rem;border-radius:var(--r-sm);color:inherit;text-decoration:none;transition:background-color .15s ease}
+.cu-list a:hover,.cu-list a:focus-visible{background:var(--panel-2)}
+.cu-name{grid-area:name;font-size:0.8438rem;line-height:1.4;color:var(--ink);min-width:0;overflow-wrap:break-word}
+.cu-name small{color:var(--ink-3);font-size:0.75rem}
+.cu-name .ccy{font:600 0.6875rem var(--mono);font-style:normal;color:var(--ink-3);margin-right:0.4375rem}
+.cu-when{grid-area:when;font:500 0.75rem var(--mono);color:var(--ink-3)}
+.cu-when b{font-weight:600;color:var(--ink-2)}
+.cu-left{grid-area:left;align-self:center;font:600 0.8125rem var(--mono);color:var(--acc-2);white-space:nowrap}
+/* a full-width session card puts its session list beside the clock */
+.ssc-list{container-type:inline-size}
+@container (min-width:36rem){
+  .now .ssc{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);column-gap:1.75rem;align-items:start}
+  .now .ssc>.rel-top,.now .ssc>.ssc-body,.now .ssc>.ssc-bar{grid-column:1}
+  .now .ssc>.brow{grid-column:2;grid-row:1/span 3;margin-top:0;padding:0 0 0 1.5rem;border-top:none;border-left:1px solid var(--rule)}
+}
+/* Markets: what the sector bars add up to */
+.sr{margin-top:1.25rem;padding-top:1rem;border-top:1px solid var(--rule);display:grid;gap:0.75rem}
+.sr-breadth{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0.875rem;align-items:center;font-size:0.875rem;color:var(--ink-2)}
+.sr-breadth b{color:var(--ink);font-weight:600}
+.sr-bar{height:0.375rem;border-radius:0.375rem;background:color-mix(in srgb,var(--down) 40%,transparent);overflow:hidden}
+.sr-bar i{display:block;height:100%;background:var(--up);border-radius:0.375rem}
+.sr-rot{margin:0;font-size:0.875rem;line-height:1.55;color:var(--ink-2);padding:0.75rem 0.875rem;border-radius:var(--r-sm);background:var(--panel-2);border-left:3px solid var(--rule)}
+.sr-rot.up{border-left-color:var(--up)}.sr-rot.down{border-left-color:var(--down)}
+.sr-gap{margin:0;font-size:0.8438rem;color:var(--ink-3)}
+.sr-gap b{color:var(--ink-2);font-weight:600}
+.sr-go{justify-self:start;font-size:0.8438rem;color:var(--acc-2);text-decoration:none}
+.sr-go:hover{text-decoration:underline}
+/* Heatmaps: quick ways to use the map */
+.hm-try{margin-top:1.125rem;display:grid;gap:0.5rem}
+.hm-try-h{margin:0 0 0.125rem;font:500 0.75rem var(--mono);color:var(--ink-3)}
+.hm-try-b{display:grid;gap:0.125rem;text-align:left;padding:0.6875rem 0.875rem;border:1px solid var(--rule);border-radius:var(--r-sm);background:var(--panel);color:var(--ink-2);font:inherit;font-size:0.8438rem;cursor:pointer;transition:border-color .15s ease,background-color .15s ease,transform .15s ease}
+.hm-try-b b{color:var(--ink);font-weight:600;font-size:0.875rem}
+.hm-try-b:hover{border-color:var(--acc-line);background:var(--panel-2)}
+.hm-try-b:active{transform:translateY(1px)}
+.hm-try-b[hidden],.cu-list li[hidden],.cu[hidden]{display:none}
+/* several session cards: the others fold to one line until "Hours" is tapped */
+.ssc-tog{margin-left:auto;flex:none;font:500 0.75rem var(--sans);color:var(--acc-2);background:none;border:1px solid var(--rule);border-radius:999px;padding:0.1875rem 0.625rem;cursor:pointer;transition:border-color .15s ease,background-color .15s ease}
+.ssc-tog:hover{border-color:var(--acc-line);background:var(--acc-bg)}
+.ssc-tog[aria-expanded="true"]{color:var(--ink-2)}
+.ssc.ssc-min .brow,.ssc.ssc-min .ssc-bar{display:none}
+.ssc.ssc-min{padding-bottom:0.75rem}
