@@ -4098,7 +4098,7 @@ async function usageHTML() {
   const nameOf = f => USAGE_NAME[f] || (f.startsWith('page-') ? ((QS_PAGES.find(([, h]) => h.slice(1) === f.slice(5) || (h === '/' && f === 'page-today')) || [])[0] || f.slice(5).replace(/-/g, ' ').replace(/^./, c => c.toUpperCase())) + ' page' : f);
   return `<div class="us-list">${rows.map(([f, n]) => `<div class="us-row"><span>${esc(nameOf(f))}</span><span class="us-bar"><i style="width:${(n / mx * 100).toFixed(1)}%"></i></span><b>${n.toLocaleString()}</b><small>${(tdy[f] || 0).toLocaleString()} today</small></div>`).join('')}</div><p class="sc-fine">Last 7 days. Each feature counts at most once every 8 seconds per visitor, and nothing about who used it is stored.</p>`;
 }
-const USAGE_NAME = { 'since-chart': 'Price chart behind a headline', save: 'Saved a story', unsave: 'Removed a saved story', 'saved-view': 'Opened saved stories', 'what-if': 'What-if switch', term: 'Market term opened', 'world-row': 'World market row opened', search: 'Quick search opened', 'search-go': 'Quick search result picked', 'timing-slot': 'Timing chart slot picked', 'story-chart': 'Developing story chart dot', 'ai-read': 'AI read', ask: 'Ask the market', replay: 'Release replay opened' };
+const USAGE_NAME = { 'quick-chart': 'Chart pop-up (any)', 'btn-chart-story': 'Chart button on a story', 'btn-chart-lead': 'Main story market chip', 'btn-chart-stock': 'Stock or sector chart (Markets)', 'btn-chart-coin': 'Coin chart (Crypto)', 'btn-chart-dex': 'Memecoin chart', 'btn-chart-other': 'Other chart button', 'btn-strong-weak': 'Strongest vs weakest pair', 'btn-copy-address': 'Copied a memecoin address', 'btn-copy-level': 'Copied a level', 'btn-remind': 'Release reminder', 'btn-gcal': 'Add to Google Calendar', 'btn-hours': 'Session Hours toggle', 'btn-coming-up': 'Coming up release', 'btn-random-term': 'Random term', 'glossary-quiz': 'Glossary quiz', 'btn-top': 'Back to top', 'btn-heatmap-try': 'Heatmap Try it', 'btn-sector-heatmap': 'Sectors to heatmap link', 'btn-pair-chart': 'Pair price to chart', 'key-help': 'Keyboard shortcut list', 'key-number': 'Number key to switch section', 'since-chart': 'Price chart behind a headline', save: 'Saved a story', unsave: 'Removed a saved story', 'saved-view': 'Opened saved stories', 'what-if': 'What-if switch', term: 'Market term opened', 'world-row': 'World market row opened', search: 'Quick search opened', 'search-go': 'Quick search result picked', 'timing-slot': 'Timing chart slot picked', 'story-chart': 'Developing story chart dot', 'ai-read': 'AI read', ask: 'Ask the market', replay: 'Release replay opened' };
 
 // ---------- Release replay: how markets moved the last several times this release came out (history, never a call) ----------
 const REPLAY_RE = [/\bcore pce\b|\bpce\b|personal (income|spending)/i, /\bcore cpi\b|\bcpi\b|consumer price/i, /\bcore ppi\b|\bppi\b|producer price/i, /non-?farm|payroll|unemployment rate|average hourly earnings|employment change/i, /unemployment claims|jobless claims|initial claims/i, /\bretail sales\b/i, /\bgdp\b|gross domestic/i, /jolts|job openings/i, /federal funds rate|fomc statement|fed interest rate|rate decision/i];
@@ -4509,6 +4509,14 @@ function flashNote(el, text, inside = false) {
   n.classList.remove('on'); void n.offsetWidth; n.classList.add('on');
   clearTimeout(n.t); n.t = setTimeout(() => n.classList.remove('on'), 1600);
 }
+// Which of the Dec 6 buttons get used (counted privately, like the rest of the site's clicks)
+document.addEventListener('click', ev => {
+  const el = ev.target.closest && ev.target.closest('[data-qc], [data-qcu], [data-copy], [data-remind], .ev-acts a, .ssc-tog, .cu-list a, #glRand, .sw-go button, .totop, .hm-try-b, .sr-go, [data-tvgo]'); if (!el) return;
+  const f = el.matches('.sw-go button') ? 'btn-strong-weak' : el.matches('[data-qcu]') ? 'btn-chart-dex' : el.closest('.beff') ? 'btn-chart-story' : el.matches('.eff-b') ? 'btn-chart-lead' : el.matches('.gb[data-qc]') ? 'btn-chart-stock' : el.matches('tr[data-qc]') ? 'btn-chart-coin' : el.matches('[data-qc]') ? 'btn-chart-other'
+    : el.matches('[data-copy]') ? (el.dataset.copyname ? 'btn-copy-address' : 'btn-copy-level') : el.matches('[data-remind]') ? 'btn-remind' : el.matches('.ev-acts a') ? 'btn-gcal' : el.matches('.ssc-tog') ? 'btn-hours' : el.matches('.cu-list a') ? 'btn-coming-up'
+    : el.matches('#glRand') ? 'btn-random-term' : el.matches('.totop') ? 'btn-top' : el.matches('.hm-try-b') ? 'btn-heatmap-try' : el.matches('.sr-go') ? 'btn-sector-heatmap' : 'btn-pair-chart';
+  track(f);
+}, true);
 document.addEventListener('click', ev => {
   const g = ev.target.closest && ev.target.closest('[data-tvgo]'); if (g) { tvGo(g); return; }
   const c = ev.target.closest && ev.target.closest('[data-copy]'); if (c) copyLevel(c);
@@ -4540,10 +4548,10 @@ function keysPanel(open) {
 document.addEventListener('keydown', ev => {
   if (ev.metaKey || ev.ctrlKey || ev.altKey || typingIn(ev.target) || document.body.classList.contains('locked')) return;
   if (ev.key === 'Escape') { keysPanel(false); return; }
-  if (ev.key === '?') { ev.preventDefault(); const p = document.getElementById('keysPanel'); keysPanel(!p || p.hidden); return; }
+  if (ev.key === '?') { ev.preventDefault(); track('key-help'); const p = document.getElementById('keysPanel'); keysPanel(!p || p.hidden); return; }
   if (/^[1-9]$/.test(ev.key) && started) {
     const a = [...document.querySelectorAll('#tabs a')].filter(x => x.offsetParent)[+ev.key - 1];
-    if (a) { ev.preventDefault(); keysPanel(false); go(a.getAttribute('href')); }
+    if (a) { ev.preventDefault(); keysPanel(false); track('key-number'); go(a.getAttribute('href')); }
   }
 });
 
