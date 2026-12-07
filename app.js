@@ -765,7 +765,7 @@ function eventRow(e, mini = false, showFy = true) {
       ${fy ? `<span class="fy"><b>For you</b>${esc(fy)}</span>` : ''}</summary>
     <div class="body">${body}</div></details>`;
 }
-function qcell(r, label) { return `<div class="qcell"><span><b>${esc(label || r.label || r.short)}</b>${r.name && label ? `<small>${esc(r.name)}</small>` : ''}</span><span class="r">${r.unit === '%' ? num(r.price, 2) + '%' : num(r.price, r.dp)}<br>${chg(r.pct ?? r.changePct)}</span></div>`; }
+function qcell(r, label) { const lb = label || r.label || r.short || '', pair = /^[A-Z]{3}\/[A-Z]{3}$/.test(lb) ? 'FX:' + lb.replace('/', '') : ''; return `<div class="qcell"${pair ? ` data-tvgo="${pair}" data-tvname="${esc(lb)}" role="button" tabindex="0" title="Show ${esc(lb)} on the chart"` : ''}><span><b>${esc(label || r.label || r.short)}</b>${r.name && label ? `<small>${esc(r.name)}</small>` : ''}</span><span class="r">${r.unit === '%' ? num(r.price, 2) + '%' : num(r.price, r.dp)}<br>${chg(r.pct ?? r.changePct)}</span></div>`; }
 
 // ---------- "This rhymes with…": the last times a headline like this showed up, and what price did next ----------
 const RHYME_OF = { futures: 'NQ', stocks: 'NQ', options: 'NQ', crypto: 'BTC', memes: 'BTC', forex: 'EURUSD' };
@@ -858,7 +858,7 @@ function layout(html, state = '') { if (refreshing && main.dataset.page === show
 
 // ---------- Today: the front page ----------
 function leadHTML(d) {
-  const effects = s => s.effects && s.effects.length ? `<p class="effects"><span class="lbl">Markets it touches</span>${s.effects.map(e => `<span class="eff">${esc(e.market)}</span>`).join('')}</p>` : '';
+  const effects = s => s.effects && s.effects.length ? `<p class="effects"><span class="lbl">Markets it touches</span>${s.effects.map(e => tvForLabel(e.market) ? `<button type="button" class="eff eff-b" data-qc="${esc(tvForLabel(e.market))}" data-qct="${esc(e.market)}" title="Open ${esc(e.market)} chart">${esc(e.market)}</button>` : `<span class="eff">${esc(e.market)}</span>`).join('')}</p>` : '';
   const used = [...new Set([...(d.stories || []).map(s => s.ref), ...((d.summary || '') + JSON.stringify(d.forYou || [])).match(/\[(\d+)\]/g)?.map(x => +x.slice(1, -1)) || []])].filter(n => d.refs[n - 1]).sort((a, b) => a - b);
   return `<p class="kicker"><span class="live" aria-hidden="true"></span>The main story · Updated ${fmtTime(d.updated)}${d.source === 'ai' ? ' · Written by AI from live prices and news' : ''}</p>
     <h1 class="lead-h">${esc(d.headline)}</h1>
@@ -1212,7 +1212,7 @@ function briefingHTML(d, { empty = 'No major stories for this market right now.'
       <a class="bh" href="${esc(safeUrl(b.link))}" target="_blank" rel="noopener">${isNew ? '<span class="newtag">New</span>' : ''}${esc(b.headline)}</a>
       <p class="bm">${srcLine(b)}${b.time ? ' · ' + ago(b.time) : ''}${b.topic ? ' · ' + esc(b.topic) : ''}${b.since ? ` · <span class="bm-moved">${reactTxt(b.since)}</span>` : ''}${svBtn({ link: b.link, title: b.headline, source: b.source, time: b.time })}</p>
       ${showWhy && b.why ? `<p class="bwhy">${esc(b.why)}</p>` : ''}
-      <div class="bfx" data-airh="${esc(b.headline)}">${b.effects && b.effects.length ? b.effects.map(e => `<div class="beff">${dirPill(e.label, e.dir, e.paused)}${b.when && e === b.effects[0] ? `<span class="pill when">⏱ ${esc(whenPill(b.when))}</span>` : ''}${e.by === 'ai' ? `<span class="pill by-ai" title="Read by AI because the headline alone doesn’t say">AI read${e.conf === 'high' ? ' · high confidence' : ''}</span>` : e.by === 'market' ? '<span class="pill by-mk" title="Based on how price has actually moved since the story">Market reaction</span>' : ''}<span class="br">${esc(e.reason)}</span></div>`).join('') : `<div class="beff">${b.when ? `<span class="pill when">⏱ ${esc(whenPill(b.when))}</span>` : ''}<span class="br">Little direct effect on your markets.</span></div>`}</div>
+      <div class="bfx" data-airh="${esc(b.headline)}">${b.effects && b.effects.length ? b.effects.map(e => `<div class="beff">${dirPill(e.label, e.dir, e.paused)}${qcBtn(e.label)}${b.when && e === b.effects[0] ? `<span class="pill when">⏱ ${esc(whenPill(b.when))}</span>` : ''}${e.by === 'ai' ? `<span class="pill by-ai" title="Read by AI because the headline alone doesn’t say">AI read${e.conf === 'high' ? ' · high confidence' : ''}</span>` : e.by === 'market' ? '<span class="pill by-mk" title="Based on how price has actually moved since the story">Market reaction</span>' : ''}<span class="br">${esc(e.reason)}</span></div>`).join('') : `<div class="beff">${b.when ? `<span class="pill when">⏱ ${esc(whenPill(b.when))}</span>` : ''}<span class="br">Little direct effect on your markets.</span></div>`}</div>
       ${airBtn(b.headline)}
       ${recLine(raw, rec)}
       <details class="bmore"><summary>Timing and what to watch</summary>
@@ -2052,11 +2052,11 @@ PAGES.news = () => {
 // ---------- Markets ----------
 function giantsHTML(g, limit = 12) {
   const rows = g.slice(0, limit), mx = Math.max(1, ...rows.map(x => Math.abs(x.nqPts || 0)));
-  return `<div class="gbar">${rows.map(x => { const w = Math.abs(x.nqPts || 0) / mx * 50, up = (x.nqPts || 0) >= 0; return `<div class="gb"><span><b>${esc(x.name)}</b><small>${chg(x.pct)}</small></span><span class="bar"><i class="${up ? 'up' : 'down'}" style="${up ? `left:50%;width:${w}%` : `left:${50 - w}%;width:${w}%`}"></i></span><span class="v ${up ? 'up' : 'down'}">${up ? '+' : '−'}${Math.abs(x.nqPts || 0).toFixed(1)} pts</span></div>`; }).join('')}</div>`;
+  return `<div class="gbar">${rows.map(x => { const w = Math.abs(x.nqPts || 0) / mx * 50, up = (x.nqPts || 0) >= 0; return `<div class="gb qc-row" data-qc="${esc(STOCK_TV[x.sym] || 'NASDAQ:' + x.sym)}" data-qct="${esc(x.name)}" role="button" tabindex="0" title="Open ${esc(x.name)} chart"><span><b>${esc(x.name)}</b><small>${chg(x.pct)}</small></span><span class="bar"><i class="${up ? 'up' : 'down'}" style="${up ? `left:50%;width:${w}%` : `left:${50 - w}%;width:${w}%`}"></i></span><span class="v ${up ? 'up' : 'down'}">${up ? '+' : '−'}${Math.abs(x.nqPts || 0).toFixed(1)} pts</span></div>`; }).join('')}</div>`;
 }
 function sectorsHTML(s) {
   const mx = Math.max(0.2, ...s.map(x => Math.abs(x.pct)));
-  return `<div class="gbar">${s.map(x => { const w = Math.abs(x.pct) / mx * 50, up = x.pct >= 0; return `<div class="gb"><span>${esc(x.name)}</span><span class="bar"><i class="${up ? 'up' : 'down'}" style="${up ? `left:50%;width:${w}%` : `left:${50 - w}%;width:${w}%`}"></i></span><span class="v ${up ? 'up' : 'down'}">${up ? '+' : '−'}${Math.abs(x.pct).toFixed(2)}%</span></div>`; }).join('')}</div>`;
+  return `<div class="gbar">${s.map(x => { const w = Math.abs(x.pct) / mx * 50, up = x.pct >= 0; return `<div class="gb${x.sym ? ' qc-row' : ''}"${x.sym ? ` data-qc="AMEX:${esc(x.sym)}" data-qct="${esc(x.name)} (${esc(x.sym)})" role="button" tabindex="0" title="Open the ${esc(x.name)} fund chart"` : ''}><span>${esc(x.name)}</span><span class="bar"><i class="${up ? 'up' : 'down'}" style="${up ? `left:50%;width:${w}%` : `left:${50 - w}%;width:${w}%`}"></i></span><span class="v ${up ? 'up' : 'down'}">${up ? '+' : '−'}${Math.abs(x.pct).toFixed(2)}%</span></div>`; }).join('')}</div>`;
 }
 PAGES.markets = () => {
   layout(`<h1 class="page-h">Markets</h1>
@@ -2182,7 +2182,7 @@ function ladder(table, price, dp, fmt = v => num(v, dp), adr = null) {
   let placed = false, h = '';
   for (const r of table) {
     if (!placed && price >= r.value) { h += `<div class="lrow price"><span>Price now</span><span>${fmt(price)}</span></div>`; placed = true; }
-    h += `<div class="lrow${Math.abs(r.value - price) <= near ? ' near' : ''}"><span>${esc(r.label)}<small>${esc(r.hint)}</small></span><span>${fmt(r.value)}</span></div>`;
+    h += `<div class="lrow${Math.abs(r.value - price) <= near ? ' near' : ''}" data-copy="${esc(fmt(r.value).replace(/,/g, ''))}" role="button" tabindex="0" title="Copy ${esc(fmt(r.value))}"><span>${esc(r.label)}<small>${esc(r.hint)}</small></span><span>${fmt(r.value)}</span></div>`;
   }
   if (!placed) h += `<div class="lrow price"><span>Price now</span><span>${fmt(price)}</span></div>`;
   return `<div class="ladder"><p>Levels traders are watching, highest first. Highlighted levels are close to the price.</p>${h}</div>`;
@@ -2280,7 +2280,7 @@ PAGES.forex = () => {
   if (intraday() || lv) recapSection('fxRecap', 'fxRecapPick', ['EURUSD', 'GBPUSD', 'USDJPY', 'GOLD']);
   const d = api('markets?section=forex');
   fill('fxIntro', 'summary', d, x => esc((x.strength && x.strength.length > 1 ? `The ${x.strength[0].ccy} is the strongest currency today and the ${x.strength[x.strength.length - 1].ccy} the weakest. ` : '') + x.macro.join(' ')));
-  fill('fxStrength', 'currency strength', d, x => sectorsHTML((x.strength || []).map(s => ({ name: s.ccy, pct: s.score }))) + '<p class="small faint">The average move of each currency against the others today.</p>');
+  fill('fxStrength', 'currency strength', d, x => sectorsHTML((x.strength || []).map(s => ({ name: s.ccy, pct: s.score }))) + '<p class="small faint">The average move of each currency against the others today.</p>' + strongWeakBtn(x.strength || []));
   fill('fxQuotes', 'pairs', d, x => [...x.leaders, ...x.quotes].filter(q => /\//.test(q.short)).map(q => qcell({ ...q, pct: q.changePct }, q.short)).join(''));
   if (lv) fill('fxLevels', 'levels', d, x => x.leaders.map(L => leaderBlock(L)).join(''));
   fill('fxCal', 'the calendar', api('calendar', 10 * 60e3), x => {
@@ -2311,8 +2311,8 @@ PAGES.crypto = () => {
   fill('cIntro', 'summary', d, x => x.lines.map(l => esc(l)).join(' ') + (x.summary ? ` All crypto together is worth ${big(x.summary.mcap)}.` : ''));
   fill('cMood', 'mood', d, x => x.fear ? `<p class="lead-h" style="margin:0">${x.fear.value}<span class="muted small"> out of 100</span></p><p class="muted">${esc(x.fear.label)}. Readings near the extremes have often come near turning points.</p>` : '<p class="empty">Not available.</p>');
   if (levelTrader()) fill('cBtc', 'Bitcoin levels', d, x => x.btc ? leaderBlock({ ...x.btc, name: 'Bitcoin', dp: 0 }, v => '$' + num(v, 0)) : '');
-  fill('cCoins', 'coins', d, x => `<table class="t"><thead><tr><th>Coin</th><th>Price</th><th>24h</th><th class="hide-sm">7 days</th></tr></thead><tbody>${x.coins.map(c => `<tr><td>${c.image ? `<img class="coin" src="${esc(c.image)}" alt="" loading="lazy">` : ''}${esc(c.symbol)}<small>${esc(c.name)}</small></td><td>${usd(c.price)}</td><td>${chg(c.ch24)}</td><td class="hide-sm">${spark(c.spark, 72, 20)}</td></tr>`).join('')}</tbody></table>`);
-  fill('cTrend', 'trending coins', d, x => x.trending.length ? `<table class="t"><thead><tr><th>Coin</th><th>Rank</th><th>24h</th></tr></thead><tbody>${x.trending.map(c => `<tr><td>${c.image ? `<img class="coin" src="${esc(c.image)}" alt="" loading="lazy">` : ''}${esc(c.symbol)}<small>${esc(c.name)}</small></td><td>${c.rank ? '#' + c.rank : '—'}</td><td>${chg(c.ch24)}</td></tr>`).join('')}</tbody></table><p class="small faint">The most-searched coins on CoinGecko in the last day. Attention often comes before big moves in either direction.</p>` : '<p class="empty">Not available.</p>');
+  fill('cCoins', 'coins', d, x => `<table class="t"><thead><tr><th>Coin</th><th>Price</th><th>24h</th><th class="hide-sm">7 days</th></tr></thead><tbody>${x.coins.map(c => `<tr class="qc-row" data-qc="CRYPTO:${esc(String(c.symbol).toUpperCase())}USD" data-qct="${esc(c.name)}" role="button" tabindex="0" title="Open ${esc(c.name)} chart"><td>${c.image ? `<img class="coin" src="${esc(c.image)}" alt="" loading="lazy">` : ''}${esc(c.symbol)}<small>${esc(c.name)}</small></td><td>${usd(c.price)}</td><td>${chg(c.ch24)}</td><td class="hide-sm">${spark(c.spark, 72, 20)}</td></tr>`).join('')}</tbody></table>`);
+  fill('cTrend', 'trending coins', d, x => x.trending.length ? `<table class="t"><thead><tr><th>Coin</th><th>Rank</th><th>24h</th></tr></thead><tbody>${x.trending.map(c => `<tr class="qc-row" data-qc="CRYPTO:${esc(String(c.symbol).toUpperCase())}USD" data-qct="${esc(c.name)}" role="button" tabindex="0" title="Open ${esc(c.name)} chart"><td>${c.image ? `<img class="coin" src="${esc(c.image)}" alt="" loading="lazy">` : ''}${esc(c.symbol)}<small>${esc(c.name)}</small></td><td>${c.rank ? '#' + c.rank : '—'}</td><td>${chg(c.ch24)}</td></tr>`).join('')}</tbody></table><p class="small faint">The most-searched coins on CoinGecko in the last day. Attention often comes before big moves in either direction.</p>` : '<p class="empty">Not available.</p>');
   marketNews('cNews', 'crypto');
 };
 
@@ -2340,6 +2340,7 @@ function tokenCard(t, news, mine, aiThesis) {
     <div class="nm">${icon ? `<img class="coin" src="${esc(icon)}" alt="" loading="lazy">` : `<span class="ph">${esc((t.symbol || '?').slice(0, 3))}</span>`}
       <div>${t.url ? `<a href="${esc(safeUrl(t.url))}" target="_blank" rel="noopener">${esc(t.name)}</a>` : `<b>${esc(t.name)}</b>`}<small>${esc(t.symbol)}${t.chain ? ' · ' + esc(t.chain) : ''}</small></div>
       <div class="r"><span class="pr">${usd(t.price)}</span>${chg(t.ch24)}</div></div>
+    <div class="tok-acts">${t.url && /dexscreener\.com/.test(t.url) ? `<button type="button" class="mini-b" data-qcu="${esc(t.url)}" data-qct="${esc(t.name)} (${esc(t.symbol)})">Chart</button>` : `<button type="button" class="mini-b" data-qc="CRYPTO:${esc(String(t.symbol || '').toUpperCase())}USD" data-qct="${esc(t.name)}">Chart</button>`}${t.address ? `<button type="button" class="mini-b" data-copy="${esc(t.address)}" data-copyname="address">Copy address</button>` : ''}</div>
     ${th ? `<p class="th-head">${esc(th.headline)}</p><div class="th-tags"><span class="pill ${RISK_CLASS[th.risk] || ''}">Risk: ${esc(th.risk)}</span>${th.stage ? `<span class="pill">${esc(th.stage)}</span>` : ''}${th.source === 'ai' ? '<span class="pill acc">Written by AI</span>' : ''}</div>` : ''}
     <div class="stats"><span>Value<b>${big(t.mcap)}</b></span>${t.liq != null ? `<span>Liquidity<b>${big(t.liq)}</b></span><span>Volume<b>${big(t.vol24)}</b></span>` : `<span>7 days<b>${t.ch7 != null ? (t.ch7 > 0 ? '+' : '') + t.ch7.toFixed(1) + '%' : '—'}</b></span>`}</div>
     ${th ? `<details class="th-wrap"${open ? ' open' : ''}><summary>Full thesis</summary>${thesisHTML(th, news)}</details>` : ''}
@@ -2513,7 +2514,7 @@ function ffRow(e, act, today, now, nextT, showT) {
       <span class="ff-vals"><span class="ff-v ff-a ${r && r.ccyDir ? r.ccyDir : ''}" data-l="Actual">${r ? esc(r.actual) : ''}</span>
       <span class="ff-v" data-l="Forecast">${esc(e.forecast || (r && r.forecast) || '')}</span>
       <span class="ff-v" data-l="Previous">${esc((e.previous || '').split('|')[0])}</span></span>
-    </summary>${body ? `<div class="ff-body">${body}</div>` : ''}</details>`;
+    </summary>${body || !past ? `<div class="ff-body">${body}${!past && !e.allDay ? evActs(e) : ''}</div>` : ''}</details>`;
 }
 
 // ---------- Earnings tracker (inside the Calendar, can be hidden) ----------
@@ -2678,7 +2679,39 @@ PAGES.glossary = () => {
     <p class="page-intro">${total} words and phrases you’ll see in market news, from the basics to options, crypto and trading strategies, each explained in plain English.</p>
     <input class="search" id="glQ" type="search" placeholder="Search terms, for example “yield” or “liquidity”" aria-label="Search the glossary">
     <div class="chips" role="group" aria-label="Category"><button class="chip" data-c="" aria-pressed="true">All</button>${cats.map(c => `<button class="chip" data-c="${esc(c)}" aria-pressed="false">${esc(c)}</button>`).join('')}</div>
+    <div class="gl-tools"><button type="button" class="btn-ghost" id="glQuiz">Quiz me</button><button type="button" class="btn-ghost" id="glRand">Random term</button><span class="small faint" id="glScore"></span></div>
+    <div id="glQuizBox" class="glq" hidden></div>
     <div id="glList"></div>`);
+  // Dec 6: a quick quiz (read the meaning, pick the term) and a random term to learn
+  let right = 0, asked = 0;
+  const pool = () => cats.filter(c => !cat || c === cat).flatMap(c => GLOSSARY[c].map(([t, d]) => ({ t, d, c })));
+  const ask = () => {
+    const all = pool(); if (all.length < 4) return;
+    const pick = all[Math.floor(Math.random() * all.length)];
+    const same = all.filter(x => x.t !== pick.t && x.c === pick.c), others = (same.length >= 3 ? same : all.filter(x => x.t !== pick.t)).sort(() => Math.random() - 0.5).slice(0, 3);
+    const opts = [pick, ...others].sort(() => Math.random() - 0.5);
+    const box = $('#glQuizBox'); box.hidden = false;
+    box.innerHTML = `<p class="glq-k">Which term means this?</p><p class="glq-d">${esc(pick.d.replace(new RegExp(pick.t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), '…'))}</p>
+      <div class="glq-o">${opts.map(o => `<button type="button" class="glq-b" data-ok="${o.t === pick.t ? 1 : 0}">${esc(o.t)}</button>`).join('')}</div><p class="glq-r" aria-live="polite"></p>`;
+    box.querySelectorAll('.glq-b').forEach(b => b.onclick = () => {
+      if (box.dataset.done === '1') return; box.dataset.done = '1'; asked++;
+      const ok = b.dataset.ok === '1'; if (ok) right++;
+      box.querySelectorAll('.glq-b').forEach(x => { x.disabled = true; if (x.dataset.ok === '1') x.classList.add('ok'); });
+      if (!ok) b.classList.add('bad');
+      box.querySelector('.glq-r').innerHTML = `<span>${ok ? 'Right.' : `Not quite: it’s <b>${esc(pick.t)}</b>.`}</span><button type="button" class="btn-ghost" id="glNext">Next question</button>`;
+      $('#glScore').textContent = `${right} of ${asked} right`;
+      $('#glNext').onclick = () => { box.dataset.done = ''; ask(); }; $('#glNext').focus();
+    });
+    box.dataset.done = ''; box.querySelector('.glq-b').focus();
+  };
+  $('#glQuiz').onclick = () => { track('glossary-quiz'); ask(); };
+  $('#glRand').onclick = () => {
+    const all = pool(); if (!all.length) return;
+    const pick = all[Math.floor(Math.random() * all.length)];
+    if (q) { q = ''; $('#glQ').value = ''; draw(); }
+    const t = document.getElementById('t-' + pick.t.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
+    if (t) { main.querySelectorAll('.gl-hit').forEach(x => x.classList.remove('gl-hit')); t.scrollIntoView({ block: 'center', behavior: 'smooth' }); t.classList.add('gl-hit'); }
+  };
   // Split the plain text on matches, escape each piece, then wrap the matches (so "S&P" can't become "S&<mark>a</mark>mp;P")
   const hl = (s, needle) => { if (!needle) return esc(s); const re = new RegExp('(' + needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'ig'); return String(s).split(re).map((x, i) => i % 2 ? `<mark>${esc(x)}</mark>` : esc(x)).join(''); };
   const draw = () => {
@@ -4418,3 +4451,183 @@ function minuteRefresh() {
   setTimeout(() => prefetchAll(), 3000);
 }
 setTimeout(minuteRefresh, 60e3 - Date.now() % 60e3 + 1500);
+
+// ---------- Dec 6: the site answers every touch ----------
+// 1. A highlight glides to the chosen tab (tab bars and the section bar), instead of jumping
+function glide(bar, sel) {
+  const on = bar.querySelector(sel); let g = bar.querySelector(':scope > .glide');
+  if (!on || !on.offsetParent || on.offsetParent !== bar) { if (g) g.style.opacity = 0; return; }
+  if (!g) { g = document.createElement('span'); g.className = 'glide'; g.setAttribute('aria-hidden', 'true'); bar.prepend(g); bar.classList.add('has-glide'); }
+  const first = !g.style.width, next = { width: on.offsetWidth + 'px', height: on.offsetHeight + 'px', transform: `translate(${on.offsetLeft}px,${on.offsetTop}px)`, opacity: '1' };
+  if (Object.keys(next).every(k => g.style[k] === next[k])) return;
+  if (first) g.style.transition = 'none';
+  Object.assign(g.style, next);
+  if (first) { void g.offsetWidth; g.style.transition = ''; }
+}
+function glideAll() {
+  document.querySelectorAll('.tabbar').forEach(b => glide(b, '[role=tab][aria-pressed="true"]'));
+  const nav = document.getElementById('tabs'); if (nav) glide(nav, 'a[aria-current="page"]');
+}
+let glideRaf = 0;
+const glideSoon = () => { cancelAnimationFrame(glideRaf); glideRaf = requestAnimationFrame(glideAll); };
+new MutationObserver(glideSoon).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-pressed', 'aria-current', 'hidden'] });
+addEventListener('resize', glideSoon);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(glideSoon);
+
+// 2. Arrow keys move between tabs; Home and End jump to the first and last
+document.addEventListener('keydown', ev => {
+  const t = ev.target.closest && ev.target.closest('[role=tab]'); if (!t || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) return;
+  const all = [...t.parentElement.querySelectorAll('[role=tab]')].filter(x => x.offsetParent), i = all.indexOf(t); if (i < 0) return;
+  const n = ev.key === 'Home' ? all[0] : ev.key === 'End' ? all[all.length - 1] : all[(i + (ev.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length];
+  ev.preventDefault(); n.click(); n.focus();
+});
+
+// 3. Tap a currency pair's price to see it on the page's chart
+function tvGo(el) {
+  const box = main.querySelector('.t-chart .tvbox[id], .hero-chart .tvbox[id]'); if (!box) return;
+  const tv = el.dataset.tvgo, pick = document.getElementById(box.id + 'Pick');
+  if (pick) pick.querySelectorAll('button[data-tv]').forEach(x => x.setAttribute('aria-pressed', x.dataset.tv === tv));
+  tvChart(box.id, tv);
+  main.querySelectorAll('[data-tvgo]').forEach(x => x.classList.toggle('on', x.dataset.tvgo === tv));
+  const r = box.getBoundingClientRect(), off = r.top < 60 || r.bottom > innerHeight;
+  if (off) box.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+  // the note shows on the chart itself, once it's in view
+  setTimeout(() => flashNote(box, `${el.dataset.tvname} is on the chart`, true), off ? 450 : 0);
+}
+// 4. Tap a level to copy its price (to paste into your trading platform)
+async function copyLevel(el) {
+  try { await navigator.clipboard.writeText(el.dataset.copy); flashNote(el, `Copied ${el.dataset.copyname || el.dataset.copy}`); }
+  catch { flashNote(el, 'Couldn’t copy. Select the number instead.'); }
+}
+// a small note that pops up next to whatever was tapped
+function flashNote(el, text, inside = false) {
+  let n = document.getElementById('flashNote');
+  if (!n) { n = document.createElement('div'); n.id = 'flashNote'; n.className = 'fnote'; n.setAttribute('role', 'status'); document.body.appendChild(n); }
+  const r = el.getBoundingClientRect();
+  n.textContent = text; n.style.left = Math.max(8, Math.min(innerWidth - 8 - 220, r.left + r.width / 2 - 110)) + 'px'; n.style.top = (inside ? Math.max(8, r.top + 12) : Math.max(8, r.top - 40)) + 'px';
+  n.classList.remove('on'); void n.offsetWidth; n.classList.add('on');
+  clearTimeout(n.t); n.t = setTimeout(() => n.classList.remove('on'), 1600);
+}
+document.addEventListener('click', ev => {
+  const g = ev.target.closest && ev.target.closest('[data-tvgo]'); if (g) { tvGo(g); return; }
+  const c = ev.target.closest && ev.target.closest('[data-copy]'); if (c) copyLevel(c);
+});
+document.addEventListener('keydown', ev => {
+  if (ev.key !== 'Enter' && ev.key !== ' ') return;
+  const el = ev.target.closest && ev.target.closest('[data-tvgo], [data-copy]'); if (!el || el !== ev.target) return;
+  ev.preventDefault(); el.click();
+});
+
+// 5. Keyboard shortcuts: 1-9 open the sections in the bar, ? shows the list
+const typingIn = el => el && (el.isContentEditable || /^(input|textarea|select)$/i.test(el.tagName));
+function keysPanel(open) {
+  let p = document.getElementById('keysPanel');
+  if (!open) { if (p) p.hidden = true; return; }
+  const links = [...document.querySelectorAll('#tabs a')].filter(a => a.offsetParent).slice(0, 9);
+  if (!p) { p = document.createElement('div'); p.id = 'keysPanel'; p.className = 'keys'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'Keyboard shortcuts'); document.body.appendChild(p); }
+  p.innerHTML = `<div class="keys-box"><div class="keys-h"><b>Keyboard shortcuts</b><button type="button" class="tn-x" aria-label="Close">×</button></div>
+    <dl>${links.map((a, i) => `<div><dt><kbd>${i + 1}</kbd></dt><dd>${esc(a.textContent.trim())}</dd></div>`).join('')}
+    <div><dt><kbd>/</kbd></dt><dd>Search stories and terms</dd></div>
+    <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Move between tabs (once a tab is selected)</dd></div>
+    <div><dt><kbd>Esc</kbd></dt><dd>Close any popup</dd></div>
+    <div><dt><kbd>?</kbd></dt><dd>Show this list</dd></div></dl></div>`;
+  p.hidden = false;
+  p.querySelector('.tn-x').onclick = () => keysPanel(false);
+  p.onclick = e => { if (e.target === p) keysPanel(false); };
+  p.querySelector('.tn-x').focus();
+}
+document.addEventListener('keydown', ev => {
+  if (ev.metaKey || ev.ctrlKey || ev.altKey || typingIn(ev.target) || document.body.classList.contains('locked')) return;
+  if (ev.key === 'Escape') { keysPanel(false); return; }
+  if (ev.key === '?') { ev.preventDefault(); const p = document.getElementById('keysPanel'); keysPanel(!p || p.hidden); return; }
+  if (/^[1-9]$/.test(ev.key) && started) {
+    const a = [...document.querySelectorAll('#tabs a')].filter(x => x.offsetParent)[+ev.key - 1];
+    if (a) { ev.preventDefault(); keysPanel(false); go(a.getAttribute('href')); }
+  }
+});
+
+// 6. Back to the top, on long pages
+(function () {
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'totop'; b.setAttribute('aria-label', 'Back to the top'); b.title = 'Back to the top';
+  b.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  b.onclick = () => window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  document.body.appendChild(b);
+  let raf = 0;
+  addEventListener('scroll', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => b.classList.toggle('on', scrollY > innerHeight * 1.5)); }, { passive: true });
+})();
+
+// ---------- Dec 6: more buttons to press ----------
+// Chart pop-up: any market, coin or stock, without leaving the page
+const LABEL_TV = { 'nq': 'OANDA:NAS100USD', 'nasdaq': 'OANDA:NAS100USD', 'nasdaq 100': 'OANDA:NAS100USD', 'nq & es': 'OANDA:NAS100USD', 'index futures': 'OANDA:NAS100USD', 'es': 'OANDA:SPX500USD', 's&p 500': 'OANDA:SPX500USD', 'dow': 'OANDA:US30USD', 'ym': 'OANDA:US30USD', 'russell 2000': 'OANDA:US2000USD', 'gold': 'OANDA:XAUUSD', 'silver': 'OANDA:XAGUSD', 'oil': 'TVC:USOIL', 'crude oil': 'TVC:USOIL', 'bitcoin': 'BINANCE:BTCUSDT', 'btc': 'BINANCE:BTCUSDT', 'ethereum': 'BINANCE:ETHUSDT', 'eth': 'BINANCE:ETHUSDT', 'solana': 'BINANCE:SOLUSDT', 'sol': 'BINANCE:SOLUSDT', 'dollar': 'TVC:DXY', 'us dollar': 'TVC:DXY', 'dxy': 'TVC:DXY', 'stocks': 'OANDA:SPX500USD', 'us stocks': 'OANDA:SPX500USD', 'vix': 'TVC:VIX', 'bonds': 'TVC:US10Y', '10-year yield': 'TVC:US10Y', 'memecoins': 'BINANCE:DOGEUSDT', 'crypto': 'BINANCE:BTCUSDT' };
+const STOCK_TV = { BRK: 'NYSE:BRK.B', JPM: 'NYSE:JPM', V: 'NYSE:V', LLY: 'NYSE:LLY', WMT: 'NYSE:WMT', XOM: 'NYSE:XOM', UNH: 'NYSE:UNH' };
+function tvForLabel(label) {
+  const l = String(label || '').trim(), k = l.toLowerCase();
+  if (/^[A-Z]{3}\/[A-Z]{3}$/.test(l)) return 'FX:' + l.replace('/', '');
+  const own = myAssets().find(a => a.tv && [a.id, a.short, a.name].some(x => x && String(x).toLowerCase() === k));
+  return own ? own.tv : LABEL_TV[k] || null;
+}
+const qcBtn = label => { const tv = tvForLabel(label); return tv ? `<button type="button" class="mini-b" data-qc="${esc(tv)}" data-qct="${esc(label)}" title="Open ${esc(label)} chart">Chart</button>` : ''; };
+function qcOpen(title, { tv = null, url = null } = {}) {
+  let m = document.getElementById('qcModal');
+  if (!m) { m = document.createElement('div'); m.id = 'qcModal'; m.className = 'qc'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); document.body.appendChild(m); }
+  m.innerHTML = `<div class="qc-box"><div class="qc-h"><b>${esc(title)}</b><span class="qc-acts">${tv ? `<a class="mini-b" href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tv)}" target="_blank" rel="noopener">Open in TradingView</a>` : url ? `<a class="mini-b" href="${esc(safeUrl(url))}" target="_blank" rel="noopener">Open on DexScreener</a>` : ''}<button type="button" class="tn-x" aria-label="Close chart">×</button></span></div>
+    ${tv ? '<div id="qcBox" class="tvbox qc-chart"></div>' : `<iframe class="qc-chart" title="${esc(title)} chart" src="${esc(safeUrl(url))}?embed=1&theme=dark&info=0&trades=0" loading="lazy"></iframe>`}</div>`;
+  m.hidden = false; document.body.classList.add('qc-open');
+  if (tv) tvChart('qcBox', tv);
+  const close = () => { m.hidden = true; m.innerHTML = ''; document.body.classList.remove('qc-open'); };
+  m.querySelector('.tn-x').onclick = close; m.onclick = e => { if (e.target === m) close(); };
+  m.querySelector('.tn-x').focus();
+  track('quick-chart');
+}
+document.addEventListener('keydown', ev => { const m = document.getElementById('qcModal'); if (ev.key === 'Escape' && m && !m.hidden) { m.hidden = true; m.innerHTML = ''; document.body.classList.remove('qc-open'); } });
+document.addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('[data-qc], [data-qcu]'); if (!b) return;
+  if (ev.target.closest('a[href]') && ev.target.closest('a[href]') !== b) return; // a real link inside the row still opens
+  ev.preventDefault(); qcOpen(b.dataset.qct || 'Chart', b.dataset.qc ? { tv: b.dataset.qc } : { url: b.dataset.qcu });
+});
+document.addEventListener('keydown', ev => {
+  if (ev.key !== 'Enter' && ev.key !== ' ') return;
+  const r = ev.target.closest && ev.target.closest('.qc-row[data-qc]'); if (!r || r !== ev.target) return;
+  ev.preventDefault(); r.click();
+});
+// Forex: the strongest currency against the weakest is often the cleanest trend of the day
+function strongWeakBtn(st) {
+  if (st.length < 2) return '';
+  const s = [...st].sort((a, b) => b.score - a.score), hi = s[0].ccy, lo = s[s.length - 1].ccy;
+  const MAJ = ['EUR', 'GBP', 'AUD', 'NZD', 'USD', 'CAD', 'CHF', 'JPY'];
+  const [base, quote] = MAJ.indexOf(hi) <= MAJ.indexOf(lo) ? [hi, lo] : [lo, hi];
+  return `<div class="sw-go"><button type="button" class="btn-ghost" data-qc="FX:${base}${quote}" data-qct="${base}/${quote}">Chart ${base}/${quote}: strongest against weakest</button><p class="small faint">${esc(hi)} is the strongest today and ${esc(lo)} the weakest. Pairing them shows the day’s clearest currency move.</p></div>`;
+}
+// Calendar: a reminder 5 minutes before, and a link to put it in your own calendar
+const REMIND = { get: () => { try { return JSON.parse(localStorage.getItem('remind') || '[]'); } catch { return []; } }, set: v => { try { localStorage.setItem('remind', JSON.stringify(v)); } catch {} } };
+const remKey = e => `${e.country}|${e.title}|${e.time}`;
+function evActs(e) {
+  const on = REMIND.get().some(r => r.k === remKey(e));
+  const fmtG = t => new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const g = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(`${e.country} ${e.title}`)}&dates=${fmtG(e.time)}/${fmtG(e.time + 30 * 6e4)}&details=${encodeURIComponent('From The Open One: ' + location.origin + '/calendar')}`;
+  return `<div class="ev-acts"><button type="button" class="mini-b${on ? ' on' : ''}" data-remind="${esc(remKey(e))}" data-rt="${e.time}" data-rn="${esc(`${e.country} ${e.title}`)}" aria-pressed="${on}">${on ? 'Reminder set ✓' : 'Remind me 5 min before'}</button><a class="mini-b" href="${esc(g)}" target="_blank" rel="noopener">Add to Google Calendar</a></div>`;
+}
+document.addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('[data-remind]'); if (!b) return;
+  ev.preventDefault();
+  let list = REMIND.get().filter(r => r.t > Date.now() - 6e4);
+  const on = list.some(r => r.k === b.dataset.remind);
+  list = on ? list.filter(r => r.k !== b.dataset.remind) : [...list, { k: b.dataset.remind, t: +b.dataset.rt, n: b.dataset.rn }];
+  REMIND.set(list);
+  document.querySelectorAll(`[data-remind="${CSS.escape(b.dataset.remind)}"]`).forEach(x => { x.classList.toggle('on', !on); x.setAttribute('aria-pressed', !on); x.textContent = !on ? 'Reminder set ✓' : 'Remind me 5 min before'; });
+  flashNote(b, on ? 'Reminder removed' : 'We’ll remind you 5 minutes before, while this site is open');
+  if (!on && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
+});
+setInterval(() => {
+  const list = REMIND.get(), now = Date.now(); if (!list.length) return;
+  const due = list.filter(r => !r.done && r.t - now <= 5 * 6e4 && r.t > now - 6e4);
+  if (!due.length) return;
+  due.forEach(r => {
+    r.done = true; const mins = Math.max(0, Math.round((r.t - now) / 6e4)), txt = mins ? `in ${mins} min` : 'now';
+    if ('Notification' in window && Notification.permission === 'granted') { try { new Notification(`${r.n} ${txt}`, { body: 'The Open One reminder', tag: 'rem:' + r.k }); } catch {} }
+    const bar = document.createElement('div'); bar.className = 'rem-bar'; bar.setAttribute('role', 'status');
+    bar.innerHTML = `<b>${esc(r.n)}</b> comes out ${txt}.<a href="/calendar">Calendar</a><button type="button" class="tn-x" aria-label="Dismiss">×</button>`;
+    bar.querySelector('.tn-x').onclick = () => bar.remove(); document.body.appendChild(bar); setTimeout(() => bar.remove(), 60e3);
+  });
+  REMIND.set(list.filter(r => r.t > now - 10 * 6e4));
+}, 15e3);

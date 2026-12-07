@@ -813,6 +813,7 @@ async function build4() {
       name: p.baseToken.name,
       symbol: p.baseToken.symbol,
       chain: p.chainId,
+      address: p.baseToken.address,
       dex: p.dexId,
       url: p.url || b.url,
       icon: p.info && p.info.imageUrl || b.icon || null,
