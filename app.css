@@ -2471,3 +2471,15 @@ body.qc-open{overflow:hidden}
 .glq-b.bad{opacity:1;border-color:var(--down);background:var(--down-bg)}
 .glq-r{margin:0.75rem 0 0;display:flex;flex-wrap:wrap;align-items:center;gap:0.75rem;font-size:0.875rem;color:var(--ink-2)}
 button.eff-b{border:1px solid transparent}
+/* ---------- Dec 6: strategy leans (not calls) ---------- */
+.lens{margin-top:0.625rem;padding:0.625rem 0.75rem;border-radius:var(--r-sm);background:var(--panel-2);border-left:3px solid var(--rule-2)}
+.lens.up{border-left-color:color-mix(in srgb,var(--up) 70%,transparent)}
+.lens.down{border-left-color:color-mix(in srgb,var(--down) 70%,transparent)}
+.lens-h{margin:0 0 0.25rem;font-size:0.875rem;color:var(--ink-2)}
+.lens-h b{color:var(--ink);font-weight:600;margin-right:0.375rem}
+.lens-h i{font-style:normal}
+.lens-h i.up{color:var(--up)}.lens-h i.down{color:var(--down)}
+.lens-t{margin:0;font-size:0.8438rem;line-height:1.5;color:var(--ink-2)}
+.lens-who{color:var(--acc-2);font-weight:600}
+.lens.compact{padding:0.5rem 0.625rem}
+.pl-card .lens{margin-top:0.5rem}

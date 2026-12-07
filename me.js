@@ -124,7 +124,7 @@ const STRATS = {
   crypto: [opt('hold', 'Buy and hold, or buying regularly'), opt('swing', 'Swing trading the charts'), opt('ict', 'ICT / smart money concepts'), opt('perps', 'Leverage and perpetual futures'), opt('narratives', 'Rotating between sectors', 'AI coins, layer 2s, DeFi…'), opt('onchain', 'On-chain data'), opt('defi', 'DeFi and earning yield'), opt('news', 'Trading news and listings'), opt('unsure', 'Still finding my strategy')],
   memes: [opt('launches', 'Catching new launches early'), opt('trending', 'Riding trending coins'), opt('kols', 'Following influencer calls'), opt('wallets', 'Copy-trading smart wallets'), opt('charts', 'Chart setups'), opt('hold', 'Holding a few for the long run'), opt('unsure', 'Still finding my strategy')],
 };
-const STRAT_SHORT = Object.fromEntries(Object.values(STRATS).flat().map(o => [o.id, o.label]));
+export const STRAT_SHORT = Object.fromEntries(Object.values(STRATS).flat().map(o => [o.id, o.label]));
 STRAT_SHORT.ict = 'ICT'; STRAT_SHORT.pa = 'Price action'; STRAT_SHORT.unsure = 'Still deciding';
 const NEWS_EVENTS = {
   base: [opt('cpi', 'Inflation (CPI)'), opt('nfp', 'Jobs report (NFP)'), opt('fomc', 'Fed decisions and speeches'), opt('gdp', 'GDP'), opt('retail', 'Retail sales'), opt('pmi', 'Business surveys (PMI, ISM)'), opt('claims', 'Weekly jobless claims')],

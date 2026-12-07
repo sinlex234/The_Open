@@ -2247,7 +2247,7 @@ function effectsFor(h, prof) {
     const push = (label, d, reason) => {
       const dir = d > 0 ? "up" : d < 0 ? "down" : "mixed";
       if (d && !cs.ok) out.push({ market: m, label, dir: "mixed", reason: cs.why, held: dir });
-      else out.push({ market: m, label, dir, reason: d ? reason : (r.skip ? `No call: this is ${r.skip}.` : "No clear direction for this market in the headline. Watch the first reaction.") });
+      else out.push({ market: m, label, dir, reason: d ? reason : (r.skip ? `No lean: this is ${r.skip}.` : "No clear direction for this market in the headline. Watch the first reaction.") });
     };
     if (m === "forex") {
       ["EURUSD"].forEach((p) => {
@@ -2351,9 +2351,9 @@ function checkCalls(effects, t, px) {
     const hrAgo = priceAt(bars, Date.now() - 36e5);
     if (hrAgo) {
       const pre = (p1 - hrAgo) / hrAgo * 100, lim = c.against / 3;
-      if (e.dir === "up" ? pre <= -lim : pre >= lim) return { ...e, dir: "mixed", held: e.dir, paused: true, reason: `No call: ${c.name} has moved ${pre > 0 ? "up" : "down"} ${Math.abs(pre).toFixed(2)}% over the last hour, the opposite way to this story. When price and the headline disagree, price usually wins.` };
+      if (e.dir === "up" ? pre <= -lim : pre >= lim) return { ...e, dir: "mixed", held: e.dir, paused: true, reason: `No lean: ${c.name} has moved ${pre > 0 ? "up" : "down"} ${Math.abs(pre).toFixed(2)}% over the last hour, the opposite way to this story. When price and the headline disagree, price usually wins.` };
     }
-    if (against) return { ...e, dir: "mixed", held: e.dir, paused: true, reason: `Call paused: price disagrees. ${txt}, so the market isn\u2019t taking this story the usual way.` };
+    if (against) return { ...e, dir: "mixed", held: e.dir, paused: true, reason: `Lean paused: price disagrees. ${txt}, so the market isn\u2019t taking this story the usual way.` };
     if (agrees) return { ...e, agrees: true, reason: `${e.reason} So far price agrees: ${txt}.` };
     return e;
   });
@@ -2633,9 +2633,9 @@ async function dayPlanFor(prof, states, events, now) {
     if (trendS) why.push(`${c.short} is already moving ${st.trend}${st.tp != null ? ` (${st.tp > 0 ? "+" : ""}${st.tp.toFixed(2)}% today)` : ""}.`);
     if (pulseS) why.push(`The latest Live read leans ${pr.lean} (${pr.conf} confidence).`);
     if (ev) why.push(`${ev.name} at ${ev.time} can override all of this.`);
-    const word = call === "up" ? "Bias: up" : call === "down" ? "Bias: down" : "No bias yet";
+    const word = call === "up" ? "Leans higher" : call === "down" ? "Leans lower" : "No lean yet";
     const head = word;
-    if (Math.abs(score) < 0.9 && call !== "range") why.push("The signals are mixed, so this is a slight lean, not a strong call.");
+    if (Math.abs(score) < 0.9 && call !== "range") why.push("The signals are mixed, so this is only a slight lean.");
     const { A: fA, B: fB } = farLevels(lv);
     const sweep = call === "up" ? fB[0] : fA[0], beyond = call === "up" ? fB[1] : fA[1];
     const strats = ((prof.find((x) => x.m === m) || {}).strats || []).slice(0, 2);
@@ -2772,7 +2772,7 @@ Pick the 4-6 most important stories, world events first. effects should only lis
   out.dayplan.forEach((d) => {
     if (d.call === "range") return;
     const why = gateOf(GD, "day", DAY_LOG_MKTS[d.market] || ({ stocks: "NQ", options: "NQ" })[d.market]);
-    if (why) Object.assign(d, { heldCall: d.call, heldConf: d.conf, call: "range", conf: null, capped: null, head: "No direction call for this session", why: [why, "The session timing and key levels below still apply."], plans: [], flip: "", gated: why });
+    if (why) Object.assign(d, { heldCall: d.call, heldConf: d.conf, call: "range", conf: null, capped: null, head: "No lean yet for this session", why: [why, "The session timing and key levels below still apply."], plans: [], flip: "", gated: why });
   });
   if (!out.glance) {
     const top = stories.find((h) => h.why) || stories[0], o = outlook[0];
@@ -3203,7 +3203,7 @@ async function build16(date) {
     Object.entries(mk).forEach(([key, m]) => {
       if (!m.conflict) return;
       const up = m.parts.filter((x) => x.dir === "up").map((x) => x.ev.name || x.ev.title), dn = m.parts.filter((x) => x.dir === "down").map((x) => x.ev.name || x.ev.title);
-      const why = `No call for ${REL_NAME[key]}: the numbers out at the same time point different ways (${up.join(" and ")} on the up side, ${dn.join(" and ")} on the down side).`;
+      const why = `No lean for ${REL_NAME[key]}: the numbers out at the same time point different ways (${up.join(" and ")} on the up side, ${dn.join(" and ")} on the down side).`;
       events.forEach((x) => (x.effects || []).forEach((e, i) => { if (mktKeyOf(e.market) === key && (e.dir === "up" || e.dir === "down")) x.effects[i] = { ...e, dir: "mixed", held: e.dir, paused: true, mixedParts: true, reason: why }; }));
     });
   });
@@ -3214,7 +3214,7 @@ async function build16(date) {
     out.forEach((x) => {
       (x.effects || []).forEach((e, i) => {
         if (e.dir !== "up" && e.dir !== "down") return;
-        const why = !["USD", "EUR"].includes(x.country) ? "No call: the site only grades its calls on US and euro-area releases." : gateOf(GR, "rel", EFF_KEY(e));
+        const why = !["USD", "EUR"].includes(x.country) ? "No lean: the site only grades its leans on US and euro-area releases." : gateOf(GR, "rel", EFF_KEY(e));
         if (why) x.effects[i] = { ...e, dir: "mixed", held: e.dir, paused: true, gated: true, reason: why };
       });
       if (x.bot) Object.keys(x.bot).forEach((mk) => { if (gateOf(GR, "rel", mk)) x.bot[mk] = { ...x.bot[mk], hidden: true }; });
@@ -3662,15 +3662,15 @@ async function computeGuard() {
 }
 var guardGet = () => memo("guard", 10 * 6e4, computeGuard);
 // Is this kind of call shown for this market right now? (null guard = still loading: hold the call)
-var GATE_NAME = { story: "Story calls", day: "Day calls", rel: "Release calls" };
+var GATE_NAME = { story: "Story leans", day: "Day leans", rel: "Release leans" };
 function gateOf(G, area, k) {
   const g = G && G[area] && G[area][k];
   if (g && g.on) return null;
   const name = { NQ: "NQ", BTC: "Bitcoin", EURUSD: "EUR/USD" }[k] || k;
   // one wording for every market, so the same note isn't repeated under each one (the per-market numbers are on the admin scorecard)
   void name;
-  return !g ? `No call while the accuracy check loads.`
-    : `No call: the site only shows a direction once its ${GATE_NAME[area].toLowerCase()} for that market have been right at least ${Math.round(GUARD.rate * 100)}% of the time over ${GUARD.min}+ graded. Until then they’re tested in the background.`;
+  return !g ? `No lean yet while the accuracy check loads.`
+    : `No lean yet: the site only shows a direction once its ${GATE_NAME[area].toLowerCase()} for that market have been right at least ${Math.round(GUARD.rate * 100)}% of the time over ${GUARD.min}+ graded. Until then they’re tested in the background.`;
 }
 var EFF_KEY = (e) => e.market === "forex" ? "EURUSD" : ({ futures: "NQ", stocks: "NQ", options: "NQ", crypto: "BTC", memes: "BTC" })[e.market] || null;
 function gateEffects(G, list, area) {

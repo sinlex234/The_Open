@@ -3,7 +3,7 @@ import {
   initMe, me, myMarkets, myAssets, isBeginner, isLearning, depth, hasStrat, levelTrader, intraday, stratsFor, followUps,
   forYouEvent, forYouHeadline, forYouStrength, relevance, greeting, windowStatus, startAlerts, openAlerts, editSetup,
   profileQuery, marketLabel, myStruggles, isProp, newsRestricted, notify,
-  userTZ, plan, isPaid, authToken, rpc, loadPlan, signedIn, mySessions as mySessionsC, sbClient, setProfileLocal, hasProfile, SESSIONS as SESSIONS_C, toast,
+  userTZ, plan, isPaid, authToken, rpc, loadPlan, signedIn, mySessions as mySessionsC, sbClient, setProfileLocal, hasProfile, SESSIONS as SESSIONS_C, toast, STRAT_SHORT,
 } from './me.js';
 import { GLOSSARY } from './glossary.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
@@ -491,8 +491,10 @@ function relEffects(r) {
 const REL_REACT = { futures: ['NQ', 3, 'pts'], stocks: ['NQ', 3, 'pts'], options: ['NQ', 3, 'pts'], crypto: ['BTC', 20, '$'], memes: ['BTC', 20, '$'] };
 function relResolve(e, r) {
   if (e.dir === 'up' || e.dir === 'down') return { ...e, how: 'rule' };
+  // held back by the 60% rule: no direction at all, not even by following the first move
+  if (e.gated) return { ...e, dir: 'mixed', how: 'gated' };
   let ref = REL_REACT[e.market], flip = 1;
-  if (!ref && e.market === 'forex') { ref = ['EUR/USD', 2, 'pips']; if (/USD|dollar/i.test(e.label)) flip = -1; }
+  if (!ref && e.market === 'forex') { ref = ['EUR/USD', 2, 'pips']; if (!/EUR\/USD/i.test(e.label) && /^(the )?(us )?dollar|^USD\b|DXY/i.test(e.label)) flip = -1; }
   const s = ref && (r.since || []).find(x => x.label === ref[0]);
   if (!s || Math.abs(s.change) < ref[1]) return { ...e, dir: 'mixed', how: 'wait' };
   return { ...e, dir: s.change * flip > 0 ? 'up' : 'down', how: 'react', move: s };
@@ -501,26 +503,27 @@ function relMoveTxt(m) {
   const amt = Math.abs(m.change).toLocaleString('en-US', { maximumFractionDigits: m.unit === 'pts' ? 1 : 0 });
   return `${m.label} is ${m.change < 0 ? 'down' : 'up'} ${m.unit === '$' ? '$' + amt : amt + ' ' + m.unit}`;
 }
+const relLens = v => v.main ? lensHTML(v.main.market === 'futures' ? 'NQ & ES' : v.main.label, v.main.dir === 'up' || v.main.dir === 'down' ? v.main.dir : null, { head: false }) : '';
 function relVerdict(r) {
   const effs = relEffects(r).map(e => relResolve(e, r));
   const main = effs[0] || null;
   const name = r.name || r.title;
   const cmp = r.dir === 'up' ? 'above' : r.dir === 'down' ? 'below' : 'right at';
   const what = r.forecast ? `${name} came in at ${r.actual}, ${cmp} the ${r.forecast} expected${r.label && r.dir !== 'inline' ? `: ${r.label.toLowerCase()}` : ''}.` : `${name} came in at ${r.actual}.`;
-  let head = 'No clear call', cls = '', why = [what];
+  let head = 'No clear lean', cls = '', why = [what];
   if (r.dir === 'inline') { why.push('Close to what markets expected, so the move usually fades fast.'); return { head: 'Little reaction expected', cls, why: why.join(' '), effs, main }; }
   if (main && (main.dir === 'up' || main.dir === 'down')) {
-    head = `${main.market === 'futures' ? 'NQ & ES' : main.label} ${main.dir === 'up' ? '↑ likely up' : '↓ likely down'}`; cls = main.dir;
+    head = `${main.market === 'futures' ? 'NQ & ES' : main.label} ${main.dir === 'up' ? '↗ leans higher' : '↘ leans lower'}`; cls = main.dir;
     if (main.how === 'rule') { if (r.text) why.push(r.text); if (main.reason) why.push(main.reason); if (main.record) why.push(main.record); }
     else if (main.paused) { why.push(main.reason); why.push(`So far, ${relMoveTxt(main.move)} since the release.`); }
     else { const rs = (main.reason || '').replace(/\s*Watch the first reaction\.?/i, '').replace(/\.$/, ''); why.push(`On paper this cuts both ways: ${rs.charAt(0).toLowerCase() + rs.slice(1)}.`); why.push(`When it's a toss-up, the first real move usually decides it, and ${relMoveTxt(main.move)} since the release.`); }
   } else if (main && (main.gated || main.mixedParts)) {
     // held back by the 60% rule: say so plainly, and don't promise a call that won't come
-    head = `${main.market === 'futures' ? 'NQ & ES' : main.label}: no call`;
-    why.push((main.reason || '').replace(/^No call:\s*/i, 'No call yet: '));
+    head = `${main.market === 'futures' ? 'NQ & ES' : main.label}: no lean yet`;
+    why.push((main.reason || '').replace(/^No (call|lean)( yet)?:\s*/i, 'No lean yet: '));
   } else if (main) {
     head = `${main.market === 'futures' ? 'NQ & ES' : main.label}: waiting for the first move`;
-    why.push((main.reason || '').replace(/\s*Watch the first reaction\.?/i, ''), main.paused ? 'It will call it as soon as the market picks a side, usually within a minute or two.' : 'The site will call it up or down as soon as the market picks a side, usually within a minute or two.');
+    why.push((main.reason || '').replace(/\s*Watch the first reaction\.?/i, ''), main.paused ? 'The lean shows as soon as the market picks a side, usually within a minute or two.' : 'The lean shows as soon as the market picks a side, usually within a minute or two.');
   }
   return { head, cls, why: why.filter(Boolean).join(' '), effs, main };
 }
@@ -570,7 +573,7 @@ function crowdInner(key, t, r) {
       const bot = done && r.bot && r.bot[mk] && !r.bot[mk].hidden ? r.bot[mk] : null, mine = CROWD.mine[cwId(key, mk)];
       return `<div class="cw-vs"><span class="cw-mk">${CW_NAME[mk]}</span>
         <span class="cw-side"><small>Readers · before the number</small>${cdir ? `<span class="pill ${cdir}">${cwDir(cdir)} ${cwPct(tot, cdir)}%</span> <span class="faint">${n} calls</span>` : `<span class="faint">${n ? (tot.up === tot.down ? `Split ${tot.up}–${tot.down}` : `${n} call${n === 1 ? '' : 's'}, too few to count`) : 'No calls'}</span>`}</span>
-        <span class="cw-side"><small>The site · after the number</small>${bot ? `<span class="pill ${bot.dir}">${cwDir(bot.dir)}</span>${bot.how === 'react' ? ' <span class="faint">followed the first move</span>' : ''}` : `<span class="faint">${done ? 'No call' : 'Waiting'}</span>`}</span>
+        <span class="cw-side"><small>The site · after the number</small>${bot ? `<span class="pill ${bot.dir}">${cwDir(bot.dir)}</span>${bot.how === 'react' ? ' <span class="faint">followed the first move</span>' : ''}` : `<span class="faint">${done ? 'No lean' : 'Waiting'}</span>`}</span>
         <span class="cw-side"><small>You</small>${mine ? `<span class="pill ${mine}">${cwDir(mine)}</span>` : '<span class="faint">No call</span>'}</span></div>`;
     }).join('');
     return `<p class="cw-q"><b>Crowd vs the bot</b>${done ? '' : ' <span class="faint">· calls are locked, waiting for the number</span>'}</p>${rows}
@@ -652,7 +655,7 @@ async function crowdVote(b) {
 document.addEventListener('click', e => { const b = e.target.closest('[data-cv]'); if (b) { e.preventDefault(); crowdVote(b); } });
 // Someone signed out or a different person signed in: forget the last person's calls
 addEventListener('open:user', () => { CROWD.mine = {}; CROWD.tally = {}; CROWD.loaded = false; CROWD.err = {}; document.querySelectorAll('[data-cwd]').forEach(el => { delete el.dataset.cwd; }); crowdHydrate(); crowdPaint(); });
-const relCallPill = e => `<span class="pill ${e.paused && e.how !== 'react' ? 'paused' : e.dir === 'up' ? 'up' : e.dir === 'down' ? 'down' : ''}"><b>${esc(e.label)}</b> ${e.paused && e.how !== 'react' ? '⏸ Call paused' : e.dir === 'up' ? '↑ Likely up' : e.dir === 'down' ? '↓ Likely down' : '… Waiting for the first move'}</span>`;
+const relCallPill = e => `<span class="pill ${e.paused && e.how !== 'react' ? 'paused' : e.dir === 'up' ? 'up' : e.dir === 'down' ? 'down' : ''}"><b>${esc(e.label)}</b> ${e.paused && e.how !== 'react' ? '⏸ Lean paused' : e.dir === 'up' ? '↗ Leans higher' : e.dir === 'down' ? '↘ Leans lower' : '… Waiting for the first move'}</span>`;
 function releasedHTML() {
   const now = Date.now(), gone = store.get('relDismissed', []);
   const list = Object.values(results.map).filter(r => r.released && r.actual && now - r.time < 90 * 60e3 && !gone.includes(r.key) && r.impact !== 'Low' && (r.impact === 'High' || forYouEvent(r))).sort((a, b) => b.time - a.time).slice(0, 3);
@@ -667,6 +670,7 @@ function releasedHTML() {
       <p class="rel-call ${v.cls}">${esc(v.head)}</p>
       <div class="rel-nums"><div><small>Actual</small><b class="${cls}">${esc(r.actual)}</b></div>${r.forecast ? `<div><small>Forecast</small><b>${esc(r.forecast)}</b></div>` : ''}${r.previous ? `<div><small>Previous</small><b>${esc(r.previous)}</b></div>` : ''}</div>
       <p class="rel-text"><b>Why:</b> ${esc(v.why)}</p>
+      ${relLens(v)}
       ${meterHTML(r)}
       ${crowdHTML(r)}
       ${rest.length ? `<div class="rel-effs">${rest.map(e => `<div class="beff">${relCallPill(e)}<span class="br">${esc(e.how === 'react' ? `Following the first move after the release.` : e.reason || '')}</span></div>`).join('')}</div>` : ''}
@@ -1007,9 +1011,9 @@ function tmSelect(col) {
 }
 document.addEventListener('click', ev => { const col = ev.target.closest && ev.target.closest('.tm-col[data-tmi]'); if (col) tmSelect(col); });
 document.addEventListener('keydown', ev => { if (ev.key !== 'Enter' && ev.key !== ' ') return; const col = ev.target.closest && ev.target.closest('.tm-col[data-tmi]'); if (col) { ev.preventDefault(); tmSelect(col); } });
-const DIR_TXT = { up: '↑ Likely up', down: '↓ Likely down', mixed: '↕ Unclear' };
-const DIR_ARROW = { up: '↑', down: '↓', mixed: '↕' }, DIR_WORD = { up: 'Likely up', down: 'Likely down', mixed: 'Unclear' };
-const dirPill = (label, dir, paused) => paused ? `<span class="pill paused"><b>${esc(label)}</b> ⏸ Call paused</span>` : `<span class="pill dir"><b>${esc(label)}</b> <i class="${dir}">${DIR_ARROW[dir] || '↕'}</i> ${DIR_WORD[dir] || 'Unclear'}</span>`;
+const DIR_TXT = { up: '↗ Leans higher', down: '↘ Leans lower', mixed: '↕ No lean' };
+const DIR_ARROW = { up: '↗', down: '↘', mixed: '↕' }, DIR_WORD = { up: 'Leans higher', down: 'Leans lower', mixed: 'No lean' };
+const dirPill = (label, dir, paused) => paused ? `<span class="pill paused"><b>${esc(label)}</b> ⏸ Lean paused</span>` : `<span class="pill dir"><b>${esc(label)}</b> <i class="${dir}">${DIR_ARROW[dir] || '↕'}</i> ${DIR_WORD[dir] || 'Unclear'}</span>`;
 // The trading session the briefing is for: today until the 4 PM ET close, then the next weekday
 const US_HOLIDAYS = new Set(['2026-11-26', '2026-12-25', '2027-01-01', '2027-01-18', '2027-02-15', '2027-03-26', '2027-05-31', '2027-06-18', '2027-07-05', '2027-09-06', '2027-11-25', '2027-12-24']);
 function sessionDay(t = Date.now()) {
@@ -1068,7 +1072,7 @@ function dayPlanHTML(plans) {
     return `<div class="dp ${p.call}">
     <div class="dp-top"><span class="dp-mk">${esc(p.short)} · ${esc(ss.label)}, ${minsTxt(ss.from)}–${minsTxt(ss.to)} ET</span>${p.conf ? `<span class="pill ${p.call === 'up' ? 'up' : p.call === 'down' ? 'down' : ''}">${esc(p.conf)} confidence</span>` : ''}</div>
     <p class="dp-h"><i>${arrow[p.call]}</i>${esc(p.head)}${p.call !== 'range' ? `<span class="dp-sub">for your session</span>` : ''}</p>
-    <div class="dp-when" data-tk="${esc(p.timing || 'NQ')}" data-from="${ss.from}" data-to="${ss.to}" data-call="${p.call}" data-ict="${p.plans.some(x => x.strategy === 'ict') ? 1 : 0}" data-st="${esc(p.plans.map(x => x.strategy).join(','))}" data-mk="${esc(p.market)}"><span class="dp-k">Most likely move</span><span class="dp-wt">${p.event ? `${esc(p.event.time)}, when ${esc(p.event.name)} comes out` : 'Working it out…'}</span></div>
+    <div class="dp-when" data-tk="${esc(p.timing || 'NQ')}" data-from="${ss.from}" data-to="${ss.to}" data-call="${p.call}" data-ict="${p.plans.some(x => x.strategy === 'ict') ? 1 : 0}" data-st="${esc(p.plans.map(x => x.strategy).join(','))}" data-mk="${esc(p.market)}"><span class="dp-k">When price usually moves</span><span class="dp-wt">${p.event ? `${esc(p.event.time)}, when ${esc(p.event.name)} comes out` : 'Working it out…'}</span></div>
     <ul class="dp-why">${p.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>
     ${p.plans.map(pl => `<div class="dp-plan"><p class="dp-k">Your plan · ${esc(pl.name)}</p><ol>${pl.steps.map(x => `<li>${esc(pl.strategy === 'ict' ? ictWords(x, p.market) : x)}</li>`).join('')}</ol></div>`).join('')}
     ${p.flip ? `<p class="dp-flip">${esc(p.flip)}</p>` : ''}
@@ -1213,6 +1217,7 @@ function briefingHTML(d, { empty = 'No major stories for this market right now.'
       <p class="bm">${srcLine(b)}${b.time ? ' · ' + ago(b.time) : ''}${b.topic ? ' · ' + esc(b.topic) : ''}${b.since ? ` · <span class="bm-moved">${reactTxt(b.since)}</span>` : ''}${svBtn({ link: b.link, title: b.headline, source: b.source, time: b.time })}</p>
       ${showWhy && b.why ? `<p class="bwhy">${esc(b.why)}</p>` : ''}
       <div class="bfx" data-airh="${esc(b.headline)}">${b.effects && b.effects.length ? b.effects.map(e => `<div class="beff">${dirPill(e.label, e.dir, e.paused)}${qcBtn(e.label)}${b.when && e === b.effects[0] ? `<span class="pill when">⏱ ${esc(whenPill(b.when))}</span>` : ''}${e.by === 'ai' ? `<span class="pill by-ai" title="Read by AI because the headline alone doesn’t say">AI read${e.conf === 'high' ? ' · high confidence' : ''}</span>` : e.by === 'market' ? '<span class="pill by-mk" title="Based on how price has actually moved since the story">Market reaction</span>' : ''}<span class="br">${esc(e.reason)}</span></div>`).join('') : `<div class="beff">${b.when ? `<span class="pill when">⏱ ${esc(whenPill(b.when))}</span>` : ''}<span class="br">Little direct effect on your markets.</span></div>`}</div>
+      ${(() => { const e = (b.effects || []).find(x => lensMarket(x.label)); return e ? lensHTML(e.label, !e.paused && (e.dir === 'up' || e.dir === 'down') ? e.dir : null, { compact: true, head: (b.effects || []).length > 1 }) : ''; })()}
       ${airBtn(b.headline)}
       ${recLine(raw, rec)}
       <details class="bmore"><summary>Timing and what to watch</summary>
@@ -1562,6 +1567,7 @@ function pulseCard(r) {
     <div class="pl-top"><b>${esc(r.name)}</b><span class="pl-px">${r.price != null ? num(r.price, PULSE_DP[r.key]) : ''} ${mv}</span></div>
     <div class="pl-lean"><span>${lean}</span>${conf}</div>
     <p class="pl-why">${esc(why)}</p>
+    ${r.closed ? '' : lensHTML(r.name, r.lean === 'up' || r.lean === 'down' ? r.lean : null, { compact: true, head: false })}
     ${r.capped ? `<p class="pl-cap">${esc(r.capped)}${scLink()}</p>` : ''}
     ${r.note ? `<p class="pl-note"><span class="pl-ai">AI check</span>${esc(r.note)}</p>` : ''}
     ${(r.reasons || []).length ? `<ul class="pl-rs">${r.reasons.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
@@ -1756,7 +1762,7 @@ function matters(i) {
 const NR_MK = { NQ: 'NQ', BTC: 'Bitcoin', EURUSD: 'EUR/USD' };
 function nrMarkets() { const k = [...new Set(myMarkets().map(m => PULSE_KEY[m]).filter(Boolean))]; return k.length ? k : ['NQ', 'BTC', 'EURUSD']; }
 const nrArrow = d => d > 0 ? '<i class="up">↑</i>' : d < 0 ? '<i class="down">↓</i>' : '<i>↕</i>';
-const nrWord = d => d > 0 ? 'Likely up' : d < 0 ? 'Likely down' : 'Unclear';
+const nrWord = d => d > 0 ? 'Leans higher' : d < 0 ? 'Leans lower' : 'No lean';
 // Headline arrows follow the same 60% rule as every other call: a market's arrows only show once its story calls have proven themselves
 let STORY_ON = {};
 function loadGuard() { api('guard', 5 * 60e3, { ahead: true }).then(g => { const next = {}; Object.entries((g && g.story) || {}).forEach(([k, v]) => { next[k] = !!(v && v.on); }); STORY_ON = next; }).catch(() => {}); }
@@ -2494,7 +2500,7 @@ function scenHTML(e, r) {
     const x = sc[d], effs = relEffects({ effects: x.effects }).map(f => relResolve(f, { since: [] }));
     const main = effs[0], rest = effs.slice(1).filter((f, i, a) => a.findIndex(g => g.label === f.label) === i);
     const lab = main ? (main.market === 'futures' ? 'NQ & ES' : main.label) : '';
-    const call = !main ? '' : main.dir === 'up' ? `${lab} ↑ likely up` : main.dir === 'down' ? `${lab} ↓ likely down` : main.paused ? `${lab}: call paused, follow the first move` : `${lab}: either way, watch the first move`;
+    const call = !main ? '' : main.dir === 'up' ? `${lab} ↗ leans higher` : main.dir === 'down' ? `${lab} ↘ leans lower` : main.paused ? `${lab}: lean paused, follow the first move` : `${lab}: either way, watch the first move`;
     const cond = speech || !num ? x.label : `${d === 'up' ? 'Above' : 'Below'} ${e.forecast}: ${x.label.toLowerCase()}`;
     return `<div class="scen-r"><p class="scen-if">If ${esc(cond.charAt(0).toLowerCase() + cond.slice(1))}</p>${call ? `<p class="scen-call ${main.dir === 'up' || main.dir === 'down' ? main.dir : ''}">${esc(call)}</p>` : ''}<p class="scen-why">${esc(x.text)}${main && main.reason ? ' ' + esc(main.reason) : ''}</p>${main && main.record ? `<p class="scen-rec">${esc(main.record)}</p>` : ''}${rest.length ? `<div class="scen-more">${rest.map(f => `<span class="pill ${f.dir === 'up' ? 'up' : f.dir === 'down' ? 'down' : ''}"><b>${esc(f.label)}</b> ${f.dir === 'up' ? '↑' : f.dir === 'down' ? '↓' : '↕'}</span>`).join('')}</div>` : ''}</div>`;
   };
@@ -2776,7 +2782,7 @@ PAGES.terms = () => {
     <h1 class="page-h">Terms of use</h1>
     <p class="page-intro">Last updated ${LEGAL_UPDATED}. By using The Open One you agree to these terms.</p>
     <h2 class="sec">News and context, not advice</h2>
-    <p>Everything on The Open One, including briefings, “Likely up / down” reads, the live read, AI reads and the calendar, is general information and education. It isn’t financial, investment or trading advice, and it isn’t a recommendation to buy or sell anything. Trading is risky and you can lose money. Make your own decisions.</p>
+    <p>Everything on The Open One, including briefings, “Leans higher / lower” reads, the live read, AI reads and the calendar, is general information and education. It isn’t financial, investment or trading advice, and it isn’t a recommendation to buy or sell anything. Trading is risky and you can lose money. Make your own decisions.</p>
     <h2 class="sec">Accuracy</h2>
     <p>Prices can be delayed, and reads can be wrong. Every call is checked afterwards, and anything right less than 60% of the time stops showing. Headlines belong to their publishers and link to them.</p>
     <h2 class="sec">Your account</h2>
@@ -2788,7 +2794,7 @@ PAGES.terms = () => {
   </article>`);
 };
 
-// ---------- Scorecard: how the "Likely up / down" calls actually turned out ----------
+// ---------- Scorecard: how the "Leans higher / lower" reads actually turned out ----------
 const CALL_NAME = { NQ: 'Nasdaq futures (NQ)', BTC: 'Bitcoin', EURUSD: 'EUR/USD' };
 const RES_TXT = { right: 'Right', wrong: 'Wrong', flat: 'Barely moved', pending: 'Waiting' };
 function hitRate(t) { const n = t.right + t.wrong; return n ? Math.round(t.right / n * 100) : null; }
@@ -2804,7 +2810,7 @@ function gradeCell(g) {
 PAGES.scorecard = () => {
   if (!plan.admin) { layout(plan.loaded ? `<h1 class="page-h">Page not found</h1><p class="page-intro">This page isn’t available. <a href="/">Go to Today</a></p>` : skel(3)); return; }
   layout(`<h1 class="page-h">Scorecard</h1>
-    <p class="page-intro">Every “Likely up” and “Likely down” call in the briefing is saved the moment it’s made, with the price at that time, and checked against what price actually did an hour later. Nothing is deleted, so the misses stay here too.</p>
+    <p class="page-intro">Every “Leans higher” and “Leans lower” read in the briefing is saved the moment it’s made, with the price at that time, and checked against what price actually did an hour later. Nothing is deleted, so the misses stay here too.</p>
     <section class="block" id="scGuard"><div class="sec-row"><h2 class="sec">Accuracy check</h2></div><div id="scGuardB">${skel(2)}</div></section>
     <section class="block"><div class="sec-row"><h2 class="sec">What readers use</h2></div><div id="scUse">${skel(2)}</div></section>
     <div id="scBody">${skel(3)}</div><section class="block"><div class="sec-row"><h2 class="sec">Your day bias, by confidence</h2></div><div id="scDay">${skel(2)}</div></section><section class="block"><div class="sec-row"><h2 class="sec">Live read, every 5 minutes</h2></div><div id="scPulse">${skel(2)}</div></section><section class="block"><div class="sec-row"><h2 class="sec">Release calls</h2></div><div id="scRel">${skel(2)}</div></section><section class="block"><div class="sec-row"><h2 class="sec">Crowd vs the bot</h2></div><div id="scCrowd">${skel(2)}</div><div id="scMine"></div></section><section class="block"><div class="sec-row"><h2 class="sec">Automatic adjustments</h2></div><div id="scAdj">${skel(1)}</div></section>`);
@@ -2854,7 +2860,7 @@ PAGES.scorecard = () => {
   fill('scDay', 'the session bias record', api('dayscore', 5 * 60e3), d => {
     if (!d.ready) return `<div class="sc-empty"><p><b>Session bias tracking is being set up.</b></p></div>`;
     const graded = d.summary.right + d.summary.wrong + d.summary.flat;
-    const intro = `<p class="sc-fine">The “Bias: up / down” call for NQ, Bitcoin and EUR/USD is saved once a day at 9:30 AM New York, with its confidence, and graded at the 4 PM close.${graded < 10 ? ' It needs a couple of weeks of trading days before these numbers mean much.' : ''}</p>`;
+    const intro = `<p class="sc-fine">The day lean (“Leans higher / lower”) for NQ, Bitcoin and EUR/USD is saved once a day at 9:30 AM New York, with its confidence, and graded at the 4 PM close.${graded < 10 ? ' It needs a couple of weeks of trading days before these numbers mean much.' : ''}</p>`;
     if (!d.total) return `<div class="sc-empty"><p><b>Tracking starts at the next 9:30 AM New York open.</b> Each market’s session bias gets saved with its confidence and checked at the 4 PM close.</p></div>`;
     return `<div class="sc-tiles sc4">${scoreTile('All days', d.summary)}${scoreTile('High confidence', d.byConf.high)}${scoreTile('Medium confidence', d.byConf.medium)}${scoreTile('Low confidence', d.byConf.low)}</div>${intro}
       <div class="sc-list" role="table" aria-label="Recent session biases">
@@ -2872,7 +2878,7 @@ PAGES.scorecard = () => {
     // one decimal near the 60% bar, so 59.7% never shows as "60%" next to "Paused"
     const pct = x => { const v = x.rate * 100; return `${Math.abs(v - 60) < 1 ? v.toFixed(1) : Math.round(v)}%`; };
     return `<p class="sc-fine">Every kind of call is checked against a ${Math.round(d.rule.rate * 100)}% bar over the last ${d.rule.days} days. Live read leans only show for a market once they’ve cleared it (${d.rule.min}+ graded). Below it they’re hidden but still tracked, and they come back on their own when the numbers do.</p>
-      <div class="sc-mk">${d.checks.map(c => `<div class="sc-mrow"><b>${esc(c.area)} · ${esc(c.market)}</b><span>${c.n ? `${pct(c)} <small>(${c.right} of ${c.n})</small>` : '<small>Nothing graded yet</small>'}</span>${c.ok ? `<span class="up">${c.area === 'Live read' ? 'Shown' : 'OK'}</span>` : c.n < d.rule.min ? `<span class="faint">${c.area === 'Live read' ? 'Hidden' : 'Off'}: needs ${d.rule.min} graded</span>` : `<span class="down">${c.area === 'Live read' ? 'Paused' : 'Under 60%'}</span>`}</div>`).join('')}</div>${stamp(d)}`;
+      <div class="sc-mk">${d.checks.map(c => `<div class="sc-mrow"><b>${esc(String(c.area).replace(/\bcalls\b/i, 'leans'))} · ${esc(c.market)}</b><span>${c.n ? `${pct(c)} <small>(${c.right} of ${c.n})</small>` : '<small>Nothing graded yet</small>'}</span>${c.ok ? `<span class="up">${c.area === 'Live read' ? 'Shown' : 'OK'}</span>` : c.n < d.rule.min ? `<span class="faint">${c.area === 'Live read' ? 'Hidden' : 'Off'}: needs ${d.rule.min} graded</span>` : `<span class="down">${c.area === 'Live read' ? 'Paused' : 'Under 60%'}</span>`}</div>`).join('')}</div>${stamp(d)}`;
   });
   fill('scBody', 'the scorecard', api('calls', 5 * 60e3), d => {
     if (!d.ready) return `<div class="sc-empty"><p><b>The scorecard is being set up.</b> Calls will start showing here once tracking is switched on.</p></div>`;
@@ -2885,7 +2891,7 @@ PAGES.scorecard = () => {
       <div class="sc-list" role="table" aria-label="Latest calls">
         <div class="sc-row sc-head" role="row"><span role="columnheader">Call</span><span role="columnheader">Story</span><span role="columnheader">After 1 hour</span></div>
         ${d.calls.map(c => `<div class="sc-row" role="row">
-          <span role="cell"><span class="pill ${c.dir}"><b>${esc(c.market === 'EURUSD' ? 'EUR/USD' : c.market)}</b> ${c.dir === 'up' ? '↑ Likely up' : '↓ Likely down'}</span><small>${new Date(c.time).toLocaleDateString('en-US', { timeZone: TZ, month: 'short', day: 'numeric' })}, ${fmtTime(c.time)}${c.price != null ? ` · at ${num(c.price, c.market === 'EURUSD' ? 4 : c.market === 'BTC' ? 0 : 2)}` : ''}</small></span>
+          <span role="cell"><span class="pill ${c.dir}"><b>${esc(c.market === 'EURUSD' ? 'EUR/USD' : c.market)}</b> ${c.dir === 'up' ? '↗ Leans higher' : '↘ Leans lower'}</span><small>${new Date(c.time).toLocaleDateString('en-US', { timeZone: TZ, month: 'short', day: 'numeric' })}, ${fmtTime(c.time)}${c.price != null ? ` · at ${num(c.price, c.market === 'EURUSD' ? 4 : c.market === 'BTC' ? 0 : 2)}` : ''}</small></span>
           <span role="cell" class="sc-story"><a href="${esc(safeUrl(c.link))}" target="_blank" rel="noopener">${esc(c.headline)}</a><small>${esc(c.source || '')}${c.outlets > 1 ? ` and ${c.outlets - 1} more` : ' · one outlet'}</small></span>
           <span role="cell" class="sc-g">${gradeCell(c.hour)}</span></div>`).join('')}
       </div>${stamp(d)}`;
@@ -3654,6 +3660,7 @@ function renderRoom(tickOnly) {
   el.innerHTML = `<p class="lsr-call ${v.cls}">${esc(v.head)}</p>
     <div class="lsr-nums big"><div class="lsr-act"><small>Actual</small><b class="${r.ccyDir === 'good' ? 'up' : r.ccyDir === 'bad' ? 'down' : ''}">${esc(r.actual)}</b></div><div><small>Forecast</small><b>${esc(fc || '—')}</b></div><div><small>Previous</small><b>${esc(pv || '—')}</b></div></div>
     <p class="lsr-text"><b>Why:</b> ${esc(v.why)}</p>
+    ${relLens(v)}
     ${meterHTML(r)}
     ${crowdHTML(x.ev)}
     ${rest.length ? `<p class="lsr-k2">Your other markets</p><div class="rel-effs">${rest.map(e => `<div class="beff">${relCallPill(e)}<small>${esc(e.how === 'react' ? 'Following the first move after the release.' : e.reason || '')}</small></div>`).join('')}</div>` : ''}
@@ -3830,7 +3837,7 @@ async function openThread(id) {
   } catch (e) { const b = $('#thBody'); if (b) b.innerHTML = errBox('this story', e.message); }
 }
 // The AI read on a story, answering: what's going on, where is my market likely headed, what would change that, what to watch
-const SAI_DIR = { up: 'Likely higher over the next day', down: 'Likely lower over the next day', unclear: 'No clear direction yet' };
+const SAI_DIR = { up: 'Leans higher over the next day', down: 'Leans lower over the next day', unclear: 'No lean yet' };
 const SAI_STAGE = { 'just starting': 'Just starting', building: 'Building', peaking: 'At its peak', fading: 'Fading', over: 'Mostly over' };
 function storyAIHTML(x, title) {
   const deep = plan.tier === 'pro' ? `<button type="button" class="linkbtn air-deep" data-deep="${esc(title)}">Deep dive</button>` : '';
@@ -4640,3 +4647,59 @@ setInterval(() => {
   });
   REMIND.set(list.filter(r => r.t > now - 10 * 6e4));
 }, 15e3);
+
+// ---------- Dec 6: leans, read through the reader's own strategy (never a call) ----------
+// The direction only shows once that kind of lean has been right 60%+ over 20+ graded (the same rule as before).
+// Without it, the reader still sees what their plan looks for, as an "if this, then that", with no direction.
+const LENS = {
+  ict: ['Look for a sweep of a nearby low, like the Asia low, then a shift back up before buying.', 'Look for a sweep of a nearby high, like the Asia high, then a shift lower before selling.', 'Wait for a sweep of the Asia high or low and a shift in structure, then trade back the other way.'],
+  pa: ['Favor buying pullbacks that hold support, like yesterday’s high once it’s broken.', 'Favor selling bounces that fail at resistance, like yesterday’s low once it’s broken.', 'Wait for price to break and hold one of yesterday’s levels, then trade the retest.'],
+  ta: ['Favor buying pullbacks that hold support.', 'Favor selling bounces that fail at resistance.', 'Wait for a clean break of support or resistance, then the retest.'],
+  sd: ['Watch the nearest demand zone below for buyers to step in.', 'Watch the nearest supply zone above for sellers to step in.', 'Mark the nearest supply and demand zones and let price show which one holds.'],
+  orderflow: ['Look for sellers getting absorbed on dips, with delta turning up.', 'Look for buyers getting absorbed on rallies, with delta turning down.', 'Watch which side gets absorbed first at the session high or low.'],
+  ind: ['Wait for price to hold above VWAP or your moving average before buying.', 'Wait for price to stay under VWAP or your moving average before selling.', 'Let price pick a side of VWAP or your moving average first.'],
+  news: ['Let the first 5-minute candle after the news finish, then follow a break of its high.', 'Let the first 5-minute candle after the news finish, then follow a break of its low.', 'Let the first 5-minute candle finish, then trade whichever side of it breaks.'],
+  trend: ['Trend plans buy breakouts that hold, and stay in while the higher lows hold.', 'Trend plans sell breakdowns that hold, and stay in while the lower highs hold.', 'No clear trend: trend plans usually wait on the sidelines here.'],
+  momentum: ['Momentum plans buy breakouts that hold above the high.', 'Momentum plans step aside, or short breakdowns below the low.', 'No momentum either way: momentum plans usually wait.'],
+  algo: ['Your system’s long signals line up with this; keep its normal risk.', 'Your system’s short signals line up with this; keep its normal risk.', 'Mixed signals: check your system’s filter for choppy markets.'],
+  fundamentals: ['The fundamentals in this story point to strength; watch what central bank speakers say next.', 'The fundamentals in this story point to weakness; watch what central bank speakers say next.', 'No clear fundamental push either way yet.'],
+  carry: ['Calm, rising markets suit carry trades: holding the higher-yielding side.', 'Risk-off moves can unwind carry trades fast; smaller size or a hedge fits.', 'Carry trades work best in calm markets; check volatility before adding.'],
+  buy: ['Calls or bull spreads fit this lean; buy enough time and keep size small around news.', 'Puts or bear spreads fit this lean; buy enough time and keep size small around news.', 'Buying options with no lean usually loses to time decay; waiting is a position too.'],
+  sell: ['Selling puts below support fits a higher lean better than selling calls.', 'Selling calls above resistance fits a lower lean better than selling puts.', 'No lean is when premium sellers do best: iron condors or strangles outside the expected move.'],
+  spreads: ['A bull call or bull put spread fits this lean with capped risk.', 'A bear put or bear call spread fits this lean with capped risk.', 'An iron condor outside the expected move fits a market with no lean.'],
+  zero: ['Same-day calls can work, but only after the open settles and price holds above a level.', 'Same-day puts can work, but only after the open settles and price stays under a level.', 'Same-day options decay fast in a choppy market; wait for a clean break.'],
+  earnings: ['Earnings can overrule any lean; size for the report’s expected move, not the lean.', 'Earnings can overrule any lean; size for the report’s expected move, not the lean.', 'Earnings can overrule any lean; size for the report’s expected move.'],
+  hedge: ['A higher lean means hedges can stay light.', 'A lower lean is when a protective put or collar earns its cost.', 'Keep your usual hedge; nothing here says to change it.'],
+  index: ['Nothing to do for a long-term plan; regular buys continue as usual.', 'For a long-term plan, dips are usually a chance for regular buys, not a reason to sell.', 'Nothing here changes a long-term plan.'],
+  value: ['Higher prices make bargains rarer; stick to your buy list’s prices.', 'Lower prices can put good companies on sale; check your buy list.', 'Nothing here changes a value plan.'],
+  growth: ['Growth stocks usually lead when the market leans higher.', 'Growth stocks usually fall hardest when the market leans lower; buying over time beats timing it.', 'Nothing here changes a growth plan.'],
+  dividends: ['Nothing to do for an income plan; dividends keep coming.', 'Lower prices mean higher yields on new buys for an income plan.', 'Nothing here changes an income plan.'],
+  hold: ['Nothing to do for a long-term plan; regular buys continue as usual.', 'For a long-term plan, dips are usually a chance for regular buys, not a reason to sell.', 'Nothing here changes a long-term plan.'],
+  swing: ['Swing plans favor buying a pullback to support rather than chasing.', 'Swing plans favor selling a bounce into resistance rather than chasing.', 'Wait for a daily close above resistance or below support.'],
+  perps: ['If you go long with leverage, keep your stop past the last low and use less leverage than usual around news.', 'If you go short with leverage, keep your stop past the last high; short squeezes hit fast.', 'With no lean, leverage mostly pays fees; smaller size or no trade fits.'],
+  narratives: ['When Bitcoin leans higher, money often rotates into the hot sectors next.', 'When Bitcoin leans lower, smaller sector coins usually fall harder.', 'Watch which sector moves first; rotations start there.'],
+  onchain: ['Look for coins leaving exchanges and stablecoins arriving to confirm it.', 'Look for coins moving onto exchanges, which often comes before selling.', 'Exchange flows can show which way the next move leans before price does.'],
+  defi: ['Yields often rise with prices as borrowing demand grows.', 'Lower prices can trigger liquidations in lending markets; check your collateral.', 'Nothing here changes your yield plan.'],
+  launches: ['A stronger Bitcoin usually helps new launches find buyers.', 'When Bitcoin leans lower, new launches dry up fast; be quicker to take profits.', 'Mixed market: only the strongest new launches hold their gains.'],
+  trending: ['Trending coins tend to run further when Bitcoin leans higher.', 'Trending coins fall hardest when Bitcoin leans lower; tighter exits fit.', 'Mixed market: trends fade faster, so take profits sooner.'],
+  kols: ['Influencer picks work better in a rising market.', 'In a falling market, influencer picks often turn into exit liquidity; be careful.', 'Mixed market: check the chart before following any pick.'],
+  wallets: ['Smart wallets tend to add in rising markets; watch what they buy.', 'Watch for smart wallets selling; they often leave first.', 'Watch whether smart wallets are buying or selling.'],
+  charts: ['Chart setups favor longs on pullbacks that hold.', 'Chart setups favor shorts on bounces that fail.', 'Wait for a clean break and retest.'],
+};
+const KEY_MK = { NQ: 'futures', ES: 'futures', BTC: 'crypto', EURUSD: 'forex', GBPUSD: 'forex', USDJPY: 'forex', GOLD: 'futures' };
+// a market label ("EUR/USD", "NQ & ES", "Bitcoin") -> the market type the reader trades it as
+function lensMarket(label) {
+  const l = String(label || ''), mine = myMarkets();
+  const kind = KEY_MK[l.replace(/\W/g, '').toUpperCase()] || (/\/|dollar|euro|yen|pound|franc/i.test(l) ? 'forex' : /bitcoin|btc|ether|solana|crypto/i.test(l) ? 'crypto' : /meme/i.test(l) ? 'memes' : /nq|es\b|nasdaq|s&p|dow|russell|futures|stocks|gold|oil/i.test(l) ? 'futures' : l);
+  const order = { futures: ['futures', 'options', 'stocks'], crypto: ['crypto', 'memes'], memes: ['memes', 'crypto'], forex: ['forex'], stocks: ['stocks', 'options', 'futures'], options: ['options', 'futures', 'stocks'] }[kind] || [kind];
+  return order.find(m => mine.includes(m)) || null;
+}
+// { label, dir: 'up' | 'down' | null } -> the lean line, or '' for a market the reader doesn't trade
+function lensHTML(label, dir, { compact = false, head = true } = {}) {
+  const mk = lensMarket(label); if (!mk) return '';
+  const st = stratsFor(mk).find(x => LENS[x]) || null, i = dir === 'up' ? 0 : dir === 'down' ? 1 : 2;
+  const lean = dir === 'up' ? '<i class="up">↗</i> Leans higher' : dir === 'down' ? '<i class="down">↘</i> Leans lower' : 'No lean yet';
+  const who = st ? `Your plan (${esc(STRAT_SHORT[st] || st)})` : 'Your plan';
+  const text = st ? LENS[st][i] : dir ? 'Set your strategy in Edit my setup to see what this lean means for the way you trade.' : 'Set your strategy in Edit my setup to see what your plan looks for here.';
+  return `<div class="lens${dir ? ' ' + dir : ''}${compact ? ' compact' : ''}">${head ? `<p class="lens-h"><b>${esc(label)}</b> ${lean}</p>` : ''}<p class="lens-t"><span class="lens-who">${who}:</span> ${esc(text)}</p></div>`;
+}
