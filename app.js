@@ -107,13 +107,23 @@ function twoStep(path, ttl) {
   if (!isPaid()) { const full = api(path, ttl); return { first: full, full: null, ask: null }; }
   const have = aiReady(path);
   if (have) return { first: have, full: null, ask: null };
-  return { first: api(path, ttl, { free: true }), full: null, ask: () => api(path, ttl) };
+  // each press asks afresh: a version that came back without the AI is never reused
+  return { first: api(path, ttl, { free: true }), full: null, ask: () => { cache.delete(path); return api(path, ttl); } };
 }
 // an AI version the reader asked for keeps showing for 30 minutes (no new one is written without another press)
 function aiReady(path) { const hit = cache.get(path); return hit && hit.ok && hit.v && hit.v.source === 'ai' && Date.now() - hit.t < 30 * 60e3 ? hit.p : null; }
 // The button, then a bar with a countdown that updates every second. The estimate is how long the last few took.
 const AI_ETA = { get: k => { try { return +localStorage.getItem('aiEta:' + k) || 20; } catch { return 20; } }, set: (k, s) => { try { localStorage.setItem('aiEta:' + k, String(Math.round(s))); } catch {} } };
-const aiAskHTML = (what = 'briefing') => `<li class="ai-ask"><div class="ai-ask-row"><button type="button" class="btn-primary ai-go">Write my AI ${esc(what)}</button><span class="ai-ask-note">Written for your markets and strategy from today’s news. Takes about ${AI_ETA.get(what)} seconds.</span></div></li>`;
+// When the AI couldn't write it, the note stays (through the page's own refreshes) for 15 minutes or until a retry works
+const aiFail = new Map();
+const aiOffRow = (what, credits) => `<div class="ai-ask-row"><span class="ai-ask-note ai-off"><b>The AI couldn’t write it right now.</b> ${credits
+  ? (plan.admin ? 'The site’s AI credits have run out: top up in the Anthropic Console (Plans & Billing), then press Try again.' : 'The AI writer is out of service for the moment.')
+  : 'The AI service didn’t answer.'} The ${esc(what)} below is the regular version, and it’s up to date.</span><button type="button" class="btn-ghost ai-go">Try again</button></div>`;
+const aiAskHTML = (what = 'briefing') => {
+  const f = aiFail.get(what);
+  if (f && Date.now() - f.t < 15 * 60e3) return `<li class="ai-ask">${aiOffRow(what, f.credits)}</li>`;
+  return `<li class="ai-ask"><div class="ai-ask-row"><button type="button" class="btn-primary ai-go">Write my AI ${esc(what)}</button><span class="ai-ask-note">Written for your markets and strategy from today’s news. Takes about ${AI_ETA.get(what)} seconds.</span></div></li>`;
+};
 function bindAiAsk(scope, what, ask, onReady) {
   const box = scope && scope.querySelector('.ai-ask'); if (!box || !ask) return;
   const go = box.querySelector('.ai-go');
@@ -135,13 +145,13 @@ function bindAiAsk(scope, what, ask, onReady) {
       // the AI didn't write it (the server fell back to the regular version): say why instead of pretending it worked
       if (d && d.source !== 'ai' && /^error/.test(String(d.aiStatus || ''))) {
         const credits = /credit/i.test(d.aiStatus);
-        box.innerHTML = `<div class="ai-ask-row"><span class="ai-ask-note ai-off"><b>The AI couldn’t write it right now.</b> ${credits
-          ? (plan.admin ? 'The site’s AI credits have run out: top up in the Anthropic Console (Plans & Billing) and it works again straight away.' : 'The AI writer is out of service for the moment.')
-          : 'The AI service didn’t answer.'} The briefing below is the regular version, and it’s up to date.</span>${credits ? '' : '<button type="button" class="btn-ghost ai-go">Try again</button>'}</div>`;
-        if (!credits) bindAiAsk(box.parentElement, what, ask, onReady);
+        aiFail.set(what, { credits, t: Date.now() });
+        box.innerHTML = aiOffRow(what, credits);
+        bindAiAsk(box.parentElement, what, ask, onReady);
         track('ai-unavailable');
         return;
       }
+      aiFail.delete(what);
       AI_ETA.set(what, Math.min(90, Math.max(5, (AI_ETA.get(what) + (Date.now() - t0) / 1000) / 2)));
       bar.style.width = '100%'; left.textContent = 'done';
       setTimeout(() => onReady(d), 250);
@@ -2414,7 +2424,7 @@ PAGES.memes = () => {
   const { first: md, ask: mdAsk } = twoStep('memedesk?' + profileQuery(), 3 * 60e3);
   fill('mMood', 'the memecoin mood', md, x => `<span class="gauge ${esc(x.mood.word)}">${esc(x.mood.word)}</span><div><p>${esc(x.mood.text)}</p>${x.summary ? `<p>${esc(x.summary)}</p>` : ''}</div>` + (mdAsk && x.source !== 'ai' ? `<ul class="ai-ask-wrap">${aiAskHTML('memecoin read')}</ul>` : ''))
     .then(() => bindAiAsk($('#mMood'), 'memecoin read', mdAskOnce, () => { if (main.dataset.page === 'memes') aiMeme(mdAskP); }));
-  let mdAskP = null; const mdAskOnce = mdAsk ? () => (mdAskP = mdAskP || mdAsk()) : null;
+  let mdAskP = null; const mdAskOnce = mdAsk ? () => (mdAskP = mdAsk()) : null;
   fb.load();
   startNow();
   fill('mFor', 'your notes', md, x => x.forYou.length ? x.forYou.map(f => `<li><b>${esc(marketLabel(f.market))}</b>${esc(f.text)}</li>`).join('') : '<li class="empty">Add your markets in setup to see what memecoin news means for them.</li>');
