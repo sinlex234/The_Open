@@ -101,15 +101,50 @@ function redrawSoon() {
 }
 // Paid readers get an AI-written version of some data, which can take 15+ seconds. Show the shared (instant)
 // version first and hand back the AI one to swap in when it's ready. Free readers just get the one request.
+// Dec 8: the AI version is written only when the reader asks for it (a button), never on its own. If they asked in
+// the last few minutes, the one they got shows straight away.
 function twoStep(path, ttl) {
-  const full = api(path, ttl);
-  return isPaid() ? { first: api(path, ttl, { free: true }), full } : { first: full, full: null };
+  if (!isPaid()) { const full = api(path, ttl); return { first: full, full: null, ask: null }; }
+  const have = aiReady(path);
+  if (have) return { first: have, full: null, ask: null };
+  return { first: api(path, ttl, { free: true }), full: null, ask: () => api(path, ttl) };
 }
-const AI_PENDING = `<li class="ai-pending"><span class="ls-dot ai"></span>Writing your AI briefing. It replaces this one when it’s ready, usually within 20 seconds.</li>`;
+// an AI version the reader asked for keeps showing for 30 minutes (no new one is written without another press)
+function aiReady(path) { const hit = cache.get(path); return hit && hit.ok && Date.now() - hit.t < 30 * 60e3 ? hit.p : null; }
+// The button, then a bar with a countdown that updates every second. The estimate is how long the last few took.
+const AI_ETA = { get: k => { try { return +localStorage.getItem('aiEta:' + k) || 20; } catch { return 20; } }, set: (k, s) => { try { localStorage.setItem('aiEta:' + k, String(Math.round(s))); } catch {} } };
+const aiAskHTML = (what = 'briefing') => `<li class="ai-ask"><div class="ai-ask-row"><button type="button" class="btn-primary ai-go">Write my AI ${esc(what)}</button><span class="ai-ask-note">Written for your markets and strategy from today’s news. Takes about ${AI_ETA.get(what)} seconds.</span></div></li>`;
+function bindAiAsk(scope, what, ask, onReady) {
+  const box = scope && scope.querySelector('.ai-ask'); if (!box || !ask) return;
+  const go = box.querySelector('.ai-go');
+  go.onclick = () => {
+    track('ai-' + what.replace(/\W+/g, '-'));
+    const eta = AI_ETA.get(what), t0 = Date.now();
+    box.innerHTML = `<div class="ai-run" role="status"><div class="ai-run-top"><span><span class="ls-dot ai"></span>Writing your AI ${esc(what)}…</span><b class="ai-left">about ${eta}s left</b></div><div class="ai-bar"><i></i></div></div>`;
+    const bar = box.querySelector('.ai-bar i'), left = box.querySelector('.ai-left');
+    const tick = () => {
+      const s = (Date.now() - t0) / 1000;
+      // fills steadily toward the estimate, then creeps on slowly instead of stopping at 100%
+      const p = s < eta ? s / eta * 90 : 90 + 9 * (1 - Math.exp(-(s - eta) / 15));
+      bar.style.width = p.toFixed(1) + '%';
+      left.textContent = s < eta ? `about ${Math.max(1, Math.ceil(eta - s))}s left` : 'almost done…';
+    };
+    tick(); const iv = setInterval(tick, 1000);
+    ask().then(d => {
+      clearInterval(iv); AI_ETA.set(what, Math.min(90, Math.max(5, (AI_ETA.get(what) + (Date.now() - t0) / 1000) / 2)));
+      bar.style.width = '100%'; left.textContent = 'done';
+      setTimeout(() => onReady(d), 250);
+    }).catch(e => {
+      clearInterval(iv);
+      box.innerHTML = `<div class="ai-ask-row"><button type="button" class="btn-ghost ai-go">Try again</button><span class="ai-ask-note">Couldn’t write it (${esc(e.message || 'error')}). The briefing below is still up to date.</span></div>`;
+      bindAiAsk(box.parentElement, what, ask, onReady);
+    });
+  };
+}
 const errBox = (what, m) => `<div class="err" role="alert"><span>Couldn’t load ${esc(what)} (${esc(m)}). It will try again in two minutes.</span><button class="btn-ghost" onclick="location.reload()">Reload now</button></div>`;
 const skel = (n = 4) => Array.from({ length: n }, (_, i) => `<div class="skel" style="width:${92 - i * 13}%"></div>`).join('');
 // Something the reader opened or is typing in: an AI read, an explanation, past headlines, a report form
-const busy = el => !!(el && (el.querySelector('.air-box, .repform, .wi-explain:not([hidden]), .rh-box:not([hidden])') || (el.contains(document.activeElement) && document.activeElement.matches('input, textarea, select, [contenteditable]'))));
+const busy = el => !!(el && (el.querySelector('.ai-run, .air-box, .repform, .wi-explain:not([hidden]), .rh-box:not([hidden])') || (el.contains(document.activeElement) && document.activeElement.matches('input, textarea, select, [contenteditable]'))));
 // The loading screen waits for the first page's sections (each fill started while it's up)
 let bootFills = [], bootSettled = 0;
 const bootTick = () => { bootSettled++; };
@@ -1249,21 +1284,20 @@ function marketBriefing(id, focus, label) {
     const brief = `<section class="mbrief t-news"><div class="sec-row"><h2 class="sec">Briefing for ${esc(label)}</h2></div>${closedHTML(shut, `The ${label} market`)}</section>`;
     return { closed: true, brief, next: nextP, play: '', html: brief + `<section class="mbrief"><div id="${id}Next"></div></section>`,
       // the shared version (loaded before the site opened) shows at once; a paid reader's AI version swaps in when ready
-      load: () => { const { first, full } = twoStep('desk?' + profileQuery() + '&focus=' + focus, 5 * 60e3); fill(id + 'Next', 'what’s next', first, nextHTML); bindWeekend();
-        if (full) full.then(d => { const el = document.getElementById(id + 'Next'); if (el && !busy(el)) el.innerHTML = nextHTML(d); }).catch(() => {}); } };
+      load: () => { const { first } = twoStep('desk?' + profileQuery() + '&focus=' + focus, 5 * 60e3); fill(id + 'Next', 'what’s next', first, nextHTML); bindWeekend(); } };
   }
   const brief = `<section class="mbrief t-news"><div class="sec-row"><h2 class="sec">Briefing for ${esc(label)}</h2><a href="/news">All news</a></div><ol class="bfeed" id="${id}">${'<li>' + skel(3) + '</li>'}</ol></section>`;
   const play = `<div class="tab-links"><button class="linkbtn" type="button" data-edit>Change strategies</button></div><div id="${id}Play"></div>`;
   return { closed: false, brief, next: nextP, play, html: brief,
     load: () => {
-      const { first: p, full } = twoStep('desk?' + profileQuery() + '&focus=' + focus, 5 * 60e3);
+      const { first: p, ask } = twoStep('desk?' + profileQuery() + '&focus=' + focus, 5 * 60e3);
       const callsP = api('calls', 5 * 60e3).catch(() => null);
-      fill(id, 'the briefing', Promise.all([p, callsP]), ([d, c]) => (full && d.source !== 'ai' ? AI_PENDING : '') + briefingHTML(d, { rec: c }));
+      fill(id, 'the briefing', Promise.all([p, callsP]), ([d, c]) => (ask && d.source !== 'ai' ? aiAskHTML() : '') + briefingHTML(d, { rec: c }))
+        .then(() => bindAiAsk(document.getElementById(id), 'briefing', ask, async d => {
+          const c = await callsP;
+          [[id, x => briefingHTML(x, { rec: c })], [id + 'Next', nextHTML], [id + 'Play', playbookHTML]].forEach(([k, f]) => { const el = document.getElementById(k); if (el) el.innerHTML = f(d); });
+        }));
       fill(id + 'Next', 'what’s next', p, nextHTML); fill(id + 'Play', 'your game plan', p, playbookHTML);
-      if (full) full.then(async d => {
-        const c = await callsP;
-        [[id, x => briefingHTML(x, { rec: c })], [id + 'Next', nextHTML], [id + 'Play', playbookHTML]].forEach(([k, f]) => { const el = document.getElementById(k); if (el && !busy(el)) el.innerHTML = f(d); });
-      }).catch(() => { const x = document.querySelector('#' + id + ' .ai-pending'); if (x) x.remove(); });
       main.querySelectorAll('[data-edit]').forEach(b => b.onclick = editSetup);
     } };
 }
@@ -1702,10 +1736,8 @@ PAGES.today = () => {
   loadPulse();
   renderLiveSoon();
   if (!isLearning()) mountExpect('todayExpect');
-  const deskP = api('desk?' + profileQuery(), 5 * 60e3);
-  // Paid readers: show the shared briefing straight away, then swap in their AI-written one when it's ready
-  const aiDesk = isPaid();
-  const firstDeskP = aiDesk ? api('desk?' + profileQuery(), 5 * 60e3, { free: true }) : deskP;
+  // Paid readers see the shared briefing; their AI-written one is written only when they press the button
+  const { first: firstDeskP, ask: askDesk } = twoStep('desk?' + profileQuery(), 5 * 60e3);
   const wireP = api('wire?section=all', 60e3);
   const shut = !showWeekendNews() && allShut(myMarkets());
   main.querySelectorAll('.wknd-hide').forEach(x => x.classList.toggle('wk-off', !!shut));
@@ -1717,15 +1749,13 @@ PAGES.today = () => {
   }
   else {
     const callsP = api('calls', 5 * 60e3).catch(() => null);
-    const pending = aiDesk ? `<li class="ai-pending"><span class="ls-dot ai"></span>Writing your AI briefing. It replaces this one when it’s ready, usually within 20 seconds.</li>` : '';
-    fill('bfeed', 'today’s briefing', Promise.all([firstDeskP, callsP, (pulseP || Promise.resolve()).catch(() => null)]), ([d, c]) => { const seen = sinceStart(d); return (d.source === 'ai' ? '' : pending) + briefingHTML(d, { rec: c, fresh: seen }); });
-    if (aiDesk) deskP.then(async (d) => {
-      const bf = $('#bfeed'); if (!bf || busy(bf)) return;
-      const c = await callsP;
-      bf.innerHTML = briefingHTML(d, { rec: c, fresh: sinceStart(d) });
-      const ol = $('#outlook'); if (ol && !busy(ol)) ol.innerHTML = nextHTML(d);
-      const tp = $('#todayPlay'); if (tp && !busy(tp)) tp.innerHTML = playbookHTML(d);
-    }).catch(() => { const x = main.querySelector('.ai-pending'); if (x) x.remove(); });
+    fill('bfeed', 'today’s briefing', Promise.all([firstDeskP, callsP, (pulseP || Promise.resolve()).catch(() => null)]), ([d, c]) => { const seen = sinceStart(d); return (askDesk && d.source !== 'ai' ? aiAskHTML() : '') + briefingHTML(d, { rec: c, fresh: seen }); })
+      .then(() => bindAiAsk($('#bfeed'), 'briefing', askDesk, async d => {
+        const c = await callsP;
+        const bf = $('#bfeed'); if (bf) bf.innerHTML = briefingHTML(d, { rec: c, fresh: sinceStart(d) });
+        const ol = $('#outlook'); if (ol) ol.innerHTML = nextHTML(d);
+        const tp = $('#todayPlay'); if (tp) tp.innerHTML = playbookHTML(d);
+      }));
   }
   fill('outlook', 'what’s next', firstDeskP, nextHTML);
   mountSessions();
@@ -2370,8 +2400,10 @@ PAGES.memes = () => {
   const chains = myAssets().map(a => a.chain).filter(Boolean);
   const tg = $('#thToggle'); if (tg) { tg.textContent = store.get('thesisOpen', true) ? 'Collapse all theses' : 'Expand all theses'; tg.onclick = () => { const v = !store.get('thesisOpen', true); store.set('thesisOpen', v); main.querySelectorAll('.th-wrap').forEach(x => x.open = v); tg.textContent = v ? 'Collapse all theses' : 'Expand all theses'; }; }
   const d = api('memes');
-  const { first: md, full: mdFull } = twoStep('memedesk?' + profileQuery(), 3 * 60e3);
-  fill('mMood', 'the memecoin mood', md, x => `<span class="gauge ${esc(x.mood.word)}">${esc(x.mood.word)}</span><div><p>${esc(x.mood.text)}</p>${x.summary ? `<p>${esc(x.summary)}</p>` : ''}</div>`);
+  const { first: md, ask: mdAsk } = twoStep('memedesk?' + profileQuery(), 3 * 60e3);
+  fill('mMood', 'the memecoin mood', md, x => `<span class="gauge ${esc(x.mood.word)}">${esc(x.mood.word)}</span><div><p>${esc(x.mood.text)}</p>${x.summary ? `<p>${esc(x.summary)}</p>` : ''}</div>` + (mdAsk && x.source !== 'ai' ? `<ul class="ai-ask-wrap">${aiAskHTML('memecoin read')}</ul>` : ''))
+    .then(() => bindAiAsk($('#mMood'), 'memecoin read', mdAskOnce, () => { if (main.dataset.page === 'memes') aiMeme(mdAskP); }));
+  let mdAskP = null; const mdAskOnce = mdAsk ? () => (mdAskP = mdAskP || mdAsk()) : null;
   fb.load();
   startNow();
   fill('mFor', 'your notes', md, x => x.forYou.length ? x.forYou.map(f => `<li><b>${esc(marketLabel(f.market))}</b>${esc(f.text)}</li>`).join('') : '<li class="empty">Add your markets in setup to see what memecoin news means for them.</li>');
@@ -2379,11 +2411,11 @@ PAGES.memes = () => {
   const both = Promise.all([d, md.catch(() => ({ tokenNews: {} }))]);
   fill('mMajors', 'memecoins', both, ([x, m]) => x.majors.map(c => tokenCard(c, m.tokenNews[c.symbol], false, (m.theses || {})[c.symbol])).join('') || '<p class="empty">Not available.</p>');
   fill('mHot', 'tokens', both, ([x, m]) => { const hot = [...x.hot.filter(t => chains.includes(t.chain)), ...x.hot.filter(t => !chains.includes(t.chain))]; return hot.length ? hot.map(t => tokenCard(t, m.tokenNews[String(t.symbol).toUpperCase()], chains.includes(t.chain), (m.theses || {})[String(t.symbol).toUpperCase()])).join('') : '<p class="empty">Nothing to show right now.</p>'; });
-  if (mdFull) mdFull.then(() => { if (main.dataset.page !== 'memes') return; const all = Promise.all([d, mdFull]);
+  function aiMeme(mdFull) { const all = Promise.all([d, mdFull]);
     fill('mMood', 'the memecoin mood', mdFull, x => `<span class="gauge ${esc(x.mood.word)}">${esc(x.mood.word)}</span><div><p>${esc(x.mood.text)}</p>${x.summary ? `<p>${esc(x.summary)}</p>` : ''}</div>`);
     fill('mFor', 'your notes', mdFull, x => x.forYou.length ? x.forYou.map(f => `<li><b>${esc(marketLabel(f.market))}</b>${esc(f.text)}</li>`).join('') : '<li class="empty">Add your markets in setup to see what memecoin news means for them.</li>');
     fill('mMajors', 'memecoins', all, ([x, m]) => x.majors.map(c => tokenCard(c, m.tokenNews[c.symbol], false, (m.theses || {})[c.symbol])).join('') || '<p class="empty">Not available.</p>');
-  }).catch(() => {});
+  }
 };
 
 // ---------- Options ----------
