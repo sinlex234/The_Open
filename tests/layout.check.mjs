@@ -209,7 +209,10 @@ try {
     const pg = await ctx.newPage();
     let errs = [];
     // any script error fails the check: a script that doesn't load leaves a blank page that "fits" any screen
-    pg.on("pageerror", (e) => errs.push(String(e.message || e).slice(0, 160)));
+    // Safari's engine reports the previous page's unfinished data requests as errors when the check moves to the next
+    // page ("... due to access control checks"). That's the test leaving the page, not a site error; a page whose data
+    // really fails to load is still caught by the "nearly empty" rule below.
+    pg.on("pageerror", (e) => { const m = String(e.message || e); if (S.engine === "webkit" && /due to access control checks|^Load failed$/.test(m)) return; errs.push(m.slice(0, 160)); });
     for (const p of PAGES) {
       errs = [];
       await pg.goto(BASE + p); await pg.waitForTimeout(4500);
