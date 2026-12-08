@@ -4856,6 +4856,8 @@ async function handler(req, res) {
       // doesn't wait for (or pay for) a fresh one; the key is the query without the sign-in details
       const k = "paid:" + fn + ":" + q.__tier + ":" + Object.keys(q).filter((x) => !/^(__|plan$|fn$)/.test(x)).sort().map((x) => x + "=" + q[x]).join("&");
       const data = await memo(k, 10 * 6e4, () => r[0](q));
+      // an AI failure (out of credits, a timeout) isn't kept: the next press tries the AI again
+      if (/^error/.test(String(data && data.aiStatus || ""))) _memo.delete(k);
       res.setHeader("Content-Type", "application/json; charset=utf-8");
       res.setHeader("Cache-Control", "private, no-store");
       res.status(200).send(JSON.stringify({ ...data, plan: q.__tier }));

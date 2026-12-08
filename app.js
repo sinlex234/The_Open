@@ -81,7 +81,7 @@ function api(path, maxAgeMs = 90e3, { free = false, ahead = false } = {}) {
   if (hit && hit.ok && Date.now() - hit.t < STALE_OK) {
     if (!hit.next) {
       hit.next = apiFetch(path, free).then(j => {
-        if (cache.get(key) === hit) cache.set(key, { t: Date.now(), p: Promise.resolve(j), ok: true });
+        if (cache.get(key) === hit) cache.set(key, { t: Date.now(), p: Promise.resolve(j), ok: true, v: j });
         if (pageKeys.has(key)) redrawSoon();
         return j;
       }, e => { hit.next = null; throw e; });
@@ -91,7 +91,7 @@ function api(path, maxAgeMs = 90e3, { free = false, ahead = false } = {}) {
   }
   const p = apiFetch(path, free), ent = { t: Date.now(), p };
   cache.set(key, ent);
-  p.then(() => { ent.ok = true; }, () => { if (cache.get(key) === ent) cache.delete(key); });
+  p.then((j) => { ent.ok = true; ent.v = j; }, () => { if (cache.get(key) === ent) cache.delete(key); });
   return p;
 }
 let redrawT = 0;
@@ -110,7 +110,7 @@ function twoStep(path, ttl) {
   return { first: api(path, ttl, { free: true }), full: null, ask: () => api(path, ttl) };
 }
 // an AI version the reader asked for keeps showing for 30 minutes (no new one is written without another press)
-function aiReady(path) { const hit = cache.get(path); return hit && hit.ok && Date.now() - hit.t < 30 * 60e3 ? hit.p : null; }
+function aiReady(path) { const hit = cache.get(path); return hit && hit.ok && hit.v && hit.v.source === 'ai' && Date.now() - hit.t < 30 * 60e3 ? hit.p : null; }
 // The button, then a bar with a countdown that updates every second. The estimate is how long the last few took.
 const AI_ETA = { get: k => { try { return +localStorage.getItem('aiEta:' + k) || 20; } catch { return 20; } }, set: (k, s) => { try { localStorage.setItem('aiEta:' + k, String(Math.round(s))); } catch {} } };
 const aiAskHTML = (what = 'briefing') => `<li class="ai-ask"><div class="ai-ask-row"><button type="button" class="btn-primary ai-go">Write my AI ${esc(what)}</button><span class="ai-ask-note">Written for your markets and strategy from today’s news. Takes about ${AI_ETA.get(what)} seconds.</span></div></li>`;
@@ -131,7 +131,18 @@ function bindAiAsk(scope, what, ask, onReady) {
     };
     tick(); const iv = setInterval(tick, 1000);
     ask().then(d => {
-      clearInterval(iv); AI_ETA.set(what, Math.min(90, Math.max(5, (AI_ETA.get(what) + (Date.now() - t0) / 1000) / 2)));
+      clearInterval(iv);
+      // the AI didn't write it (the server fell back to the regular version): say why instead of pretending it worked
+      if (d && d.source !== 'ai' && /^error/.test(String(d.aiStatus || ''))) {
+        const credits = /credit/i.test(d.aiStatus);
+        box.innerHTML = `<div class="ai-ask-row"><span class="ai-ask-note ai-off"><b>The AI couldn’t write it right now.</b> ${credits
+          ? (plan.admin ? 'The site’s AI credits have run out: top up in the Anthropic Console (Plans & Billing) and it works again straight away.' : 'The AI writer is out of service for the moment.')
+          : 'The AI service didn’t answer.'} The briefing below is the regular version, and it’s up to date.</span>${credits ? '' : '<button type="button" class="btn-ghost ai-go">Try again</button>'}</div>`;
+        if (!credits) bindAiAsk(box.parentElement, what, ask, onReady);
+        track('ai-unavailable');
+        return;
+      }
+      AI_ETA.set(what, Math.min(90, Math.max(5, (AI_ETA.get(what) + (Date.now() - t0) / 1000) / 2)));
       bar.style.width = '100%'; left.textContent = 'done';
       setTimeout(() => onReady(d), 250);
     }).catch(e => {

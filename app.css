@@ -2552,3 +2552,4 @@ main{padding-top:1.375rem}
 .bdg-grid{grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr))}
 .mgrid{grid-template-columns:repeat(auto-fit,minmax(min(25rem,100%),1fr))}
 .t-left .tabset .mgrid,.t-more-below .tabset .mgrid{grid-template-columns:repeat(auto-fit,minmax(min(17rem,100%),1fr))}
+.ai-off b{color:var(--ink)}
