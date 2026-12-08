@@ -11,15 +11,39 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-const { chromium } = require("playwright");
+const { chromium, webkit } = require("playwright");
 
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, "..");
 const PORT = +(process.env.LAYOUT_PORT || 3411), BASE = `http://127.0.0.1:${PORT}`;
 const PAGES = ["/", "/news", "/markets", "/heatmaps", "/futures", "/forex", "/crypto", "/memecoins", "/options", "/calendar", "/glossary"]; // /scorecard is admins only (readers get "Page not found")
-const WIDTHS = [[360, 740], [390, 844], [768, 1024], [1024, 768], [1366, 768], [1536, 864], [1920, 1080], [2560, 1440]];
+// Screens, in three sets (GitHub runs each set as its own job, side by side):
+//  main:   phones, tablet, laptops and big monitors (Chrome's engine)
+//  extra:  phones held sideways, browser zoom at 125/150/200%, and phones with the system text size turned up
+//  safari: iPhone, iPad and a Mac laptop in Safari's engine (WebKit), which lays some things out differently
+// Dec 7: Alex asked that every update fits every device, not just the eight widths.
+const SETS = {
+  main: [[360, 740], [390, 844], [768, 1024], [1024, 768], [1366, 768], [1536, 864], [1920, 1080], [2560, 1440]].map(([w, h]) => ({ w, h, name: `${w}px` })),
+  extra: [
+    { w: 844, h: 390, name: "iPhone sideways", mobile: true },
+    { w: 740, h: 360, name: "Android phone sideways", mobile: true },
+    { w: 1093, h: 614, zoom: 1.25, name: "1366px laptop zoomed to 125%" },
+    { w: 1280, h: 720, zoom: 1.5, name: "1920px monitor zoomed to 150%" },
+    { w: 683, h: 384, zoom: 2, name: "1366px laptop zoomed to 200%" },
+    { w: 390, h: 844, text: 1.3, name: "iPhone with larger text (130%)", mobile: true },
+    { w: 360, h: 740, text: 1.3, name: "Android phone with larger text (130%)", mobile: true },
+  ],
+  safari: [
+    { w: 390, h: 844, engine: "webkit", mobile: true, name: "iPhone (Safari)" },
+    { w: 768, h: 1024, engine: "webkit", mobile: true, name: "iPad (Safari)" },
+    { w: 1440, h: 900, engine: "webkit", name: "Mac laptop (Safari)" },
+  ],
+};
+const SET = process.env.LAYOUT_SET || "main";
+if (SET !== "all" && !SETS[SET]) { console.log(`Unknown LAYOUT_SET "${SET}" (main, extra, safari or all)`); process.exit(1); }
+const WIDTHS = SET === "all" ? [...SETS.main, ...SETS.extra, ...SETS.safari] : SETS[SET];
 // to re-check a few pages or sizes quickly: LAYOUT_PAGES=/forex,/calendar LAYOUT_WIDTHS=1024,1366 node tests/layout.check.mjs
 if (process.env.LAYOUT_PAGES) PAGES.splice(0, PAGES.length, ...process.env.LAYOUT_PAGES.split(","));
-if (process.env.LAYOUT_WIDTHS) { const ws = process.env.LAYOUT_WIDTHS.split(",").map(Number); WIDTHS.splice(0, WIDTHS.length, ...WIDTHS.filter(([w]) => ws.includes(w))); }
+if (process.env.LAYOUT_WIDTHS) { const ws = process.env.LAYOUT_WIDTHS.split(",").map(Number); WIDTHS.splice(0, WIDTHS.length, ...WIDTHS.filter(({ w }) => ws.includes(w))); }
 // Rows allowed to scroll sideways: each shows a fade on the side that has more (see HSCROLL in app.js).
 // .strip is the moving price ticker; .skip is the keyboard "Skip to content" link, hidden until focused.
 const SCROLLERS = ".strip, .skip, .nav, .tfbar, .tn-strip, .th-row, .tv, .tv-wrap, .tvw, iframe, .tbl-wrap, .t-scroll, pre, code";
@@ -159,25 +183,42 @@ const GAPS = () => {
   });
   return [...new Set(out)].slice(0, 12);
 };
-const browser = await chromium.launch();
-const problems = [];
+const problems = [], browsers = {};
+const browserFor = async (engine) => {
+  if (browsers[engine] !== undefined) return browsers[engine];
+  try { browsers[engine] = await (engine === "webkit" ? webkit : chromium).launch(); }
+  catch (e) {
+    // Safari's engine is installed on GitHub; on a machine without it, say so instead of passing quietly
+    if (process.env.CI) throw e;
+    console.log(`Skipping ${engine} screens here: ${String(e.message).split("\n")[0]}`); browsers[engine] = null;
+  }
+  return browsers[engine];
+};
 try {
-  for (const [w, h] of WIDTHS) {
-    const ctx = await browser.newContext({ viewport: { width: w, height: h } });
+  for (const S of WIDTHS) {
+    const { w, h, name } = S;
+    const browser = await browserFor(S.engine || "chromium"); if (!browser) continue;
+    // zoom = the browser's zoom setting: the page gets a narrower layout drawn with bigger pixels
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: S.zoom || (S.mobile ? 2 : 1), isMobile: !!S.mobile, hasTouch: !!S.mobile });
     await ctx.addInitScript(seed);
+    // larger text = the phone's text-size setting, which makes every rem bigger
+    if (S.text) await ctx.addInitScript((t) => document.addEventListener("DOMContentLoaded", () => { document.documentElement.style.fontSize = `${t * 100}%`; }), S.text);
     // a wide test font everywhere (here and on GitHub), so results match and anything that fits also fits the site's narrower font
     await ctx.addInitScript(() => document.addEventListener("DOMContentLoaded", () => { const st = document.createElement("style"); st.textContent = ':root{--sans:"DejaVu Sans",sans-serif!important;--mono:"DejaVu Sans Mono",monospace!important}'; document.head.append(st); }));
     await ctx.route("**/*", (r) => r.request().url().includes("supabase-js") ? r.fulfill({ body: MOCK, contentType: "application/javascript" }) : r.request().url().startsWith(BASE) ? r.continue() : r.abort());
     const pg = await ctx.newPage();
     let errs = [];
     // any script error fails the check: a script that doesn't load leaves a blank page that "fits" any screen
-    pg.on("pageerror", (e) => errs.push(String(e.message || e).slice(0, 160)));
+    // Safari's engine reports the previous page's unfinished data requests as errors when the check moves to the next
+    // page ("... due to access control checks"). That's the test leaving the page, not a site error; a page whose data
+    // really fails to load is still caught by the "nearly empty" rule below.
+    pg.on("pageerror", (e) => { const m = String(e.message || e); if (S.engine === "webkit" && /due to access control checks|^Load failed$/.test(m)) return; errs.push(m.slice(0, 160)); });
     for (const p of PAGES) {
       errs = [];
       await pg.goto(BASE + p); await pg.waitForTimeout(4500);
-      [...new Set(errs)].forEach((e) => problems.push(`${p} at ${w}px: script error: ${e}`));
+      [...new Set(errs)].forEach((e) => problems.push(`${p} on ${name}: script error: ${e}`));
       const text = await pg.evaluate(() => (document.querySelector("main") || document.body).innerText.trim().length);
-      if (text < 200) problems.push(`${p} at ${w}px: page is nearly empty (${text} characters), so something didn't load`);
+      if (text < 200) problems.push(`${p} on ${name}: page is nearly empty (${text} characters), so something didn't load`);
       // check the page as it opens, then with each tab open in turn (every "show more" section expanded)
       const tabCount = await pg.evaluate(() => { document.querySelectorAll("details").forEach((d) => { d.open = true; }); return [...document.querySelectorAll("main [role=tab]")].length; });
       const states = [null, ...Array.from({ length: tabCount }, (_, k) => k)];
@@ -190,12 +231,12 @@ try {
         }
         const found = process.env.ONLY_GAPS ? [] : await pg.evaluate(AUDIT, { SCROLLERS });
         if (w >= 1024) found.push(...await pg.evaluate(GAPS));
-        found.forEach((f) => problems.push(`${p} at ${w}px${label ? ` (tab "${label}")` : ""}: ${f}`));
+        found.forEach((f) => problems.push(`${p} on ${name}${label ? ` (tab "${label}")` : ""}: ${f}`));
       }
 
     }
     await ctx.close();
   }
-} finally { await browser.close(); server.kill(); }
+} finally { for (const b of Object.values(browsers)) if (b) await b.close(); server.kill(); }
 if (problems.length) { console.log(problems.join("\n")); console.log(`\n${problems.length} layout problem(s).`); process.exit(1); }
-console.log(`Layout OK: ${PAGES.length} pages at ${WIDTHS.length} screen sizes fit the screen.`);
+console.log(`Layout OK (${SET}): ${PAGES.length} pages on ${WIDTHS.length} screens fit: ${WIDTHS.map((s) => s.name).join(", ")}.`);

@@ -25,3 +25,29 @@ jobs:
         run: npm i --no-save playwright@1.56.0 && npx playwright install --with-deps chromium
       - name: Every page fits phones, tablets, laptops and big screens
         run: node tests/layout.check.mjs
+  layout-extra:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install a test browser
+        run: npm i --no-save playwright@1.56.0 && npx playwright install --with-deps chromium
+      - name: Every page fits phones held sideways, zoomed browsers and phones with large text
+        run: node tests/layout.check.mjs
+        env:
+          LAYOUT_SET: extra
+  layout-safari:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Safari's engine
+        run: npm i --no-save playwright@1.56.0 && npx playwright install --with-deps webkit
+      - name: Every page fits iPhone, iPad and Mac in Safari's engine
+        run: node tests/layout.check.mjs
+        env:
+          LAYOUT_SET: safari
