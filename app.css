@@ -2405,7 +2405,8 @@ html{scroll-behavior:smooth}
 :is(button,a,[role=button],[role=tab],summary,[tabindex]:not([tabindex="-1"])):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 /* currency prices open on the chart; key levels copy */
 .qcell[data-tvgo],.lrow[data-copy]{cursor:pointer;transition:background-color .15s ease,transform .12s ease}
-.qcell[data-tvgo]{margin:0 -0.5rem;padding-left:0.5rem;padding-right:0.5rem;border-radius:var(--r-sm)}
+.qcell[data-tvgo]{border-radius:var(--r-sm)}
+.qcell[data-tvgo]:hover{box-shadow:0 0 0 0.5rem var(--panel-2)}
 .qcell[data-tvgo]:hover,.lrow[data-copy]:hover{background:var(--panel-2)}
 .qcell[data-tvgo].on{box-shadow:inset 3px 0 0 var(--acc)}
 .qcell[data-tvgo] b::after{content:"Chart";margin-left:0.5rem;font:500 0.6875rem var(--sans);color:var(--acc-2);opacity:0;transition:opacity .15s ease}
@@ -2439,7 +2440,8 @@ button.eff-b:hover{color:var(--ink);border-color:var(--acc-line);background:var(
 button.eff-b::after{content:" ↗";color:var(--acc-2)}
 .qc-row{cursor:pointer;transition:background-color .15s ease}
 .qc-row:hover{background:var(--panel-2)}
-.gb.qc-row{border-radius:var(--r-sm);margin:0 -0.375rem;padding-left:0.375rem;padding-right:0.375rem}
+.gb.qc-row{border-radius:var(--r-sm)}
+.gb.qc-row:hover{box-shadow:0 0 0 0.375rem var(--panel-2)}
 tr.qc-row td:first-child::after{content:"Chart";margin-left:0.5rem;font:500 0.6875rem var(--sans);color:var(--acc-2);opacity:0;transition:opacity .15s ease}
 tr.qc-row:hover td:first-child::after,tr.qc-row:focus-visible td:first-child::after{opacity:1}
 .tok-acts{display:flex;flex-wrap:wrap;gap:0.375rem;margin-top:0.625rem}
