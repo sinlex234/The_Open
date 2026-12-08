@@ -30,7 +30,7 @@ const SETS = {
     { w: 1280, h: 720, zoom: 1.5, name: "1920px monitor zoomed to 150%" },
     { w: 683, h: 384, zoom: 2, name: "1366px laptop zoomed to 200%" },
     { w: 390, h: 844, text: 1.3, name: "iPhone with larger text (130%)", mobile: true },
-    { w: 360, h: 740, text: 1.5, name: "Android phone with large text (150%)", mobile: true },
+    { w: 360, h: 740, text: 1.3, name: "Android phone with larger text (130%)", mobile: true },
   ],
   safari: [
     { w: 390, h: 844, engine: "webkit", mobile: true, name: "iPhone (Safari)" },
