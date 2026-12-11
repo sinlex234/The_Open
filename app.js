@@ -1239,13 +1239,13 @@ function bottomLine(list, hasPlan = false) {
     (b.effects || []).forEach(e => {
       const k = e.label; if (!k || seen.has(k)) return; seen.add(k);
       const x = m[k] = m[k] || { label: k, score: 0, w: 0, up: 0, down: 0, mixed: 0 };
-      x.w += w; x.score += e.dir === 'up' ? w : e.dir === 'down' ? -w : 0; x[e.dir === 'up' ? 'up' : e.dir === 'down' ? 'down' : 'mixed']++;
+      x.w += w; if (e.risk === 'low') x.low = (x.low || 0) + 1; x.score += e.dir === 'up' ? w : e.dir === 'down' ? -w : 0; x[e.dir === 'up' ? 'up' : e.dir === 'down' ? 'down' : 'mixed']++;
     });
   });
   const rows = Object.values(m).sort((a, b) => b.w - a.w).slice(0, 4);
   if (!rows.length) return '';
   // With the Your day call above, this box only says what the headlines alone point to (the main call uses news AND price)
-  const call = x => { const r = x.score / x.w; return hasPlan ? (r > 0 ? ['up', '↗ Headlines lean up', r >= 0.2 ? 'low' : 'high'] : r < 0 ? ['down', '↘ Headlines lean down', r <= -0.2 ? 'low' : 'high'] : ['', '↕ Headlines are evenly split']) : r >= 0.5 ? ['up', '↑ Most likely up'] : r >= 0.2 ? ['up', '↗ Leaning up'] : r <= -0.5 ? ['down', '↓ Most likely down'] : r <= -0.2 ? ['down', '↘ Leaning down'] : ['', '↕ No clear direction']; };
+  const call = x => { const r = x.score / x.w; return hasPlan ? (r > 0 ? ['up', '↗ Headlines lean up', r >= 0.2 && x.low ? 'low' : 'high'] : r < 0 ? ['down', '↘ Headlines lean down', r <= -0.2 && x.low ? 'low' : 'high'] : ['', '↕ Headlines are evenly split']) : r >= 0.5 ? ['up', '↑ Most likely up'] : r >= 0.2 ? ['up', '↗ Leaning up'] : r <= -0.5 ? ['down', '↓ Most likely down'] : r <= -0.2 ? ['down', '↘ Leaning down'] : ['', '↕ No clear direction']; };
   const count = x => [x.up && `${x.up} up`, x.down && `${x.down} down`, x.mixed && `${x.mixed} unclear`].filter(Boolean).join(' · ');
   return `<li class="bsum"><p class="bsum-h">${hasPlan ? 'What the headlines say' : 'Overall summary'}</p>${rows.map(x => { const [c, t, rk] = call(x); return `<div class="bsum-r"><span class="pill dir"><b>${esc(x.label)}</b> <i class="${c}">${t.slice(0, 1)}</i> ${t.slice(2)}${riskTag(rk)}</span><span class="br">${count(x)} across the ${list.length > 1 ? list.length + ' stories' : 'story'} for ${esc(sessionDay().day)}’s session</span></div>`; }).join('')}${(() => { const ws = list.map(b => b.when).filter(w => w && w.kind !== 'priced').sort((a, b) => a.time - b.time); if (!ws.length) return ''; const w = ws[0]; const txt = w.kind === 'now' ? 'Fresh news is out while futures are trading, so expect the reaction in the next few minutes.' : w.kind === 'reopen' ? `Markets are closed, so these stories hit price ${w.label}.` : `Next likely move: ${w.label}${w.typical ? `, usually about ${unitTxt(w.typical, w.unit)} in that ${w.step === 60 ? 'hour' : 'half hour'}` : ''}.`; return `<div class="bsum-r"><span class="pill when">⏱ ${esc(whenPill(w))}</span><span class="br">${esc(txt)}</span></div>`; })()}<p class="bsum-n">Weighs each story’s usual market reaction, with the top story counting most and stories only one outlet has reported counting half. A lean, not a promise.</p></li>`;
 }
