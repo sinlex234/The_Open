@@ -245,7 +245,8 @@ function tapeItems() {
     if (a.ysym && /^[A-Z]{6}=X$/.test(a.ysym)) { const b = a.ysym.slice(0, 3), q = a.ysym.slice(3, 6); mine.push({ k: b + '/' + q, y: a.ysym, flags: [FLAG[b], FLAG[q]].filter(Boolean), dp: q === 'JPY' ? 3 : 5 }); return; }
     if (a.ysym) mine.push({ k: shortName(a), y: a.ysym, dp: 2 });
   });
-  return [...mine, ...TAPE.filter(t => !mine.includes(t))].slice(0, 16);
+  // phones get a shorter strip (a very wide moving strip can render blank on iPhones)
+  return [...mine, ...TAPE.filter(t => !mine.includes(t))].slice(0, innerWidth < 700 ? 10 : 16);
 }
 const tape = { items: [], key: '', q: {}, cb: {}, prev: {}, timer: null, ws: null, wsKeys: '', backoff: 1000 };
 function tkLogo(t) {
@@ -566,10 +567,11 @@ function relVerdict(r) {
   const name = r.name || r.title;
   const cmp = r.dir === 'up' ? 'above' : r.dir === 'down' ? 'below' : 'right at';
   const what = r.forecast ? `${name} came in at ${r.actual}, ${cmp} the ${r.forecast} expected${r.label && r.dir !== 'inline' ? `: ${r.label.toLowerCase()}` : ''}.` : `${name} came in at ${r.actual}.`;
-  let head = 'No clear lean', cls = '', why = [what];
+  let head = 'No clear lean', cls = '', why = [what], risk = '';
   if (r.dir === 'inline') { why.push('Close to what markets expected, so the move usually fades fast.'); return { head: 'Little reaction expected', cls, why: why.join(' '), effs, main }; }
   if (main && (main.dir === 'up' || main.dir === 'down')) {
     head = `${main.market === 'futures' ? 'NQ & ES' : main.label} ${main.dir === 'up' ? '↗ leans higher' : '↘ leans lower'}`; cls = main.dir;
+    risk = main.how === 'rule' ? main.risk || 'high' : 'high';
     if (main.how === 'rule') { if (r.text) why.push(r.text); if (main.reason) why.push(main.reason); if (main.record) why.push(main.record); }
     else if (main.paused) { why.push(main.reason); why.push(`So far, ${relMoveTxt(main.move)} since the release.`); }
     else { const rs = (main.reason || '').replace(/\s*Watch the first reaction\.?/i, '').replace(/\.$/, ''); why.push(`On paper this cuts both ways: ${rs.charAt(0).toLowerCase() + rs.slice(1)}.`); why.push(`When it's a toss-up, the first real move usually decides it, and ${relMoveTxt(main.move)} since the release.`); }
@@ -581,7 +583,7 @@ function relVerdict(r) {
     head = `${main.market === 'futures' ? 'NQ & ES' : main.label}: waiting for the first move`;
     why.push((main.reason || '').replace(/\s*Watch the first reaction\.?/i, ''), main.paused ? 'The lean shows as soon as the market picks a side, usually within a minute or two.' : 'The lean shows as soon as the market picks a side, usually within a minute or two.');
   }
-  return { head, cls, why: why.filter(Boolean).join(' '), effs, main };
+  return { head, cls, risk, why: why.filter(Boolean).join(' '), effs, main };
 }
 // ---------- Surprise meter: how big the surprise was vs normal, and how hard the market reacted ----------
 const SM_OF = { futures: 'NQ', stocks: 'NQ', options: 'NQ', forex: 'EURUSD', crypto: 'BTC', memes: 'BTC' };
@@ -711,7 +713,7 @@ async function crowdVote(b) {
 document.addEventListener('click', e => { const b = e.target.closest('[data-cv]'); if (b) { e.preventDefault(); crowdVote(b); } });
 // Someone signed out or a different person signed in: forget the last person's calls
 addEventListener('open:user', () => { CROWD.mine = {}; CROWD.tally = {}; CROWD.loaded = false; CROWD.err = {}; document.querySelectorAll('[data-cwd]').forEach(el => { delete el.dataset.cwd; }); crowdHydrate(); crowdPaint(); });
-const relCallPill = e => `<span class="pill ${e.paused && e.how !== 'react' ? 'paused' : e.dir === 'up' ? 'up' : e.dir === 'down' ? 'down' : ''}"><b>${esc(e.label)}</b> ${e.paused && e.how !== 'react' ? '⏸ Lean paused' : e.dir === 'up' ? '↗ Leans higher' : e.dir === 'down' ? '↘ Leans lower' : '… Waiting for the first move'}</span>`;
+const relCallPill = e => `<span class="pill ${e.dir === 'up' ? 'up' : e.dir === 'down' ? 'down' : ''}"><b>${esc(e.label)}</b> ${e.dir === 'up' ? '↗ Leans higher' : e.dir === 'down' ? '↘ Leans lower' : '… Waiting for the first move'}${e.dir === 'up' || e.dir === 'down' ? riskTag(e.how === 'react' ? 'high' : e.risk || 'high') : ''}</span>`;
 function releasedHTML() {
   const now = Date.now(), gone = store.get('relDismissed', []);
   const list = Object.values(results.map).filter(r => r.released && r.actual && now - r.time < 90 * 60e3 && !gone.includes(r.key) && r.impact !== 'Low' && (r.impact === 'High' || forYouEvent(r))).sort((a, b) => b.time - a.time).slice(0, 3);
@@ -723,7 +725,7 @@ function releasedHTML() {
       <button class="x rel-x" aria-label="Hide this result">×</button>
       <p class="rel-top"><span class="rel-live"></span>Just released · ${fmtTime(r.time)} ${tzAbbr(r.time)} · ${esc(r.country)}</p>
       <h2 class="rel-h">${esc(r.name || r.title)}</h2>
-      <p class="rel-call ${v.cls}">${esc(v.head)}</p>
+      <p class="rel-call ${v.cls}">${esc(v.head)}${riskTag(v.risk)}</p>
       <div class="rel-nums"><div><small>Actual</small><b class="${cls}">${esc(r.actual)}</b></div>${r.forecast ? `<div><small>Forecast</small><b>${esc(r.forecast)}</b></div>` : ''}${r.previous ? `<div><small>Previous</small><b>${esc(r.previous)}</b></div>` : ''}</div>
       <p class="rel-text"><b>Why:</b> ${esc(v.why)}</p>
       ${relLens(v)}
@@ -1067,9 +1069,12 @@ function tmSelect(col) {
 }
 document.addEventListener('click', ev => { const col = ev.target.closest && ev.target.closest('.tm-col[data-tmi]'); if (col) tmSelect(col); });
 document.addEventListener('keydown', ev => { if (ev.key !== 'Enter' && ev.key !== ' ') return; const col = ev.target.closest && ev.target.closest('.tm-col[data-tmi]'); if (col) { ev.preventDefault(); tmSelect(col); } });
-const DIR_TXT = { up: '↗ Leans higher', down: '↘ Leans lower', mixed: '↕ No lean' };
-const DIR_ARROW = { up: '↗', down: '↘', mixed: '↕' }, DIR_WORD = { up: 'Leans higher', down: 'Leans lower', mixed: 'No lean' };
-const dirPill = (label, dir, paused) => paused ? `<span class="pill paused"><b>${esc(label)}</b> ⏸ Lean paused</span>` : `<span class="pill dir"><b>${esc(label)}</b> <i class="${dir}">${DIR_ARROW[dir] || '↕'}</i> ${DIR_WORD[dir] || 'Unclear'}</span>`;
+const DIR_TXT = { up: '↗ Leans higher', down: '↘ Leans lower', mixed: '↕ No direction' };
+const DIR_ARROW = { up: '↗', down: '↘', mixed: '↕' }, DIR_WORD = { up: 'Leans higher', down: 'Leans lower', mixed: 'No direction' };
+// Dec 11 (Alex): every lean is one direction with a risk level. Low risk = that kind of lean has been right 60%+ of the time over 20+ graded
+const RISK_TIP = { low: 'Low risk: this kind of lean has been right at least 60% of the time over 20+ graded, and price isn’t fighting it.', high: 'High risk: not proven yet, a weak signal, or price disagrees. Treat it as a slight lean.' };
+const riskTag = r => r === 'low' || r === 'high' ? ` <em class="risk ${r}" title="${RISK_TIP[r]}">${r === 'low' ? 'Low risk' : 'High risk'}</em>` : '';
+const dirPill = (label, dir, paused, risk) => `<span class="pill dir"><b>${esc(label)}</b> <i class="${dir}">${DIR_ARROW[dir] || '↕'}</i> ${DIR_WORD[dir] || 'No direction'}${dir === 'up' || dir === 'down' ? riskTag(risk || 'high') : ''}</span>`;
 // The trading session the briefing is for: today until the 4 PM ET close, then the next weekday
 const US_HOLIDAYS = new Set(['2026-11-26', '2026-12-25', '2027-01-01', '2027-01-18', '2027-02-15', '2027-03-26', '2027-05-31', '2027-06-18', '2027-07-05', '2027-09-06', '2027-11-25', '2027-12-24']);
 function sessionDay(t = Date.now()) {
@@ -1126,7 +1131,7 @@ function dayPlanHTML(plans) {
   setTimeout(fillDayWhen, 0);
   return `<li class="dayplan">${plans.map(p => { const ss = daySession(p.market);
     return `<div class="dp ${p.call}">
-    <div class="dp-top"><span class="dp-mk">${esc(p.short)} · ${esc(ss.label)}, ${minsTxt(ss.from)}–${minsTxt(ss.to)} ET</span>${p.conf ? `<span class="pill ${p.call === 'up' ? 'up' : p.call === 'down' ? 'down' : ''}">${esc(p.conf)} confidence</span>` : ''}</div>
+    <div class="dp-top"><span class="dp-mk">${esc(p.short)} · ${esc(ss.label)}, ${minsTxt(ss.from)}–${minsTxt(ss.to)} ET</span>${p.risk ? `<span class="pill dir">${riskTag(p.risk).trim()}</span>` : p.conf ? `<span class="pill ${p.call === 'up' ? 'up' : p.call === 'down' ? 'down' : ''}">${esc(p.conf)} confidence</span>` : ''}</div>
     <p class="dp-h"><i>${arrow[p.call]}</i>${esc(p.head)}${p.call !== 'range' ? `<span class="dp-sub">for your session</span>` : ''}</p>
     <div class="dp-when" data-tk="${esc(p.timing || 'NQ')}" data-from="${ss.from}" data-to="${ss.to}" data-call="${p.call}" data-ict="${p.plans.some(x => x.strategy === 'ict') ? 1 : 0}" data-st="${esc(p.plans.map(x => x.strategy).join(','))}" data-mk="${esc(p.market)}"><span class="dp-k">When price usually moves</span><span class="dp-wt">${p.event ? `${esc(p.event.time)}, when ${esc(p.event.name)} comes out` : 'Working it out…'}</span></div>
     <ul class="dp-why">${p.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>
@@ -1240,9 +1245,9 @@ function bottomLine(list, hasPlan = false) {
   const rows = Object.values(m).sort((a, b) => b.w - a.w).slice(0, 4);
   if (!rows.length) return '';
   // With the Your day call above, this box only says what the headlines alone point to (the main call uses news AND price)
-  const call = x => { const r = x.score / x.w; return hasPlan ? (r >= 0.2 ? ['up', '↗ Headlines lean up'] : r <= -0.2 ? ['down', '↘ Headlines lean down'] : ['', '↕ Headlines are mixed']) : r >= 0.5 ? ['up', '↑ Most likely up'] : r >= 0.2 ? ['up', '↗ Leaning up'] : r <= -0.5 ? ['down', '↓ Most likely down'] : r <= -0.2 ? ['down', '↘ Leaning down'] : ['', '↕ No clear direction']; };
+  const call = x => { const r = x.score / x.w; return hasPlan ? (r > 0 ? ['up', '↗ Headlines lean up', r >= 0.2 ? 'low' : 'high'] : r < 0 ? ['down', '↘ Headlines lean down', r <= -0.2 ? 'low' : 'high'] : ['', '↕ Headlines are evenly split']) : r >= 0.5 ? ['up', '↑ Most likely up'] : r >= 0.2 ? ['up', '↗ Leaning up'] : r <= -0.5 ? ['down', '↓ Most likely down'] : r <= -0.2 ? ['down', '↘ Leaning down'] : ['', '↕ No clear direction']; };
   const count = x => [x.up && `${x.up} up`, x.down && `${x.down} down`, x.mixed && `${x.mixed} unclear`].filter(Boolean).join(' · ');
-  return `<li class="bsum"><p class="bsum-h">${hasPlan ? 'What the headlines say' : 'Overall summary'}</p>${rows.map(x => { const [c, t] = call(x); return `<div class="bsum-r"><span class="pill dir"><b>${esc(x.label)}</b> <i class="${c}">${t.slice(0, 1)}</i> ${t.slice(2)}</span><span class="br">${count(x)} across the ${list.length > 1 ? list.length + ' stories' : 'story'} for ${esc(sessionDay().day)}’s session</span></div>`; }).join('')}${(() => { const ws = list.map(b => b.when).filter(w => w && w.kind !== 'priced').sort((a, b) => a.time - b.time); if (!ws.length) return ''; const w = ws[0]; const txt = w.kind === 'now' ? 'Fresh news is out while futures are trading, so expect the reaction in the next few minutes.' : w.kind === 'reopen' ? `Markets are closed, so these stories hit price ${w.label}.` : `Next likely move: ${w.label}${w.typical ? `, usually about ${unitTxt(w.typical, w.unit)} in that ${w.step === 60 ? 'hour' : 'half hour'}` : ''}.`; return `<div class="bsum-r"><span class="pill when">⏱ ${esc(whenPill(w))}</span><span class="br">${esc(txt)}</span></div>`; })()}<p class="bsum-n">Weighs each story’s usual market reaction, with the top story counting most and stories only one outlet has reported counting half. A lean, not a promise.</p></li>`;
+  return `<li class="bsum"><p class="bsum-h">${hasPlan ? 'What the headlines say' : 'Overall summary'}</p>${rows.map(x => { const [c, t, rk] = call(x); return `<div class="bsum-r"><span class="pill dir"><b>${esc(x.label)}</b> <i class="${c}">${t.slice(0, 1)}</i> ${t.slice(2)}${riskTag(rk)}</span><span class="br">${count(x)} across the ${list.length > 1 ? list.length + ' stories' : 'story'} for ${esc(sessionDay().day)}’s session</span></div>`; }).join('')}${(() => { const ws = list.map(b => b.when).filter(w => w && w.kind !== 'priced').sort((a, b) => a.time - b.time); if (!ws.length) return ''; const w = ws[0]; const txt = w.kind === 'now' ? 'Fresh news is out while futures are trading, so expect the reaction in the next few minutes.' : w.kind === 'reopen' ? `Markets are closed, so these stories hit price ${w.label}.` : `Next likely move: ${w.label}${w.typical ? `, usually about ${unitTxt(w.typical, w.unit)} in that ${w.step === 60 ? 'hour' : 'half hour'}` : ''}.`; return `<div class="bsum-r"><span class="pill when">⏱ ${esc(whenPill(w))}</span><span class="br">${esc(txt)}</span></div>`; })()}<p class="bsum-n">Weighs each story’s usual market reaction, with the top story counting most and stories only one outlet has reported counting half. A lean, not a promise.</p></li>`;
 }
 // Track record from the Scorecard: how calls for this market did one hour later (last 30 days)
 const REC_KEY = { futures: 'NQ', stocks: 'NQ', options: 'NQ', crypto: 'BTC', memes: 'BTC', forex: 'EURUSD' };
@@ -1263,7 +1268,7 @@ function briefingHTML(d, { empty = 'No major stories for this market right now.'
   if (!list.length) return `<li class="empty">${esc(empty)}</li>`;
   const showWhy = isBeginner() || depth() === 'deep';
   const seenWhy = new Set();
-  const group = effs => { const g = []; (effs || []).forEach(e => { const k = e.dir + '|' + e.reason + '|' + !!e.paused; const f = g.find(x => x.k === k); if (f) f.label += ' · ' + e.label; else g.push({ ...e, k }); }); return g; };
+  const group = effs => { const g = []; (effs || []).forEach(e => { const k = e.dir + '|' + e.reason + '|' + (e.risk || ''); const f = g.find(x => x.k === k); if (f) f.label += ' · ' + e.label; else g.push({ ...e, k }); }); return g; };
   return dayPlanHTML(d.dayplan) + bottomLine(list, !!(d.dayplan && d.dayplan.length)) + list.map((b, i) => { const dupWhy = b.why && seenWhy.has(b.why); if (b.why) seenWhy.add(b.why); const raw = b.effects; b = { ...b, why: dupWhy ? '' : b.why, effects: group(b.effects) };
     const isNew = fresh && fresh.has(b.id || b.link);
     return `<li class="bc${isNew ? ' bc-new' : ''}">
@@ -1272,7 +1277,7 @@ function briefingHTML(d, { empty = 'No major stories for this market right now.'
       <a class="bh" href="${esc(safeUrl(b.link))}" target="_blank" rel="noopener">${isNew ? '<span class="newtag">New</span>' : ''}${esc(b.headline)}</a>
       <p class="bm">${srcLine(b)}${b.time ? ' · ' + ago(b.time) : ''}${b.topic ? ' · ' + esc(b.topic) : ''}${b.since ? ` · <span class="bm-moved">${reactTxt(b.since)}</span>` : ''}${svBtn({ link: b.link, title: b.headline, source: b.source, time: b.time })}</p>
       ${showWhy && b.why ? `<p class="bwhy">${esc(b.why)}</p>` : ''}
-      <div class="bfx" data-airh="${esc(b.headline)}">${b.effects && b.effects.length ? b.effects.map(e => `<div class="beff">${dirPill(e.label, e.dir, e.paused)}${qcBtn(e.label)}${b.when && e === b.effects[0] ? `<span class="pill when">⏱ ${esc(whenPill(b.when))}</span>` : ''}${e.by === 'ai' ? `<span class="pill by-ai" title="Read by AI because the headline alone doesn’t say">AI read${e.conf === 'high' ? ' · high confidence' : ''}</span>` : e.by === 'market' ? '<span class="pill by-mk" title="Based on how price has actually moved since the story">Market reaction</span>' : ''}<span class="br">${esc(e.reason)}</span></div>`).join('') : `<div class="beff">${b.when ? `<span class="pill when">⏱ ${esc(whenPill(b.when))}</span>` : ''}<span class="br">Little direct effect on your markets.</span></div>`}</div>
+      <div class="bfx" data-airh="${esc(b.headline)}">${b.effects && b.effects.length ? b.effects.map(e => `<div class="beff">${dirPill(e.label, e.dir, false, e.risk)}${qcBtn(e.label)}${b.when && e === b.effects[0] ? `<span class="pill when">⏱ ${esc(whenPill(b.when))}</span>` : ''}${e.by === 'ai' ? `<span class="pill by-ai" title="Read by AI because the headline alone doesn’t say">AI read${e.conf === 'high' ? ' · high confidence' : ''}</span>` : e.by === 'market' ? '<span class="pill by-mk" title="Based on how price has actually moved since the story">Market reaction</span>' : ''}<span class="br">${esc(e.reason)}</span></div>`).join('') : `<div class="beff">${b.when ? `<span class="pill when">⏱ ${esc(whenPill(b.when))}</span>` : ''}<span class="br">Little direct effect on your markets.</span></div>`}</div>
       ${(() => { const e = (b.effects || []).find(x => lensMarket(x.label)); return e ? lensHTML(e.label, !e.paused && (e.dir === 'up' || e.dir === 'down') ? e.dir : null, { compact: true, head: (b.effects || []).length > 1 }) : ''; })()}
       ${airBtn(b.headline)}
       ${recLine(raw, rec)}
@@ -1615,7 +1620,7 @@ function pulseOrder(reads) {
 const unitAmt = (n, u) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${u === '$' ? '$' : ''}${num(Math.abs(n), u === 'pts' ? (Math.abs(n) >= 100 ? 0 : 1) : 0)}${u === 'pts' ? ' pts' : u === 'pips' ? ' pips' : ''}`;
 function pulseCard(r) {
   const lean = r.lean === 'up' ? '<i class="up">↑</i> Leaning up' : r.lean === 'down' ? '<i class="down">↓</i> Leaning down' : r.closed ? 'Market closed' : r.gate ? 'Waiting for the release' : 'No clear lean';
-  const conf = r.paused ? (plan.admin ? `<a class="pill paused" href="/scorecard#scGuard" title="Leans only show when they've been right at least 60% of the time lately">Leans paused</a>` : `<span class="pill paused" title="Leans only show when they've been right at least 60% of the time lately">Leans paused</span>`) : r.conf ? `<span class="pill ${r.conf === 'low' ? '' : 'acc'}"${r.capped ? ` title="${esc(r.capped)}"` : ''}>${r.conf === 'high' ? 'High' : r.conf === 'medium' ? 'Medium' : 'Low'} confidence${r.capped ? ' ⓘ' : ''}</span>` : '';
+  const conf = (r.lean === 'up' || r.lean === 'down') ? (plan.admin && r.risk === 'high' ? `<a class="pill dir" href="/scorecard#scGuard">${riskTag('high').trim()}</a>` : `<span class="pill dir">${riskTag(r.risk || 'high').trim()}</span>`) : '';
   const mv = r.move ? `<small class="${r.move.ch60 > 0 ? 'up' : r.move.ch60 < 0 ? 'down' : 'faint'}">${unitAmt(r.move.ch60, r.move.unit)} last hour</small>` : '';
   const why = r.closed && r.reopens ? `Reads restart when it reopens, ${new Date(r.reopens).toLocaleString('en-US', { timeZone: TZ, weekday: 'short', hour: 'numeric', minute: '2-digit' })}.` : r.why;
   return `<article class="pl-card pl-${r.lean}${r.closed ? ' pl-closed' : ''}">
@@ -1642,7 +1647,7 @@ function topThree(d) {
 function newsbotHTML(d) {
   const items = topThree(d);
   if (!items.length) return `<p class="faint small">The briefing has no strong headlines for your markets right now.</p>`;
-  const chip = x => x.paused ? `<span class="pill paused">${esc(x.market)} paused</span>` : x.dir === 'up' ? `<span class="pill up">${esc(x.market)} ↑</span>` : x.dir === 'down' ? `<span class="pill down">${esc(x.market)} ↓</span>` : `<span class="pill">${esc(x.market)} unclear</span>`;
+  const chip = x => x.dir === 'up' ? `<span class="pill up">${esc(x.market)} ↑</span>` : x.dir === 'down' ? `<span class="pill down">${esc(x.market)} ↓</span>` : `<span class="pill">${esc(x.market)} unclear</span>`;
   return `<ol class="nb">${items.map((n, i) => `<li${Date.now() - n.time < 15 * 60e3 ? ' class="nb-new"' : ''}>
     <span class="nb-t"><b class="nb-rank">${i + 1}</b>${esc(ago(n.time))}</span>
     <span class="nb-h"><a href="${esc(safeUrl(n.link))}" target="_blank" rel="noopener">${esc(n.headline)}</a><small>${esc(n.source)}${n.outlets > 1 ? ` and ${n.outlets - 1} more` : ''}</small></span>
@@ -1651,10 +1656,10 @@ function newsbotHTML(d) {
 function pulseHTML(d) {
   const reads = pulseOrder(d.reads);
   const tops = topThree(d);
-  const ar = x => x.paused ? '⏸' : x.dir === 'up' ? '<i class="up">↑</i>' : x.dir === 'down' ? '<i class="down">↓</i>' : '<i>↕</i>';
+  const ar = x => x.dir === 'up' ? '<i class="up">↑</i>' : x.dir === 'down' ? '<i class="down">↓</i>' : '<i>↕</i>';
   return `<div class="pl-grid n${reads.length}">${reads.map(pulseCard).join('')}</div>
     ${tops.length ? `<div class="pl-src"><span>Based on the ${tops.length} strongest headlines for your markets</span>${tops.map(n => `<a href="${esc(safeUrl(n.link))}" target="_blank" rel="noopener"><span class="pl-ar">${n.reads.map(ar).join('')}</span><span class="pl-hl">${esc(n.headline)}</span></a>`).join('')}</div>` : ''}
-    <p class="pl-fine">A lean for the next hour, not a promise. Leans only show for a market while they’ve been right at least 60% of the time lately.${plan.admin ? ' Every read is graded on the <a href="/scorecard">Scorecard</a>.' : ''}</p>`;
+    <p class="pl-fine">A lean for the next hour, not a promise. Low risk means that market’s leans have been right at least 60% of the time lately; high risk means they haven’t proven themselves yet or the signals disagree.${plan.admin ? ' Every read is graded on the <a href="/scorecard">Scorecard</a>.' : ''}</p>`;
 }
 // Scan timer: a new read at every 5-minute bar close (:00, :05, :10…), the same moment the chart's 5m bar closes.
 // The data is fetched a few seconds after the close so the finished bar is in.
@@ -2555,7 +2560,7 @@ function scenHTML(e, r) {
     const x = sc[d], effs = relEffects({ effects: x.effects }).map(f => relResolve(f, { since: [] }));
     const main = effs[0], rest = effs.slice(1).filter((f, i, a) => a.findIndex(g => g.label === f.label) === i);
     const lab = main ? (main.market === 'futures' ? 'NQ & ES' : main.label) : '';
-    const call = !main ? '' : main.dir === 'up' ? `${lab} ↗ leans higher` : main.dir === 'down' ? `${lab} ↘ leans lower` : main.paused ? `${lab}: lean paused, follow the first move` : `${lab}: either way, watch the first move`;
+    const call = !main ? '' : main.dir === 'up' ? `${lab} ↗ leans higher` : main.dir === 'down' ? `${lab} ↘ leans lower` : `${lab}: either way, watch the first move`;
     const cond = speech || !num ? x.label : `${d === 'up' ? 'Above' : 'Below'} ${e.forecast}: ${x.label.toLowerCase()}`;
     return `<div class="scen-r"><p class="scen-if">If ${esc(cond.charAt(0).toLowerCase() + cond.slice(1))}</p>${call ? `<p class="scen-call ${main.dir === 'up' || main.dir === 'down' ? main.dir : ''}">${esc(call)}</p>` : ''}<p class="scen-why">${esc(x.text)}${main && main.reason ? ' ' + esc(main.reason) : ''}</p>${main && main.record ? `<p class="scen-rec">${esc(main.record)}</p>` : ''}${rest.length ? `<div class="scen-more">${rest.map(f => `<span class="pill ${f.dir === 'up' ? 'up' : f.dir === 'down' ? 'down' : ''}"><b>${esc(f.label)}</b> ${f.dir === 'up' ? '↑' : f.dir === 'down' ? '↓' : '↕'}</span>`).join('')}</div>` : ''}</div>`;
   };
@@ -3077,7 +3082,7 @@ function srcHTML(list) {
   return `<p class="air-src">Sources: ${l.map(x => `<a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener" title="${esc(x.title || '')}">${esc(host(x.url))}</a>`).join(' · ')}</p>`;
 }
 function airResultHTML(x, headline) {
-  const rows = x.reads.map(r => `<div class="air-r"><span class="pill ${r.dir === 'up' ? 'up' : r.dir === 'down' ? 'down' : ''}"><b>${esc(r.label)}</b> ${DIR_TXT[r.dir] || '↕ Unclear'}</span><span class="air-c">${esc(r.conf)} confidence</span><p>${esc(r.why)}</p></div>`).join('');
+  const rows = x.reads.map(r => `<div class="air-r"><span class="pill ${r.dir === 'up' ? 'up' : r.dir === 'down' ? 'down' : ''}"><b>${esc(r.label)}</b> ${DIR_TXT[r.dir] || '↕ No direction'}${r.dir === 'up' || r.dir === 'down' ? riskTag(r.conf === 'high' ? 'low' : 'high') : ''}</span><p>${esc(r.why)}</p></div>`).join('');
   const deep = plan.tier === 'pro' ? `<button type="button" class="linkbtn air-deep" data-deep="${esc(headline)}">Deep dive</button>` : `<a class="linkbtn air-deep-up" href="/plans">Deep dive is part of Pro${PAYMENTS_OPEN ? '' : ' (coming soon)'}</a>`;
   return `<div class="air-head">${SPARK}<b>AI read</b><span>${x.used} of ${x.limit} used today</span></div>${x.what ? `<p class="hist-cap">What’s going on</p><p class="sai-now">${esc(x.what)}</p><p class="hist-cap">What it means for your markets</p>` : ''}${rows}${x.take ? `<p class="air-take">${esc(x.take)}</p>` : ''}${srcHTML(x.sources)}<p class="hist-cap">Ask a follow-up</p>${chatHTML('h:' + headline.slice(0, 120), 'headline', { headline })}<div class="air-foot">${deep}<span>A lean, not a promise. Not financial advice.</span></div><div class="air-deepbox" hidden></div>`;
 }
@@ -3712,7 +3717,7 @@ function renderRoom(tickOnly) {
     return;
   }
   const v = relVerdict(r), rest = v.effs.slice(1);
-  el.innerHTML = `<p class="lsr-call ${v.cls}">${esc(v.head)}</p>
+  el.innerHTML = `<p class="lsr-call ${v.cls}">${esc(v.head)}${riskTag(v.risk)}</p>
     <div class="lsr-nums big"><div class="lsr-act"><small>Actual</small><b class="${r.ccyDir === 'good' ? 'up' : r.ccyDir === 'bad' ? 'down' : ''}">${esc(r.actual)}</b></div><div><small>Forecast</small><b>${esc(fc || '—')}</b></div><div><small>Previous</small><b>${esc(pv || '—')}</b></div></div>
     <p class="lsr-text"><b>Why:</b> ${esc(v.why)}</p>
     ${relLens(v)}
@@ -3892,12 +3897,12 @@ async function openThread(id) {
   } catch (e) { const b = $('#thBody'); if (b) b.innerHTML = errBox('this story', e.message); }
 }
 // The AI read on a story, answering: what's going on, where is my market likely headed, what would change that, what to watch
-const SAI_DIR = { up: 'Leans higher over the next day', down: 'Leans lower over the next day', unclear: 'No lean yet' };
+const SAI_DIR = { up: 'Leans higher over the next day', down: 'Leans lower over the next day', unclear: 'Doesn’t touch this market' };
 const SAI_STAGE = { 'just starting': 'Just starting', building: 'Building', peaking: 'At its peak', fading: 'Fading', over: 'Mostly over' };
 function storyAIHTML(x, title) {
   const deep = plan.tier === 'pro' ? `<button type="button" class="linkbtn air-deep" data-deep="${esc(title)}">Deep dive</button>` : '';
   const reads = x.reads.map(r => `<div class="sai-m">
-      <div class="sai-top"><b>${esc(r.label)}</b><span class="pill ${r.dir === 'up' ? 'up' : r.dir === 'down' ? 'down' : ''}">${r.dir === 'up' ? '↑ ' : r.dir === 'down' ? '↓ ' : ''}${SAI_DIR[r.dir]}</span><small>${esc(r.conf)} confidence</small></div>
+      <div class="sai-top"><b>${esc(r.label)}</b><span class="pill ${r.dir === 'up' ? 'up' : r.dir === 'down' ? 'down' : ''}">${r.dir === 'up' ? '↑ ' : r.dir === 'down' ? '↓ ' : ''}${SAI_DIR[r.dir]}${r.dir === 'up' || r.dir === 'down' ? riskTag(r.conf === 'high' ? 'low' : 'high') : ''}</span></div>
       <p>${esc(r.why)}</p>
       ${r.up_if || r.down_if ? `<ul class="sai-if">${r.up_if ? `<li class="up"><b>↑ Higher if</b> ${esc(r.up_if.replace(/^(it |if )/i, ''))}</li>` : ''}${r.down_if ? `<li class="down"><b>↓ Lower if</b> ${esc(r.down_if.replace(/^(it |if )/i, ''))}</li>` : ''}</ul>` : ''}
     </div>`).join('');
@@ -4753,7 +4758,7 @@ function lensMarket(label) {
 function lensHTML(label, dir, { compact = false, head = true } = {}) {
   const mk = lensMarket(label); if (!mk) return '';
   const st = stratsFor(mk).find(x => LENS[x]) || null, i = dir === 'up' ? 0 : dir === 'down' ? 1 : 2;
-  const lean = dir === 'up' ? '<i class="up">↗</i> Leans higher' : dir === 'down' ? '<i class="down">↘</i> Leans lower' : 'No lean yet';
+  const lean = dir === 'up' ? '<i class="up">↗</i> Leans higher' : dir === 'down' ? '<i class="down">↘</i> Leans lower' : 'Watch the first move';
   const who = st ? `Your plan (${esc(STRAT_SHORT[st] || st)})` : 'Your plan';
   const text = st ? LENS[st][i] : dir ? 'Set your strategy in Edit my setup to see what this lean means for the way you trade.' : 'Set your strategy in Edit my setup to see what your plan looks for here.';
   return `<div class="lens${dir ? ' ' + dir : ''}${compact ? ' compact' : ''}">${head ? `<p class="lens-h"><b>${esc(label)}</b> ${lean}</p>` : ''}<p class="lens-t"><span class="lens-who">${who}:</span> ${esc(text)}</p></div>`;

@@ -56,10 +56,23 @@ async function settle(obj) {
 // swr: how long an expired copy may still be served instantly while a fresh one is built in the background.
 // Slow, slow-changing data (AI reads, story threads, earnings, calendar) keeps a long window so the first visitor
 // after a quiet spell doesn't wait for it; prices and anything time-critical keep the short default.
+// Dec 11 (Alex): one lean, never "mixed" or "paused". A lean the rules held back (unproven, price disagrees, weak
+// source) still shows its direction, marked high risk with the reason; a proven lean is low risk. Applied as the
+// answer is written, so the saved and graded data underneath doesn't change.
+function oneLean(k, v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return v;
+  if (v.dir === "mixed" && (v.held === "up" || v.held === "down")) {
+    const { held, paused, gated, mixedParts, ...rest } = v;
+    return { ...rest, dir: held, risk: "high", reason: String(v.reason || "").replace(/^(No lean( yet)?|Lean paused):\s*/i, "High risk: ") };
+  }
+  if ((v.dir === "up" || v.dir === "down") && v.label != null && !v.risk) return { ...v, risk: v.proven && !v.by ? "low" : "high" };
+  return v;
+}
+var leanJSON = (data) => JSON.stringify(data, oneLean);
 function send(res, data, maxAge = 300, swr = maxAge * 4) {
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("Cache-Control", `public, s-maxage=${maxAge}, stale-while-revalidate=${swr}`);
-  res.status(200).send(JSON.stringify(data));
+  res.status(200).send(leanJSON(data));
 }
 function fail(res, err) {
   res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -2315,7 +2328,7 @@ async function aiBriefReads(briefing) {
   const res = await memo(key, 20 * 6e4, () => askClaude({
     system: VOICE + `
 You read market headlines and say how the named market most likely reacts over the next few hours.
-- Answer "up", "down" or "unclear". Pick a side whenever a typical professional trader would lean one way; say "unclear" only if it truly cuts both ways or doesn't touch that market.
+- Answer "up" or "down": the side a typical professional trader would lean, even if only slightly. Say "unclear" only if the story doesn't touch that market at all.
 - Confidence: "high", "medium" or "low".
 - "why": one short sentence, plain English, no advice, max 22 words.
 Reply with JSON only: {"reads":[{"n":0,"dir":"down","conf":"medium","why":"..."}]}`,
@@ -2351,9 +2364,9 @@ function checkCalls(effects, t, px) {
     const hrAgo = priceAt(bars, Date.now() - 36e5);
     if (hrAgo) {
       const pre = (p1 - hrAgo) / hrAgo * 100, lim = c.against / 3;
-      if (e.dir === "up" ? pre <= -lim : pre >= lim) return { ...e, dir: "mixed", held: e.dir, paused: true, reason: `No lean: ${c.name} has moved ${pre > 0 ? "up" : "down"} ${Math.abs(pre).toFixed(2)}% over the last hour, the opposite way to this story. When price and the headline disagree, price usually wins.` };
+      if (e.dir === "up" ? pre <= -lim : pre >= lim) return { ...e, dir: "mixed", held: e.dir, paused: true, reason: `High risk: ${c.name} has moved ${pre > 0 ? "up" : "down"} ${Math.abs(pre).toFixed(2)}% over the last hour, the opposite way to this story. When price and the headline disagree, price usually wins.` };
     }
-    if (against) return { ...e, dir: "mixed", held: e.dir, paused: true, reason: `Lean paused: price disagrees. ${txt}, so the market isn\u2019t taking this story the usual way.` };
+    if (against) return { ...e, dir: "mixed", held: e.dir, paused: true, reason: `High risk: price disagrees. ${txt}, so the market isn\u2019t taking this story the usual way.` };
     if (agrees) return { ...e, agrees: true, reason: `${e.reason} So far price agrees: ${txt}.` };
     return e;
   });
@@ -2709,7 +2722,7 @@ Return ONLY JSON:
  "watch": ["2-4 short items with times: what could move markets next"],
  "glance": {"happened": "1 sentence: the single most important thing that happened", "means": "1 sentence: what it means for markets in plain words", "next": "1 sentence: what is most likely to happen next and what would change that"},
  "outlook": [{"title": "copy a title from scheduled_next, or a developing story", "likely": "1-2 sentences: the most likely outcome and the likely market reaction, framed as likely, not certain", "if_up": "1 sentence: if it surprises one way, which markets would likely move and which way", "if_down": "1 sentence: the other way"}]}
-Pick the 4-6 most important stories, world events first. effects should only list markets the data shows moving or that the story clearly concerns; use dir "mixed" when unclear. Cite stories only by ref numbers that exist.`
+Pick the 4-6 most important stories, world events first. effects should only list markets the data shows moving or that the story clearly concerns; give one direction (up or down) for each market listed, the side a professional would lean even if slightly; leave a market out rather than calling it mixed. Cite stories only by ref numbers that exist.`
       });
       if (ai && ai.headline) {
         out = {
@@ -2772,7 +2785,9 @@ Pick the 4-6 most important stories, world events first. effects should only lis
   out.dayplan.forEach((d) => {
     if (d.call === "range") return;
     const why = gateOf(GD, "day", DAY_LOG_MKTS[d.market] || ({ stocks: "NQ", options: "NQ" })[d.market]);
-    if (why) Object.assign(d, { heldCall: d.call, heldConf: d.conf, call: "range", conf: null, capped: null, head: "No lean yet for this session", why: [why, "The session timing and key levels below still apply."], plans: [], flip: "", gated: why });
+    // Dec 11: the session lean always shows one direction; the 60% rule decides its risk instead of hiding it
+    d.risk = why || d.rawConf === "low" ? "high" : "low";
+    if (why) d.why = [why, ...d.why];
   });
   if (!out.glance) {
     const top = stories.find((h) => h.why) || stories[0], o = outlook[0];
@@ -3203,7 +3218,7 @@ async function build16(date) {
     Object.entries(mk).forEach(([key, m]) => {
       if (!m.conflict) return;
       const up = m.parts.filter((x) => x.dir === "up").map((x) => x.ev.name || x.ev.title), dn = m.parts.filter((x) => x.dir === "down").map((x) => x.ev.name || x.ev.title);
-      const why = `No lean for ${REL_NAME[key]}: the numbers out at the same time point different ways (${up.join(" and ")} on the up side, ${dn.join(" and ")} on the down side).`;
+      const why = `High risk for ${REL_NAME[key]}: the numbers out at the same time point different ways (${up.join(" and ")} on the up side, ${dn.join(" and ")} on the down side).`;
       events.forEach((x) => (x.effects || []).forEach((e, i) => { if (mktKeyOf(e.market) === key && (e.dir === "up" || e.dir === "down")) x.effects[i] = { ...e, dir: "mixed", held: e.dir, paused: true, mixedParts: true, reason: why }; }));
     });
   });
@@ -3214,10 +3229,12 @@ async function build16(date) {
     out.forEach((x) => {
       (x.effects || []).forEach((e, i) => {
         if (e.dir !== "up" && e.dir !== "down") return;
-        const why = !["USD", "EUR"].includes(x.country) ? "No lean: the site only grades its leans on US and euro-area releases." : gateOf(GR, "rel", EFF_KEY(e));
+        const why = !["USD", "EUR"].includes(x.country) ? "High risk: the site only grades its leans on US and euro-area releases, so this one has no track record." : gateOf(GR, "rel", EFF_KEY(e));
         if (why) x.effects[i] = { ...e, dir: "mixed", held: e.dir, paused: true, gated: true, reason: why };
+        else if (!e.paused) x.effects[i] = { ...e, proven: true };
       });
-      if (x.bot) Object.keys(x.bot).forEach((mk) => { if (gateOf(GR, "rel", mk)) x.bot[mk] = { ...x.bot[mk], hidden: true }; });
+      // Dec 11: the bot's call always shows, with its risk (it used to be hidden until proven)
+      if (x.bot) Object.keys(x.bot).forEach((mk) => { x.bot[mk] = { ...x.bot[mk], risk: gateOf(GR, "rel", mk) ? "high" : "low" }; });
     });
   }
   const relDiag = isToday ? out.filter((x) => x.impact === "High" && (x.country === "USD" || x.country === "EUR")).map((x) => ({ key: x.key, released: !!x.released, dir: x.dir || null, actual: x.actual || null, forecast: x.forecast || null, mins: Math.round((now - x.time) / 6e4) })) : [];
@@ -3535,7 +3552,7 @@ async function buildPulse() {
   try { saved = await sb(`open_pulse?select=market,lean,note,engine&slot=eq.${reads[0].slot}`); } catch {}
   let ai = null, aiStatus = hasAI() ? "ok" : "no key";
   if (saved.some((x) => x.engine === "ai")) {
-    saved.forEach((x) => { const r = reads.find((y) => y.key === x.market); if (r && x.engine === "ai") { r.note = x.note; if (x.lean === "none" && r.lean !== "none") { r.lean = "none"; r.conf = null; r.why = "The AI check saw no clear edge, so no lean."; } } });
+    saved.forEach((x) => { const r = reads.find((y) => y.key === x.market); if (r && x.engine === "ai") { r.note = x.note; r.ruleLean = r.lean; r.aiLean = x.lean; if (x.lean === "none" && r.lean !== "none") { r.lean = "none"; r.conf = null; r.why = "The AI check saw no clear edge, so no lean."; } } });
     reads.forEach((r) => r.engine = "ai");
   } else {
     // one AI check per 5-minute slot, even when several requests arrive at once or the slot's row wasn't logged
@@ -3545,6 +3562,7 @@ async function buildPulse() {
       const a = ai && ai.find((x) => String(x.market || "").toLowerCase() === r.name.toLowerCase());
       if (!a) return;
       if (a.note) r.note = a.note;
+      r.ruleLean = r.lean; r.aiLean = a.lean;
       if (r.lean !== "none" && a.lean !== r.lean) { r.lean = "none"; r.conf = null; r.why = a.lean === "none" ? "The AI check saw no clear edge, so no lean." : "The rules and the AI check disagree, so no lean."; }
     });
   }
@@ -3552,15 +3570,26 @@ async function buildPulse() {
   // have been right at least 60% of the time. Everything else is still saved (shown = false) and graded,
   // so a paused market comes back on its own once its hidden leans prove themselves.
   const G = await guardGet().catch(() => null);
+  // Dec 11 (Alex): the Live read always gives one lean. When the rules and the AI don't agree, or the leans for that
+  // market haven't proven themselves yet (60%+ over 20+ graded), it still shows the most likely side, marked high risk.
+  // Whatever is shown is what gets logged and graded.
   reads.forEach((r) => {
-    r.cand = r.lean;
-    if (r.lean === "none") return;
-    if (r.engine !== "ai") { r.lean = "none"; r.conf = null; r.why = "The AI check isn’t available right now, and the rules alone have been a coin flip, so no lean."; return; }
-    const g = G && G.pulse && G.pulse[r.key];
-    if (!g || !g.on) {
-      r.lean = "none"; r.conf = null; r.paused = g ? { right: g.right, n: g.n, rate: g.rate } : null;
-      r.why = !g ? "Leans are paused while the accuracy check loads." : g.n < GUARD.min ? `Leans for ${r.name} are paused until they prove themselves: ${g.right} of ${g.n} right so far (needs ${GUARD.min} graded at ${Math.round(GUARD.rate * 100)}%+).` : `Leans for ${r.name} are paused: right ${g.right} of ${g.n} times lately (${Math.round(g.rate * 100)}%). They come back on their own at ${Math.round(GUARD.rate * 100)}%+.`;
+    const pick = (x) => x === "up" || x === "down" ? x : null;
+    const mv = r.move && typeof r.move.ch60 === "number" ? r.move.ch60 : 0;
+    let risk = "low", note = "";
+    if (r.lean === "none" && !r.closed) {
+      const alt = pick(r.aiLean) || pick(r.ruleLean) || (mv > 0 ? "up" : mv < 0 ? "down" : null);
+      if (alt) { r.lean = alt; r.conf = "low"; risk = "high"; note = pick(r.aiLean) || pick(r.ruleLean) ? "The signals don’t fully agree, so this lean is weak." : "No news push either way, so this just follows the last hour’s move."; }
     }
+    if (r.lean !== "none") {
+      const g = G && G.pulse && G.pulse[r.key];
+      if (r.engine !== "ai") { risk = "high"; note = (note ? note + " " : "") + "The AI check isn’t available right now, and the rules alone have been a coin flip."; }
+      else if (!g || !g.on) { risk = "high"; r.proof = g ? { right: g.right, n: g.n, rate: g.rate } : null; note = (note ? note + " " : "") + (!g ? "High risk until the accuracy check loads." : `Leans for ${r.name} have been right ${g.right} of ${g.n} times lately; they count as low risk at ${Math.round(GUARD.rate * 100)}%+ over ${GUARD.min}+ graded.`); }
+      if (r.conf === "low") risk = "high";
+      r.risk = risk;
+      if (note) r.why = ((r.why || "").replace(/,? so no lean\.?$/i, ".").replace(/^.*no lean\.?$/i, "") + " " + note).trim();
+    }
+    r.cand = r.lean;
   });
   // Reads refresh every minute; the Scorecard log and the AI check stay on 5-minute slots
   const log = now - reads[0].slot < 90e3 ? await pulseLog(reads) : "between slots";
@@ -3669,8 +3698,8 @@ function gateOf(G, area, k) {
   const name = { NQ: "NQ", BTC: "Bitcoin", EURUSD: "EUR/USD" }[k] || k;
   // one wording for every market, so the same note isn't repeated under each one (the per-market numbers are on the admin scorecard)
   void name;
-  return !g ? `No lean yet while the accuracy check loads.`
-    : `No lean yet: the site only shows a direction once its ${GATE_NAME[area].toLowerCase()} for that market have been right at least ${Math.round(GUARD.rate * 100)}% of the time over ${GUARD.min}+ graded. Until then they’re tested in the background.`;
+  return !g ? `High risk until the accuracy check loads.`
+    : `High risk: the site’s ${GATE_NAME[area].toLowerCase()} for this market haven’t yet been right at least ${Math.round(GUARD.rate * 100)}% of the time over ${GUARD.min}+ graded. Low risk means they have.`;
 }
 var EFF_KEY = (e) => e.market === "forex" ? "EURUSD" : ({ futures: "NQ", stocks: "NQ", options: "NQ", crypto: "BTC", memes: "BTC" })[e.market] || null;
 function gateEffects(G, list, area) {
@@ -3678,6 +3707,7 @@ function gateEffects(G, list, area) {
     if (e.dir !== "up" && e.dir !== "down") return;
     const why = gateOf(G, area, EFF_KEY(e));
     if (why) b.effects[i] = { ...e, dir: "mixed", held: e.dir, paused: true, gated: true, reason: why };
+    else if (!e.paused) b.effects[i] = { ...e, proven: true };
   }); });
 }
 // The Scorecard's Live read section: only leans readers actually saw, each counted once, graded an hour later
@@ -3913,7 +3943,7 @@ function adjustEffects(effects, kind) {
     const mk = e.market === "forex" ? (e.ccy === "USD" || e.ccy === "EUR" ? "EURUSD" : null) : mktKeyOf(e.market);
     const r = mk && A.release[kind + "|" + mk];
     if (!r || (e.dir !== "up" && e.dir !== "down")) return e;
-    if (r.status === "paused") return { ...e, held: e.dir, dir: "mixed", paused: true, reason: `The usual call here has been right only ${r.right} of ${r.n} times lately, so the site is following the market's first real move instead.` };
+    if (r.status === "paused") return { ...e, held: e.dir, dir: "mixed", paused: true, reason: `High risk: the usual call here has been right only ${r.right} of ${r.n} times lately, so watch the market’s first real move.` };
     if (r.status === "strong") return { ...e, record: `Right ${r.right} of ${r.n} times after past releases like this.` };
     return e;
   });
@@ -4292,7 +4322,7 @@ Return JSON only:
    "up_if": "one concrete thing that would push it higher over the next day",
    "down_if": "one concrete thing that would push it lower over the next day"}],
  "watch": ["up to 3 concrete things to watch next; use events and times from big_events_next_3_days when they matter"]}
-If the direction is unclear, say plainly what the market is waiting for. Be honest about low confidence; most stories don't decide where a market goes on their own.`,
+Always pick up or down, the side a professional would lean even if only slightly; use conf "low" when it nearly cuts both ways and say what the market is waiting for. Be honest about low confidence; most stories don't decide where a market goes on their own.`,
     user: `Markets (use these codes for "m"): ${mk.map((k) => k + " = " + AIR_MKTS[k]).join("; ")}\nFacts:\n${JSON.stringify(facts)}`,
     maxTokens: 1100
   }));
@@ -4645,7 +4675,7 @@ async function aiRead(req) {
     system: VOICE + "\n" + EXPLAIN + `
 You explain one market headline and say how each named market most likely reacts over the next few hours. "Background" (when given) explains what the story is about; build on it.
 - "what": 3-5 short sentences explaining the situation from scratch: who is involved and who they are, what actually happened, the key details and why it's a big deal.
-- "dir" is "up", "down" or "unclear". Pick a side whenever a typical professional trader would. "unclear" only if it truly cuts both ways or doesn't touch that market.
+- "dir" is "up" or "down": the side a typical professional trader would lean, even if only slightly (use conf "low" then). "unclear" only if the story doesn't touch that market at all.
 - "conf" is "high", "medium" or "low".
 - "why": 1-2 sentences, the chain of cause and effect from this news to this market in plain words. No advice.
 - "take": one sentence: is this new information or already known, and how long it may matter.
@@ -4860,7 +4890,7 @@ async function handler(req, res) {
       if (/^error/.test(String(data && data.aiStatus || ""))) _memo.delete(k);
       res.setHeader("Content-Type", "application/json; charset=utf-8");
       res.setHeader("Cache-Control", "private, no-store");
-      res.status(200).send(JSON.stringify({ ...data, plan: q.__tier }));
+      res.status(200).send(leanJSON({ ...data, plan: q.__tier }));
       return;
     }
     send(res, await r[0](q), r[1], r[2]);

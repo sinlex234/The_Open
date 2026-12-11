@@ -65,6 +65,8 @@ const AUDIT = ({ SCROLLERS }) => {
           if (!vis(el) || el.closest(SCROLLERS) || el.closest("[hidden]")) return;
           const r = el.getBoundingClientRect();
           if (r.right > vw + 1 || r.left < -1) out.push(`cut off at the screen edge: "${name(el)}"`);
+          // Dec 11: the header lost its side padding and the logo and profile button sat on the screen edges
+          else if (r.width < vw - 8 && (r.left < 4 || r.right > vw - 4)) out.push(`no margin at the screen edge: "${name(el)}" (${Math.round(r.left)}px from the left, ${Math.round(vw - r.right)}px from the right)`);
           // cut off by a parent that hides overflow
           let p = el.parentElement;
           while (p && p !== document.body) {
