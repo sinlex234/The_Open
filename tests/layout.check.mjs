@@ -120,7 +120,8 @@ const AUDIT = ({ SCROLLERS }) => {
           if (!boxed && /^(P|LI|H3|H4|DIV|SPAN)$/.test(el.tagName) && (el.innerText || "").trim().length > 10 && prev && vis(prev) && !/(absolute|fixed)/.test(cs.position) && getComputedStyle(el).display !== "inline") {
             const ps = getComputedStyle(prev), P = prev.getBoundingClientRect();
             const pBox = (ps.backgroundColor !== "rgba(0, 0, 0, 0)" || (parseFloat(ps.borderBottomWidth) > 0 && parseFloat(ps.borderLeftWidth) > 0 && parseFloat(ps.borderTopWidth) > 0)) && P.height > 30 && P.width > 120; // a real box, not a row divider
-            const gap = R.top - P.bottom;
+            // measured from where the text starts (inside its padding), not the row's outer edge (Dec 11: padded table rows were flagged)
+            const gap = R.top + (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.borderTopWidth) || 0) - P.bottom;
             if (pBox && prev.tagName !== "SUMMARY" && prev.classList[0] !== el.classList[0] && gap >= -1 && gap < 6 && R.left < P.right && R.right > P.left && !/(inline|table-cell)/.test(ps.display)) out.push(`"${name(el)}" touches the box above it (${Math.round(gap)}px, under .${prev.classList[0] || prev.tagName.toLowerCase()})`);
           }
         });
