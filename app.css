@@ -2563,3 +2563,6 @@ main{padding-top:1.375rem}
 .risk.low{color:var(--acc-2);background:var(--acc-bg)}
 .risk.high{color:var(--warn);background:color-mix(in srgb,var(--warn) 13%,transparent)}
 .pill.dir>.risk:only-child{margin-left:0}
+/* the risk tag drops to its own line when a lean label runs out of room (larger text on phones) */
+.pill:has(>.risk){flex-wrap:wrap;white-space:normal;row-gap:0.25rem;max-width:100%}
+.pill>.risk{margin-left:0}
