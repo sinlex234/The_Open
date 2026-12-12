@@ -51,3 +51,11 @@ jobs:
         run: node tests/layout.check.mjs
         env:
           LAYOUT_SET: safari
+          LAYOUT_SHOTS: safari-shots
+      - name: Keep Safari's screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: safari-shots
+          path: safari-shots
+          retention-days: 7

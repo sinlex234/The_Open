@@ -220,6 +220,8 @@ try {
       errs = [];
       await pg.goto(BASE + p); await pg.waitForTimeout(4500);
       [...new Set(errs)].forEach((e) => problems.push(`${p} on ${name}: script error: ${e}`));
+      // LAYOUT_SHOTS=dir saves what each screen actually drew (GitHub keeps them, so Safari's rendering can be looked at)
+      if (process.env.LAYOUT_SHOTS) { const fs = require("fs"); fs.mkdirSync(process.env.LAYOUT_SHOTS, { recursive: true }); await pg.screenshot({ path: `${process.env.LAYOUT_SHOTS}/${name.replace(/[^a-z0-9]+/gi, "-")}${p.replace(/[^a-z0-9]+/gi, "-") || "-today"}.png` }).catch(() => {}); }
       const text = await pg.evaluate(() => (document.querySelector("main") || document.body).innerText.trim().length);
       if (text < 200) problems.push(`${p} on ${name}: page is nearly empty (${text} characters), so something didn't load`);
       // check the page as it opens, then with each tab open in turn (every "show more" section expanded)
