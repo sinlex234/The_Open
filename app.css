@@ -2652,3 +2652,4 @@ body .bsum{background:transparent!important;border-left:0!important;padding-left
 /* headings carry the page: bigger, tighter; body text a touch larger with calmer secondary text */
 .page-h{font-weight:700!important;letter-spacing:-0.04em!important}
 @media (max-width:640px){.page-h{font-size:2rem!important}}
+body .tm-box>.tm-chart,body main .tm-chart{padding:0.625rem 0.75rem 0!important;background:var(--panel)!important;border-radius:var(--r-card)!important;border-width:0!important}
