@@ -2609,3 +2609,7 @@ body .lens:not(.compact){border-left:0!important;border-radius:0.75rem!important
 .pill{border-color:transparent!important;background-color:var(--panel-2)}
 body :is(.rel,.card,.rc,.ssc,.pl-card,.dp,.ls-card,.topic,.cu,.tok) .pill{background-color:var(--panel-3)}
 body :is(.rel,.card,.rc,.ssc,.pl-card,.dp,.ls-card,.topic) .cw{background:transparent!important;padding-left:0!important;padding-right:0!important;border-radius:0!important}
+/* chips, small buttons and switches: a soft fill instead of an outline (the selected chip keeps its own look) */
+.chip,.btn-ghost{border-color:transparent!important;background-color:var(--panel-2)}
+.chip:hover,.btn-ghost:hover{background-color:var(--panel-3)}
+.seg,.tfbar,.wi-seg{border-color:transparent!important;background-color:var(--panel-2)!important}
