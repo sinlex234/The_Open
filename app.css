@@ -2630,3 +2630,4 @@ body :is(.rel,.card,.rc,.ssc,.pl-card,.dp,.ls-card,.topic) .cw{background:transp
   .chips[role=group]>*{flex:none;white-space:nowrap}
   .chips[role=group] .chips-label{min-width:3.75rem}
 }
+@media (max-width:360px){.chips[role=group]{margin-left:-0.75rem!important;margin-right:-0.75rem!important;padding:0 0.75rem!important}}
