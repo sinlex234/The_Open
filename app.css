@@ -2577,23 +2577,23 @@ main{padding-top:1.375rem}
 :root{--r-card:1rem;--card-pad:1.25rem}
 @media (max-width:640px){:root{--card-pad:1rem}}
 
-main :is(.card,.gl-cat,.guide,.topic,.hero-chart,.t-prices,.ce-card,.leader,.nr-lead,.nr-side,.pl-card,.play,.rd-card,.sp-card,.ssc,.tok,.ce-up,.closed,.cu,.em-c,.ff-table,.ls-card,.mcal,.mood,.rc,.th-list,.tm-chart,.tm-detail,.hm-box,.wm-g,.bc,.tm-list,.ol,.dp,.cw,.grid2>section,.rail>section){border-color:transparent!important;background-color:var(--panel)!important;border-radius:var(--r-card)!important}
-main :is(.card,.gl-cat,.guide,.topic,.ce-card,.leader,.nr-side,.pl-card,.play,.rd-card,.sp-card,.ssc,.tok,.cu,.em-c,.ls-card,.mood,.rc,.tm-detail,.wm-g,.bc,.ol,.dp,.grid2>section,.rail>section){padding-left:var(--card-pad)!important;padding-right:var(--card-pad)!important}
+body :is(.rel,.card,.gl-cat,.guide,.topic,.hero-chart,.t-prices,.ce-card,.leader,.nr-lead,.nr-side,.pl-card,.play,.rd-card,.sp-card,.ssc,.tok,.ce-up,.closed,.cu,.em-c,.ff-table,.ls-card,.mcal,.mood,.rc,.th-list,.tm-chart,.tm-detail,.hm-box,.wm-g,.bc,.tm-list,.ol,.dp,.cw,.grid2>section,.rail>section){border-color:transparent!important;background-color:var(--panel)!important;border-radius:var(--r-card)!important}
+body :is(.rel,.card,.gl-cat,.guide,.topic,.ce-card,.leader,.nr-side,.pl-card,.play,.rd-card,.sp-card,.ssc,.tok,.cu,.em-c,.ls-card,.mood,.rc,.tm-detail,.wm-g,.bc,.ol,.dp,.grid2>section,.rail>section){padding-left:var(--card-pad)!important;padding-right:var(--card-pad)!important}
 
 /* states keep their colour, as a soft tint instead of an outline */
-main .rc.rc-live,main .ssc.ssc-live,main .bsum{background-color:color-mix(in srgb,var(--acc) 9%,var(--panel))!important;border-color:transparent!important}
-main .ls-card.mover.on{background-color:color-mix(in srgb,var(--down) 8%,var(--panel))!important}
-main .tn.tn-tint{border-color:transparent!important;border-radius:var(--r-card)!important}
+body .rc.rc-live,body .ssc.ssc-live,body .bsum{background-color:color-mix(in srgb,var(--acc) 9%,var(--panel))!important;border-color:transparent!important}
+body .ls-card.mover.on{background-color:color-mix(in srgb,var(--down) 8%,var(--panel))!important}
+body .tn.tn-tint{border-color:transparent!important;border-radius:var(--r-card)!important}
 
 /* boxes inside cards go flat and line up with the card's edge */
-main :is(.cd,.cw .a,.cw .b,.dp-when,.ladder,.lens.compact,.scen-r,.smt,.th-sec,.callout,.dp-flip,.sr-rot,.tx-done,.guide li){border-color:transparent!important;background:transparent!important;padding-left:0!important;padding-right:0!important;border-radius:0!important;box-shadow:none!important}
-main :is(.card,.rc,.ssc,.pl-card,.dp,.ls-card,.topic) :is(.cw,.smt,.ladder,.cd){margin-top:1.25rem}
+body :is(.cd,.cw .a,.cw .b,.dp-when,.ladder,.lens.compact,.scen-r,.smt,.th-sec,.callout,.dp-flip,.sr-rot,.tx-done,.guide li){border-color:transparent!important;background:transparent!important;padding-left:0!important;padding-right:0!important;border-radius:0!important;box-shadow:none!important}
+body :is(.rel,.card,.rc,.ssc,.pl-card,.dp,.ls-card,.topic) :is(.cw,.smt,.ladder,.cd){margin-top:1.25rem}
 /* plan replays keep a thin win/loss mark on the left, nothing else */
-main .rc-p{border-width:0 0 0 2px!important;border-radius:0!important;background:transparent!important;padding:0.125rem 0 0.125rem 0.875rem!important}
-main .rc-p:not(.win):not(.loss){border-left-color:var(--rule-2)!important}
+body .rc-p{border-width:0 0 0 2px!important;border-radius:0!important;background:transparent!important;padding:0.125rem 0 0.125rem 0.875rem!important}
+body .rc-p:not(.win):not(.loss){border-left-color:var(--rule-2)!important}
 
 /* quiet sentence-case labels instead of ALL CAPS */
-main *,.mast *{text-transform:none!important}
+body *{text-transform:none!important}
 :is(.eyebrow,.glance h2,.across dt,.brief h3,.wm-g h3,.chips-label,.xp dt,table.t th,.mood .gauge,.fyl b,.play small,.th-sec h4,.bl,.ff-head,.ff-fy,.bsum-h,.pl-ai,.newtag,.since-h,.slist .fy b,.slist .brk,.nr-eye,.nr-fy b,.nr-brk,.nr-gh,.ce-h,.ff-earn-l,.tn-k,.air-dl dt,#codeIn,table.codes th,.dp-mk,.dp-k,.bdg-pin,.bdg-sub,.lsr-k,.lsr-nums small,.lsr-k2,.hist-cap,.adj-a,.th-k,.th-kick,.dp-likely,.rc-p b,.smt-cap,.sp-k,.al-tag,.al-field small){letter-spacing:0!important;font-size:0.8125rem!important;font-weight:500!important;color:var(--ink-3)}
 
 /* price strip */
@@ -2602,3 +2602,10 @@ main *,.mast *{text-transform:none!important}
 .tk-p{background:transparent!important;padding:0!important}
 .tk-p.fl-up{animation:none!important;color:var(--up)} .tk-p.fl-down{animation:none!important;color:var(--down)}
 .strip{border-bottom-color:transparent!important}
+body .rel{background-color:color-mix(in srgb,var(--acc) 7%,var(--panel))!important}
+/* strategy lens: a soft tint, no bar down the side */
+body .lens:not(.compact){border-left:0!important;border-radius:0.75rem!important}
+/* pills and tags: a soft fill instead of an outline */
+.pill{border-color:transparent!important;background-color:var(--panel-2)}
+body :is(.rel,.card,.rc,.ssc,.pl-card,.dp,.ls-card,.topic,.cu,.tok) .pill{background-color:var(--panel-3)}
+body :is(.rel,.card,.rc,.ssc,.pl-card,.dp,.ls-card,.topic) .cw{background:transparent!important;padding-left:0!important;padding-right:0!important;border-radius:0!important}

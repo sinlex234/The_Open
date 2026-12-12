@@ -177,7 +177,11 @@ async function bootFinish() {
   const all = [...(bootFills || []), ...rest];
   let done = 0; const total = all.length;
   all.forEach(p => p.then(() => { done++; if (window.bootProgress) window.bootProgress(0.08 + 0.92 * done / total); if (window.bootStep) window.bootStep(done < total ? `Loading every section · ${done} of ${total}` : 'Ready'); }));
-  await Promise.race([Promise.allSettled(all), new Promise(r => setTimeout(r, 18000))]);
+  // Dec 11: the page you opened must be ready (up to 18 s); the other pages then get at most 3 more seconds, so a phone on
+  // mobile data isn't stuck behind 50+ loads. Anything still loading finishes in the background.
+  const mine = [...(bootFills || [])];
+  await Promise.race([Promise.allSettled(mine), new Promise(r => setTimeout(r, 18000))]);
+  await Promise.race([Promise.allSettled(all), new Promise(r => setTimeout(r, 3000))]);
   bootFills = null;
   prefetchAt = Date.now();
   if (window.bootDone) window.bootDone();
@@ -631,7 +635,7 @@ function crowdInner(key, t, r) {
       const bot = done && r.bot && r.bot[mk] && !r.bot[mk].hidden ? r.bot[mk] : null, mine = CROWD.mine[cwId(key, mk)];
       return `<div class="cw-vs"><span class="cw-mk">${CW_NAME[mk]}</span>
         <span class="cw-side"><small>Readers · before the number</small>${cdir ? `<span class="pill ${cdir}">${cwDir(cdir)} ${cwPct(tot, cdir)}%</span> <span class="faint">${n} guesses</span>` : `<span class="faint">${n ? (tot.up === tot.down ? `Split ${tot.up}–${tot.down}` : `${n} call${n === 1 ? '' : 's'}, too few to count`) : 'No guesses'}</span>`}</span>
-        <span class="cw-side"><small>The site · after the number</small>${bot ? `<span class="pill ${bot.dir}">${cwDir(bot.dir)}</span>${bot.how === 'react' ? ' <span class="faint">followed the first move</span>' : ''}` : `<span class="faint">${done ? 'No lean' : 'Waiting'}</span>`}</span>
+        <span class="cw-side"><small>The site · after the number</small>${bot ? `<span class="pill ${bot.dir}">${cwDir(bot.dir)}</span>${bot.how === 'react' ? ' <span class="faint">followed the first move</span>' : ''}` : `<span class="faint">${done ? 'No call for this market' : 'Waiting'}</span>`}</span>
         <span class="cw-side"><small>You</small>${mine ? `<span class="pill ${mine}">${cwDir(mine)}</span>` : '<span class="faint">No guess</span>'}</span></div>`;
     }).join('');
     return `<p class="cw-q"><b>Crowd vs the site</b>${done ? '' : ' <span class="faint">· guesses are locked, waiting for the number</span>'}</p>${rows}
@@ -1818,11 +1822,12 @@ function matters(i) {
 const NR_MK = { NQ: 'NQ', BTC: 'Bitcoin', EURUSD: 'EUR/USD' };
 function nrMarkets() { const k = [...new Set(myMarkets().map(m => PULSE_KEY[m]).filter(Boolean))]; return k.length ? k : ['NQ', 'BTC', 'EURUSD']; }
 const nrArrow = d => d > 0 ? '<i class="up">↑</i>' : d < 0 ? '<i class="down">↓</i>' : '<i>↕</i>';
-const nrWord = d => d > 0 ? 'Leans higher' : d < 0 ? 'Leans lower' : 'No lean';
+const nrWord = d => d > 0 ? 'Leans higher' : d < 0 ? 'Leans lower' : 'No effect';
 // Headline arrows follow the same 60% rule as every other call: a market's arrows only show once its story calls have proven themselves
 let STORY_ON = {};
 function loadGuard() { api('guard', 5 * 60e3, { ahead: true }).then(g => { const next = {}; Object.entries((g && g.story) || {}).forEach(([k, v]) => { next[k] = !!(v && v.on); }); STORY_ON = next; }).catch(() => {}); }
-const nrShown = () => nrMarkets().filter(k => STORY_ON[k]);
+// Dec 11: arrows always show; the 60% rule decides the risk tag instead (STORY_ON = proven)
+const nrShown = () => nrMarkets();
 function nrChips(i) { const d = i.dirs || {}; return nrShown().filter(k => d[k]).map(k => `<span class="nr-chip">${esc(NR_MK[k])} ${nrArrow(d[k])}</span>`).join(''); }
 // ---------- News: a newsroom front page ----------
 // Top stories first (one lead, two beside it), then everything else by time. Each row: time, headline, one quiet line.
@@ -1857,7 +1862,7 @@ function newsroomHTML(items, ranked, mineFirst = true, cap = 10) {
       <a class="nr-h1" href="${esc(safeUrl(lead.link))}" target="_blank" rel="noopener">${esc(lead.title)}</a>
       ${why(lead) ? `<p class="nr-why">${esc(lead.why)}</p>` : ''}
       ${fy ? `<p class="nr-fy"><b>For you</b> ${esc(fy)}</p>` : ''}
-      <div class="rel-nums nr-stats">${nrShown().map(k => { const d = (lead.dirs || {})[k] || 0; return `<div><small>${esc(NR_MK[k])}</small><b class="${d > 0 ? 'up' : d < 0 ? 'down' : 'flat'}">${d > 0 ? '↑' : d < 0 ? '↓' : '↕'} ${nrWord(d)}</b></div>`; }).join('')}
+      <div class="rel-nums nr-stats">${nrShown().map(k => { const d = (lead.dirs || {})[k] || 0; return `<div><small>${esc(NR_MK[k])}</small><b class="${d > 0 ? 'up' : d < 0 ? 'down' : 'flat'}">${d > 0 ? '↑' : d < 0 ? '↓' : '↕'} ${nrWord(d)}</b>${d ? riskTag(STORY_ON[k] ? 'low' : 'high') : ''}</div>`; }).join('')}
         <div><small>Price since</small><b class="${lead.reaction ? (lead.reaction.change > 0 ? 'up' : lead.reaction.change < 0 ? 'down' : '') : 'flat'}">${lead.reaction ? esc(`${lead.reaction.label} ${lead.reaction.change > 0 ? '+' : lead.reaction.change < 0 ? '−' : ''}${Math.abs(lead.reaction.change).toLocaleString('en-US', { maximumFractionDigits: 1 })}${lead.reaction.unit === '$' ? '' : ' ' + lead.reaction.unit}`) : '—'}</b></div>
         <div><small>Reported by</small><b>${(lead.outlets || lead.count || 1)} ${(lead.outlets || lead.count || 1) === 1 ? 'outlet' : 'outlets'}</b></div>
       </div>

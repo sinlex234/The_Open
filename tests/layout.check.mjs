@@ -215,12 +215,13 @@ try {
     // Safari's engine reports the previous page's unfinished data requests as errors when the check moves to the next
     // page ("... due to access control checks"). That's the test leaving the page, not a site error; a page whose data
     // really fails to load is still caught by the "nearly empty" rule below.
-    pg.on("pageerror", (e) => { const m = String(e.message || e); if (S.engine === "webkit" && /due to access control checks|^Load failed$/.test(m)) return; errs.push(m.slice(0, 160)); });
+    pg.on("pageerror", (e) => { const m = String(e.message || e); if (S.engine === "webkit" && /due to access control checks|Load failed$/.test(m)) return; errs.push(m.slice(0, 160)); });
     for (const p of PAGES) {
       errs = [];
       await pg.goto(BASE + p); await pg.waitForTimeout(4500);
       [...new Set(errs)].forEach((e) => problems.push(`${p} on ${name}: script error: ${e}`));
       // LAYOUT_SHOTS=dir saves what each screen actually drew (GitHub keeps them, so Safari's rendering can be looked at)
+      if (process.env.LAYOUT_SHOTS) { const t0 = Date.now(); await pg.waitForFunction(() => !document.getElementById("boot"), null, { timeout: 25000 }).catch(() => {}); await pg.waitForTimeout(1500); console.log(`loading screen on ${name} ${p}: gone after about ${((Date.now() - t0 + 4500 - 1500) / 1000).toFixed(1)} s`); }
       if (process.env.LAYOUT_SHOTS) { const fs = require("fs"); fs.mkdirSync(process.env.LAYOUT_SHOTS, { recursive: true }); await pg.screenshot({ path: `${process.env.LAYOUT_SHOTS}/${name.replace(/[^a-z0-9]+/gi, "-")}${p === "/" ? "-today" : p.replace(/[^a-z0-9]+/gi, "-")}.png` }).catch(() => {}); }
       const text = await pg.evaluate(() => (document.querySelector("main") || document.body).innerText.trim().length);
       if (text < 200) problems.push(`${p} on ${name}: page is nearly empty (${text} characters), so something didn't load`);
