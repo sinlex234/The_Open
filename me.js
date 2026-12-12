@@ -650,8 +650,11 @@ function loadGSI() {
   return gsiLoad;
 }
 async function sha256hex(t) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
+// Dec 11 (Alex): phones and tablets use the same-tab redirect instead. Google's button opens a new tab there, and when
+// it closes the phone can land on some other old tab (Alex ended up on ad redirects), not back on this site.
+const TOUCH_ONLY = () => { try { return matchMedia('(hover: none) and (pointer: coarse)').matches; } catch { return false; } };
 async function mountGoogleButton() {
-  if (!GOOGLE_CLIENT_ID || !sb) return;
+  if (!GOOGLE_CLIENT_ID || !sb || TOUCH_ONLY()) return;
   try {
     await loadGSI();
     const holder = $('#gBtn'); if (!holder) return;
