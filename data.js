@@ -3479,9 +3479,9 @@ function pulseGate(key, events, now) {
   const ccy = PULSE_MKTS[key].ccy;
   const big = (events || []).filter((e) => e.impact === "High" && ccy.includes(e.country) && !e.allDay);
   const soon = big.find((e) => e.time > now && e.time - now <= 20 * 6e4);
-  if (soon) return { kind: "release", text: `${soon.country === "USD" ? "US " : ""}${soon.name || soon.title} lands at ${fmtT2(soon.time)}. Big releases can swing price either way, so no lean until it’s out.`, until: soon.time + 10 * 6e4 };
+  if (soon) return { kind: "release", text: `${soon.country === "USD" ? "US " : ""}${soon.name || soon.title} lands at ${fmtT2(soon.time)}. Big releases can swing price either way, so treat any lean as weak until it’s out.`, until: soon.time + 10 * 6e4 };
   const just = big.find((e) => e.time <= now && now - e.time < 10 * 6e4);
-  if (just) return { kind: "release", text: `${just.country === "USD" ? "US " : ""}${just.name || just.title} just came out. The first minutes are often fake-outs, so no lean until ${fmtT2(just.time + 10 * 6e4)}.`, until: just.time + 10 * 6e4 };
+  if (just) return { kind: "release", text: `${just.country === "USD" ? "US " : ""}${just.name || just.title} just came out. The first minutes are often fake-outs, so treat any lean as weak until ${fmtT2(just.time + 10 * 6e4)}.`, until: just.time + 10 * 6e4 };
   return null;
 }
 var PX_WORD = (n, unit) => `${n > 0 ? "up" : "down"} ${unit === "$" ? "$" : ""}${Math.abs(n).toLocaleString("en-US")}${unit === "$" ? "" : " " + unit}`;
@@ -3552,7 +3552,7 @@ async function buildPulse() {
   try { saved = await sb(`open_pulse?select=market,lean,note,engine&slot=eq.${reads[0].slot}`); } catch {}
   let ai = null, aiStatus = hasAI() ? "ok" : "no key";
   if (saved.some((x) => x.engine === "ai")) {
-    saved.forEach((x) => { const r = reads.find((y) => y.key === x.market); if (r && x.engine === "ai") { r.note = x.note; r.ruleLean = r.lean; r.aiLean = x.lean; if (x.lean === "none" && r.lean !== "none") { r.lean = "none"; r.conf = null; r.why = "The AI check saw no clear edge, so no lean."; } } });
+    saved.forEach((x) => { const r = reads.find((y) => y.key === x.market); if (r && x.engine === "ai") { r.note = x.note; r.ruleLean = r.lean; r.aiLean = x.lean; if (x.lean === "none" && r.lean !== "none") { r.lean = "none"; r.conf = null; r.why = "The AI check saw no clear edge."; } } });
     reads.forEach((r) => r.engine = "ai");
   } else {
     // one AI check per 5-minute slot, even when several requests arrive at once or the slot's row wasn't logged
@@ -3563,7 +3563,7 @@ async function buildPulse() {
       if (!a) return;
       if (a.note) r.note = a.note;
       r.ruleLean = r.lean; r.aiLean = a.lean;
-      if (r.lean !== "none" && a.lean !== r.lean) { r.lean = "none"; r.conf = null; r.why = a.lean === "none" ? "The AI check saw no clear edge, so no lean." : "The rules and the AI check disagree, so no lean."; }
+      if (r.lean !== "none" && a.lean !== r.lean) { r.lean = "none"; r.conf = null; r.why = a.lean === "none" ? "The AI check saw no clear edge." : "The rules and the AI check disagree."; }
     });
   }
   // The accuracy guard (Nov 30): a lean is only shown when the AI agreed AND that market's recent leans
@@ -3587,7 +3587,7 @@ async function buildPulse() {
       else if (!g || !g.on) { risk = "high"; r.proof = g ? { right: g.right, n: g.n, rate: g.rate } : null; note = (note ? note + " " : "") + (!g ? "High risk until the accuracy check loads." : `Leans for ${r.name} have been right ${g.right} of ${g.n} times lately; they count as low risk at ${Math.round(GUARD.rate * 100)}%+ over ${GUARD.min}+ graded.`); }
       if (r.conf === "low") risk = "high";
       r.risk = risk;
-      if (note) r.why = ((r.why || "").replace(/,? so no lean\.?$/i, ".").replace(/^.*no lean\.?$/i, "") + " " + note).trim();
+      if (note) r.why = ((r.why || "").replace(/,? so no lean[^.]*\./gi, ".").replace(/\.\./g, ".") + " " + note).trim();
     }
     r.cand = r.lean;
   });

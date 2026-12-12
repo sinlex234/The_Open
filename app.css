@@ -2670,3 +2670,29 @@ html body .tn.tn-tint{border-width:1px!important;border-style:solid!important}
 /* a box inside a box stays flat (no box-in-box), but keeps the spacing */
 html body :is(.rel,.card,.rc,.ssc,.pl-card,.dp,.ls-card,.topic) .cw{border:0!important;background:transparent!important;padding:0!important;border-radius:0!important}
 html body .released{padding-top:1.25rem}
+/* Dec 12: even space inside boxes (the no-box pass left 24px on top of these and nothing below) */
+html body :is(.th-list,.ff-table,.tm-list,.hm-box,.ce-up){padding-top:0!important;padding-bottom:0!important}
+html body :is(.tm-detail,.mcal,.play,.ce-card,.leader,.pl-card,.rd-card,.sp-card,.ssc,.tok,.em-c,.ls-card,.bc){padding-top:var(--card-pad)!important;padding-bottom:var(--card-pad)!important}
+/* News: the top story runs full width with the next two side by side underneath (no stretched empty middle) */
+@media (min-width:761px){.nr-top{grid-template-columns:minmax(0,1fr)}.nr-sides{grid-template-columns:1fr 1fr;align-items:stretch}.nr-lead .nr-stats{margin-top:1rem}}
+/* story actions: one tidy group with even gaps, not each link pushed apart */
+.nr-meta .linkbtn{margin-left:0}
+.nr-meta>:not(.linkbtn)+.linkbtn{margin-left:auto}
+.nr-sides .nr-meta>:not(.linkbtn)+.linkbtn{margin-left:0}
+.nr-meta .ai-btn{margin-left:0}
+/* Markets: price boxes stack tightly in columns instead of stretching to the tallest box in their row */
+.wm{display:block!important;columns:21.25rem 3;column-gap:1rem}
+.wm>.wm-g{break-inside:avoid;-webkit-column-break-inside:avoid;display:block;margin:0 0 1rem}
+/* biggest companies: name and % on one line on wider screens, so the list isn't twice as tall as the sectors beside it */
+@media (min-width:641px){.gbar .gb>span>small{display:inline;margin-left:0.4375rem}}
+/* side stories: details on one line, the actions together on the next */
+.nr-sides .nr-meta::before{content:"";flex-basis:100%;height:0;order:1}
+.nr-sides .nr-meta>:is(.linkbtn,.ai-btn,.sv-btn,[class*=sv]){order:2}
+/* even space inside every box: the last thing in a box adds no extra margin under the box's own padding */
+html body :is(.rel,.card,.gl-cat,.guide,.topic,.hero-chart,.t-prices,.ce-card,.leader,.nr-lead,.nr-side,.pl-card,.play,.rd-card,.sp-card,.ssc,.tok,.ce-up,.closed,.cu,.em-c,.ff-table,.ls-card,.mcal,.mood,.rc,.th-list,.tm-detail,.hm-box,.wm-g,.bc,.tm-list,.ol,.dp,.cw,.tn,.grid2>section,.rail>section,.lens,.callout,.cd,.air-box,.wi-explain,.rh-box) :last-child{margin-bottom:0!important}
+html body .guide li{padding-top:0!important;padding-bottom:0!important}
+/* the last row of a list inside a box needs no divider space under it */
+html body :is(.card,.topic,.gl-cat,.t-prices,.ssc,.tok,.pl-card,.ls-card,.wm-g,.mood,.cu,.rc,.dp,.grid2>section,.rail>section,.hero-chart,.leader,.em-c,.bc,.play,.ol) :is(li,.lrow,.gb,.ff-row,.lv-row,.row):last-child{padding-bottom:0!important;border-bottom:0!important}
+html body :is(section,article,details,li,.rel,.card) .cw{border:0!important;background:transparent!important;padding:0!important;border-radius:0!important}
+html body .ev.mini:last-child>.body{padding-bottom:0!important}
+.th-chip b{font-weight:inherit}

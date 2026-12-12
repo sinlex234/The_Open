@@ -3850,7 +3850,7 @@ function renderThreadStrip() {
   const list = TH.list.slice(0, shownPage === 'news' ? 8 : 6);
   if (!list.length) { el.hidden = true; return; }
   const open = el.querySelector('.sec-ai-out.air-box');
-  el.innerHTML = `<div class="sec-row th-head"><h2 class="sec">Developing stories</h2><button type="button" class="ai-btn sm" data-secai="stories" aria-expanded="false">${SPARK}AI read<span class="th-ai-x"> on all of them</span></button></div>
+  el.innerHTML = `<div class="sec-row th-head"><h2 class="sec">Developing stories</h2><button type="button" class="ai-btn sm" data-secai="stories" aria-expanded="false">${SPARK}<span>AI read<span class="th-ai-x"> on all of them</span></span></button></div>
     <div class="sec-ai-out"></div>
     <div class="th-list">${list.map(t => `<button type="button" class="th-item ${esc(t.status)}" data-th="${esc(t.id)}" aria-label="Open the story: ${esc(t.title)}">
       <i class="th-dot" aria-hidden="true"></i>

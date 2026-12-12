@@ -125,6 +125,28 @@ const AUDIT = ({ SCROLLERS }) => {
             if (pBox && prev.tagName !== "SUMMARY" && prev.classList[0] !== el.classList[0] && gap >= -1 && gap < 6 && R.left < P.right && R.right > P.left && !/(inline|table-cell)/.test(ps.display)) out.push(`"${name(el)}" touches the box above it (${Math.round(gap)}px, under .${prev.classList[0] || prev.tagName.toLowerCase()})`);
           }
         });
+        // Dec 12 (Alex: "Developing stories" had 24px of empty space on top and none below): space inside an outlined box must be even
+        document.querySelectorAll("body *").forEach((b) => {
+          if (!vis(b) || b.closest(SCROLLERS) || b.closest("[hidden],#toastStack,#boot")) return;
+          const s = getComputedStyle(b); if (/(absolute|fixed)/.test(s.position)) return;
+          const edge = (k) => parseFloat(s["border" + k + "Width"]) > 0 && !/rgba\(0, 0, 0, 0\)/.test(s["border" + k + "Color"]);
+          const B = b.getBoundingClientRect();
+          if (!["Top", "Right", "Bottom", "Left"].every(edge) || B.height < 56 || B.width < 120) return;
+          let top = Infinity, bot = -Infinity;
+          const tw = document.createTreeWalker(b, NodeFilter.SHOW_TEXT); let n;
+          while ((n = tw.nextNode())) { if (!n.textContent.trim() || !vis(n.parentElement)) continue; const rg = document.createRange(); rg.selectNodeContents(n); for (const q of rg.getClientRects()) { if (!q.height) continue; top = Math.min(top, q.top); bot = Math.max(bot, q.bottom); } }
+          b.querySelectorAll("img,svg,canvas,iframe,input,select,textarea,button,.chip,.pill,[class*=btn],[class*=bar],[class*=chart]").forEach((m) => { if (!vis(m)) return; const q = m.getBoundingClientRect(); if (q.height < 2) return; top = Math.min(top, q.top); bot = Math.max(bot, q.bottom); });
+          if (!isFinite(top)) return;
+          const t = top - B.top, bo = B.bottom - bot;
+          if (Math.abs(t - bo) > 14 && Math.max(t, bo) > 22) out.push(`uneven space inside "${name(b)}": ${Math.round(t)}px above the content, ${Math.round(bo)}px below`);
+        });
+        // a small button's label is one style (Dec 12: "AI read" bold next to a lighter "on all of them")
+        document.querySelectorAll("button, .btn-ghost, .btn-primary, .ai-btn, .chip").forEach((b) => {
+          if (!vis(b) || b.getBoundingClientRect().height > 48) return;
+          const st = new Set(); const tw = document.createTreeWalker(b, NodeFilter.SHOW_TEXT); let n;
+          while ((n = tw.nextNode())) { if (!n.textContent.trim()) continue; const pe = n.parentElement; if (!vis(pe) || pe.closest(".risk,.pill,.badge,kbd,.cnt,.count,.nr-chip")) continue; const c = getComputedStyle(pe); st.add(c.fontWeight + " " + c.fontSize); }
+          if (st.size > 1) out.push(`button "${name(b)}" mixes text styles (${[...st].join(" / ")})`);
+        });
         return [...new Set(out)].slice(0, 12);
       };
 // Empty gaps (Dec 6): a card left alone with a big empty stretch beside it, a box much narrower than the column it
