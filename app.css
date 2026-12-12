@@ -2613,3 +2613,4 @@ body :is(.rel,.card,.rc,.ssc,.pl-card,.dp,.ls-card,.topic) .cw{background:transp
 .chip,.btn-ghost{border-color:transparent!important;background-color:var(--panel-2)}
 .chip:hover,.btn-ghost:hover{background-color:var(--panel-3)}
 .seg,.tfbar,.wi-seg{border-color:transparent!important;background-color:var(--panel-2)!important}
+.exchanges li{border-color:transparent!important;background-color:var(--panel)}
