@@ -2583,7 +2583,7 @@ body :is(.rel,.card,.gl-cat,.guide,.topic,.ce-card,.leader,.nr-side,.pl-card,.pl
 /* states keep their colour, as a soft tint instead of an outline */
 body .rc.rc-live,body .ssc.ssc-live,body .bsum{background-color:color-mix(in srgb,var(--acc) 9%,var(--panel))!important;border-color:transparent!important}
 body .ls-card.mover.on{background-color:color-mix(in srgb,var(--down) 8%,var(--panel))!important}
-body .tn.tn-tint{border-color:transparent!important;border-radius:var(--r-card)!important}
+body .tn.tn-tint{border-radius:var(--r-card)!important}
 
 /* boxes inside cards go flat and line up with the card's edge */
 body :is(.cd,.cw .a,.cw .b,.dp-when,.ladder,.lens.compact,.scen-r,.smt,.th-sec,.callout,.dp-flip,.sr-rot,.tx-done,.guide li){border-color:transparent!important;background:transparent!important;padding-left:0!important;padding-right:0!important;border-radius:0!important;box-shadow:none!important}
@@ -2653,3 +2653,20 @@ body .bsum{background:transparent!important;border-left:0!important;padding-left
 .page-h{font-weight:700!important;letter-spacing:-0.04em!important}
 @media (max-width:640px){.page-h{font-size:2rem!important}}
 body .tm-box>.tm-chart,body main .tm-chart{padding:0.625rem 0.75rem 0!important;background:var(--panel)!important;border-radius:var(--r-card)!important;border-width:0!important}
+
+/* ===================== Dec 12: boxes back (Alex: "hate ... nothing is outlined with boxes and just random useless lines";
+   keep the spacing and the new font). Every section and tile is an outlined box again; the thin lines between sections are gone. */
+html body :is(.rel,.card,.gl-cat,.guide,.topic,.hero-chart,.t-prices,.ce-card,.leader,.nr-lead,.nr-side,.pl-card,.play,.rd-card,.sp-card,.ssc,.tok,.ce-up,.closed,.cu,.em-c,.ff-table,.ls-card,.mcal,.mood,.rc,.th-list,.tm-detail,.hm-box,.wm-g,.bc,.tm-list,.ol,.dp,.cw,.grid2>section,.rail>section){
+  background-color:var(--panel)!important;border:1px solid var(--rule-2)!important;border-radius:var(--r-card)!important;
+  padding-left:var(--card-pad)!important;padding-right:var(--card-pad)!important}
+html body :is(.rel,.card,.gl-cat,.guide,.topic,.hero-chart,.t-prices,.nr-lead,.nr-side,.ol,.dp,.cu,.mood,.wm-g,.closed,.rc,.cw,.grid2>section,.rail>section){padding-top:var(--card-pad)!important;padding-bottom:var(--card-pad)!important}
+/* lists and tables that run edge to edge inside their box keep no side padding */
+html body :is(.ff-table,.th-list,.tm-list,.hm-box){padding-left:0!important;padding-right:0!important}
+/* states: a coloured outline */
+html body :is(.rel,.rc.rc-live,.ssc.ssc-live){border-color:var(--acc-line)!important;background-color:color-mix(in srgb,var(--acc) 6%,var(--panel))!important}
+html body .ls-card.mover.on{border-color:color-mix(in srgb,var(--down) 45%,var(--rule-2))!important}
+html body .bsum{border:1px solid var(--acc-line)!important;background-color:color-mix(in srgb,var(--acc) 8%,var(--panel))!important;padding-left:var(--card-pad)!important;padding-right:var(--card-pad)!important;border-radius:var(--r-card)!important}
+html body .tn.tn-tint{border-width:1px!important;border-style:solid!important}
+/* a box inside a box stays flat (no box-in-box), but keeps the spacing */
+html body :is(.rel,.card,.rc,.ssc,.pl-card,.dp,.ls-card,.topic) .cw{border:0!important;background:transparent!important;padding:0!important;border-radius:0!important}
+html body .released{padding-top:1.25rem}
