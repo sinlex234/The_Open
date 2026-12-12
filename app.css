@@ -2614,3 +2614,12 @@ body :is(.rel,.card,.rc,.ssc,.pl-card,.dp,.ls-card,.topic) .cw{background:transp
 .chip:hover,.btn-ghost:hover{background-color:var(--panel-3)}
 .seg,.tfbar,.wi-seg{border-color:transparent!important;background-color:var(--panel-2)!important}
 .exchanges li{border-color:transparent!important;background-color:var(--panel)}
+/* pop-up alerts: no outline or side bar; on phones only the newest shows (the rest appear as it's closed), kept short */
+.toast,#toastStack .toast,#toastStack .toast.toast-act{border-color:transparent!important;background:var(--panel-2);box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.toast::before{display:none}
+@media (max-width:640px){
+  #toastStack .toast:not(:last-child){display:none}
+  #toastStack .toast{padding:0.75rem 2.25rem 0.75rem 0.875rem}
+  #toastStack .toast span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+}
+.toast .toast-go{text-decoration:none}
