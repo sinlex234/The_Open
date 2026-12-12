@@ -52,6 +52,9 @@ jobs:
         env:
           LAYOUT_SET: safari
           LAYOUT_SHOTS: safari-shots
+      - name: Print the iPhone Today screenshot into the log (for checking Safari's drawing without a download)
+        if: always()
+        run: f=$(ls safari-shots/iPhone*today*.png 2>/dev/null | head -1); [ -n "$f" ] && { echo "SHOT-BEGIN $f"; base64 -w 0 "$f" | fold -w 8000; echo; echo SHOT-END; } || echo "no shot"
       - name: Keep Safari's screenshots
         if: always()
         uses: actions/upload-artifact@v4
