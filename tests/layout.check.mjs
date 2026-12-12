@@ -135,7 +135,7 @@ const AUDIT = ({ SCROLLERS }) => {
           let top = Infinity, bot = -Infinity;
           const tw = document.createTreeWalker(b, NodeFilter.SHOW_TEXT); let n;
           while ((n = tw.nextNode())) { if (!n.textContent.trim() || !vis(n.parentElement)) continue; const rg = document.createRange(); rg.selectNodeContents(n); for (const q of rg.getClientRects()) { if (!q.height) continue; top = Math.min(top, q.top); bot = Math.max(bot, q.bottom); } }
-          b.querySelectorAll("img,svg,canvas,iframe,input,select,textarea,button,.chip,.pill,[class*=btn],[class*=bar],[class*=chart]").forEach((m) => { if (!vis(m)) return; const q = m.getBoundingClientRect(); if (q.height < 2) return; top = Math.min(top, q.top); bot = Math.max(bot, q.bottom); });
+          b.querySelectorAll("*").forEach((m) => { if (!vis(m)) return; if (!m.matches("img,svg,canvas,iframe,input,select,textarea,button,.chip,.pill,[class*=btn],[class*=bar],[class*=chart]")) { const mc = getComputedStyle(m).backgroundColor; if (mc === "rgba(0, 0, 0, 0)" || mc === s.backgroundColor) return; } const q = m.getBoundingClientRect(); if (q.height < 2) return; top = Math.min(top, q.top); bot = Math.max(bot, q.bottom); });
           if (!isFinite(top)) return;
           const t = top - B.top, bo = B.bottom - bot;
           if (Math.abs(t - bo) > 14 && Math.max(t, bo) > 22) out.push(`uneven space inside "${name(b)}": ${Math.round(t)}px above the content, ${Math.round(bo)}px below`);
@@ -172,7 +172,8 @@ const GAPS = () => {
       if (row.every((k) => k.getBoundingClientRect().height >= 80 && boxy(k)) && B.r - right >= MIN && B.r - right >= 0.3 * W) { out.push(`card${row.length > 1 ? "s" : ""} leave ${Math.round(B.r - right)}px empty beside them in "${name(box)}"`); row.forEach((k) => cards.add(k)); }
     }
     // 2. a box much narrower than its column, with nothing beside it
-    if (!/(flex|grid)/.test(cs.display) || cs.flexDirection === "column") kids.forEach((k) => {
+    // (boxes stacked in CSS columns, like Markets and World markets, sit beside the other columns: not alone)
+    if ((!/(flex|grid)/.test(cs.display) || cs.flexDirection === "column") && cs.columnWidth === "auto" && cs.columnCount === "auto") kids.forEach((k) => {
       if (cards.has(k) || !boxy(k) || skip(k)) return;
       const K = k.getBoundingClientRect();
       if (K.height < 80 || K.width < 120) return;
