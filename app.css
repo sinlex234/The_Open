@@ -2709,3 +2709,5 @@ html body .rc{align-self:start}
 .cu{flex:0 0 auto!important}
 .em{align-items:start}
 html body .grid2{align-items:start}
+html body .ce-card{display:flex;flex-direction:column}html body .ce-card>:last-child{margin-top:auto}
+html body :is(.wm-g,.card,.gl-cat,.t-prices,.topic,.cu,.grid2>section,.rail>section,.ssc,.tok,.pl-card,.ls-card,.mood,.rc,.dp) :is(tr:last-child>td,tr:last-child>th,dl>:last-child,dd:last-child,.gl-item:last-child,.gl-term:last-child){padding-bottom:0!important;border-bottom:0!important;margin-bottom:0!important}
