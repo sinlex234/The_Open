@@ -2631,3 +2631,24 @@ body :is(.rel,.card,.rc,.ssc,.pl-card,.dp,.ls-card,.topic) .cw{background:transp
   .chips[role=group] .chips-label{min-width:3.75rem}
 }
 @media (max-width:360px){.chips[role=group]{margin-left:-0.75rem!important;margin-right:-0.75rem!important;padding:0 0.75rem!important}}
+
+/* ===================== Dec 11 bold pass (Alex: "looks the exact same") =====================
+   Big sections stop being cards: content sits straight on the page, split by space and one thin line (Robinhood style).
+   Small tiles in grids (coin, earnings, session, plan cards) keep a soft surface so they still read as separate items. */
+body :is(.card,.guide,.topic,.rel,.gl-cat,.hero-chart,.t-prices,.dp,.cu,.mood,.wm-g,.tm-chart,.tm-detail,.th-list,.ff-table,.mcal,.grid2>section,.rail>section,.nr-lead,.nr-side,.ol,.play,.closed,.rc,.cw){
+  background:transparent!important;border-radius:0!important;box-shadow:none!important;
+  padding-left:0!important;padding-right:0!important;
+  border-width:1px 0 0 0!important;border-style:solid!important;border-color:var(--rule)!important;padding-top:1.5rem!important}
+body .rel,body .rc.rc-live{border-top-color:color-mix(in srgb,var(--acc) 55%,var(--rule))!important}
+body .released{padding-top:0.5rem}
+body .bsum{background:transparent!important;border-left:0!important;padding-left:0!important;padding-right:0!important}
+/* the status line: one short line on phones */
+@media (max-width:640px){
+  .mstatus{border-bottom-color:transparent}
+  .ms-row{flex-wrap:nowrap;white-space:nowrap;overflow:hidden;min-height:1.75rem}
+  .ms-row>span:nth-child(2),.ms-next{display:none}
+  .page-intro{font-size:0.9375rem;color:var(--ink-3);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+}
+/* headings carry the page: bigger, tighter; body text a touch larger with calmer secondary text */
+.page-h{font-weight:700!important;letter-spacing:-0.04em!important}
+@media (max-width:640px){.page-h{font-size:2rem!important}}
