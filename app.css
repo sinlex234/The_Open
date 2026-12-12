@@ -2623,3 +2623,10 @@ body :is(.rel,.card,.rc,.ssc,.pl-card,.dp,.ls-card,.topic) .cw{background:transp
   #toastStack .toast span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 }
 .toast .toast-go{text-decoration:none}
+/* phones: each filter group is one row you swipe sideways, instead of chips wrapping down the whole screen */
+@media (max-width:640px){
+  .chips[role=group]{flex-wrap:nowrap!important;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch;margin-left:-1rem!important;margin-right:-1rem!important;padding:0 1rem!important;scroll-padding:0 1rem;max-width:none!important}
+  .chips[role=group]::-webkit-scrollbar{display:none}
+  .chips[role=group]>*{flex:none;white-space:nowrap}
+  .chips[role=group] .chips-label{min-width:3.75rem}
+}

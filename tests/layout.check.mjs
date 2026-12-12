@@ -46,7 +46,7 @@ if (process.env.LAYOUT_PAGES) PAGES.splice(0, PAGES.length, ...process.env.LAYOU
 if (process.env.LAYOUT_WIDTHS) { const ws = process.env.LAYOUT_WIDTHS.split(",").map(Number); WIDTHS.splice(0, WIDTHS.length, ...WIDTHS.filter(({ w }) => ws.includes(w))); }
 // Rows allowed to scroll sideways: each shows a fade on the side that has more (see HSCROLL in app.js).
 // .strip is the moving price ticker; .skip is the keyboard "Skip to content" link, hidden until focused.
-const SCROLLERS = ".strip, .skip, .nav, .tfbar, .tn-strip, .th-row, .tv, .tv-wrap, .tvw, iframe, .tbl-wrap, .t-scroll, pre, code";
+const SCROLLERS = ".strip, .chips[role=group], .skip, .nav, .tfbar, .tn-strip, .th-row, .tv, .tv-wrap, .tvw, iframe, .tbl-wrap, .t-scroll, pre, code";
 const MOCK = readFileSync(path.join(here, "harness/mock-supabase.js"), "utf8");
 // a signed-in reader who trades everything, with lots of strategies, so every chip row is as full as it gets
 const ans = { v: 2, done: true, markets: ["futures", "options", "forex", "crypto", "memes", "stocks"], "futures.strategy": ["ict", "pa", "orderflow", "news"], "forex.strategy": ["ict", "carry"], "crypto.strategy": ["swing", "perps"], "memes.strategy": ["launches", "trending"], "futures.assets": ["NQ", "ES", "GC"], "forex.assets": ["EURUSD", "GBPUSD", "USDJPY"], "crypto.assets": ["BTC", "ETH", "SOL"], level: "pro" };
