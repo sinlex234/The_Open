@@ -1997,7 +1997,7 @@ img,svg,video,canvas,iframe,table{max-width:100%}
 .mvb b{color:var(--ink);font-weight:600}
 .mvb-ic{flex:none;font-size:0.9rem}
 .mvb-tx{flex:1;min-width:0}
-.mvb-more{flex:none;color:var(--acc-2);font-weight:500;font-size:0.8125rem}
+.mvb-more{flex:none;color:var(--acc-2);font-weight:500}
 .mv-strip .mv-list{margin-top:0.5rem}
 .tk-mv{font-size:0.7rem;margin-left:0.25rem;vertical-align:0.0625rem;filter:saturate(1.2)}
 

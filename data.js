@@ -872,7 +872,16 @@ var money = (s) => {
   return isNaN(n) ? null : n;
 };
 var when = (t) => /pre-market/i.test(t) ? "before" : /after-hours/i.test(t) ? "after" : "unknown";
-async function build5() {
+// Dec 13 (site monitor: the earnings feed and every briefing took ~18 s): the week ahead and the recent reports were
+// fetched one after the other, each waiting up to 9 s on Nasdaq. Now both go at once with a 6 s cap, the answer is
+// shared for 10 minutes (the briefings reuse it), and if Nasdaq doesn't answer the last good list is shown instead.
+var NQ_EARN_MS = 6e3, _earnLast = null;
+function build5() {
+  const k = "earnings:" + ny(Date.now()).date;
+  // a failed try is kept for 2 minutes only, so the briefings don't each wait on Nasdaq again
+  return memo(k, 10 * 6e4, () => build5Fresh().then((v) => { const e = _memo.get(k); if (v.failed && e) e.t = Date.now() - 8 * 6e4; return v; }));
+}
+async function build5Fresh() {
   const today = ny(Date.now()).date;
   const days = [];
   for (let i = 0; days.length < 5 && i < 9; i++) {
@@ -880,7 +889,8 @@ async function build5() {
     const w = (/* @__PURE__ */ new Date(d + "T12:00:00Z")).getUTCDay();
     if (w > 0 && w < 6) days.push(d);
   }
-  const { res, errors } = await settle(Object.fromEntries(days.map((d) => [d, getJSON(`https://api.nasdaq.com/api/calendar/earnings?date=${d}`, { headers: { Accept: "application/json, text/plain, */*", Origin: "https://www.nasdaq.com", Referer: "https://www.nasdaq.com/" } })])));
+  const reportedP = earnReported(today).catch(() => []);
+  const { res, errors } = await settle(Object.fromEntries(days.map((d) => [d, getJSON(`https://api.nasdaq.com/api/calendar/earnings?date=${d}`, { ...NQ_HDR, timeout: NQ_EARN_MS })])));
   const out = days.map((d) => {
     const rows = (res[d] && res[d].data && res[d].data.rows || []).map((r) => ({
       symbol: r.symbol,
@@ -893,11 +903,15 @@ async function build5() {
     })).filter((r, i, all) => !(r.symbol === "GOOG" && all.some((x) => x.symbol === "GOOGL")) && !(r.symbol === "BRK.A" && all.some((x) => x.symbol === "BRK.B"))).filter((r) => r.heavy || (r.mcap || 0) >= 2e10).sort((a, b) => b.heavy - a.heavy || (b.mcap || 0) - (a.mcap || 0));
     return { date: d, rows };
   });
-  const reported = await earnReported(today).catch(() => []);
+  const reported = await reportedP;
+  // Nasdaq didn't answer for any day: keep showing the last good list rather than an empty week
+  if (days.every((d) => !res[d])) { if (_earnLast && _earnLast.days[0] && _earnLast.days[0].date === today) return { ..._earnLast, reported: reported.length ? reported : _earnLast.reported, errors, failed: true }; }
   const heavyNext = out.flatMap((d) => d.rows.filter((r) => r.heavy).map((r) => ({ ...r, date: d.date })));
   const lines = heavyNext.length ? heavyNext.slice(0, 4).map((r) => `${r.name.replace(/,? (Inc|Corp|Corporation|Incorporated|Co)\.?$/i, "")} (${r.symbol}) reports ${r.date === today ? "today" : (/* @__PURE__ */ new Date(r.date + "T12:00:00Z")).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })} ${r.when === "after" ? "after the close. The reaction shows up in futures that evening" : r.when === "before" ? "before the open, so it\u2019s part of the morning picture" : ""}.`) : ["None of the index heavyweights report in the next few days."];
   out.forEach((d) => d.rows.forEach((r) => r.weight = giantWeight(r.symbol)));
-  return { days: out, reported, lines, errors, updated: Date.now() };
+  const v = { days: out, reported, lines, errors, updated: Date.now() };
+  if (days.some((d) => res[d])) _earnLast = v; else v.failed = true;
+  return v;
 }
 var giantWeight = (sym) => {
   const g = GIANTS.find((x) => x[0] === sym || sym === "GOOG" && x[0] === "GOOGL");
@@ -940,7 +954,7 @@ async function earnReported(today) {
     const w = (/* @__PURE__ */ new Date(d + "T12:00:00Z")).getUTCDay();
     if (w > 0 && w < 6) days.push(d);
   }
-  const { res } = await settle(Object.fromEntries(days.map((d) => [d, getJSON(`https://api.nasdaq.com/api/calendar/earnings?date=${d}`, NQ_HDR)])));
+  const { res } = await settle(Object.fromEntries(days.map((d) => [d, getJSON(`https://api.nasdaq.com/api/calendar/earnings?date=${d}`, { ...NQ_HDR, timeout: NQ_EARN_MS })])));
   let rows = [];
   days.forEach((d) => (res[d] && res[d].data && res[d].data.rows || []).forEach((r) => {
     const w = when(r.time);

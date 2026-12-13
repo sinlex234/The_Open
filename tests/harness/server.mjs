@@ -15,6 +15,12 @@ http.createServer(async (req, res) => {
       res.writeHead(r.status, { 'Content-Type': r.headers.get('content-type') || 'application/json' }); return res.end(body);
     } catch (e) { res.writeHead(502); return res.end(JSON.stringify({ error: 'live data: ' + e.message })); }
   }
+  // sample developing stories (the sample news is too thin to build any), so the checks see that box on every screen
+  if (url.pathname === '/api/data' && url.searchParams.get('fn') === 'threads') {
+    const titles = ['AI Stocks and Fed Rate Risks', 'Oil Supply Fears Return', 'Bitcoin ETF Flows Slow Down', 'China Tariff Talks Restart', 'Yen Intervention Watch', 'Big Banks Close the Year Strong'];
+    const threads = titles.map((title, i) => ({ id: 'th' + i, title, status: ['hot', 'priced', 'steady'][i % 3], statusTxt: 'Heating up: 3 new headlines in the last 3 hours. Prices are still reacting.', count: 9 - i, latest: { title: 'Could Nvidia earnings reset the whole trade before the Fed meets next week?' }, since: i % 2 ? { mk: 'NQ', change: -120, unit: 'pts' } : null, live: [], items: [] }));
+    res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ threads, updated: Date.now() }));
+  }
   if (url.pathname === '/api/data') {
     const shim = { statusCode: 200, headers: {}, setHeader(k, v) { this.headers[k] = v; }, status(c) { this.statusCode = c; return this; }, send(b) { res.writeHead(this.statusCode, this.headers); res.end(b); } };
     try { await handler(Object.assign(req, { query: Object.fromEntries(url.searchParams) }), shim); } catch (e) { res.writeHead(500); res.end(JSON.stringify({ error: String(e) })); }

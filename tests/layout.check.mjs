@@ -125,6 +125,7 @@ const AUDIT = ({ SCROLLERS }) => {
             if (pBox && prev.tagName !== "SUMMARY" && prev.classList[0] !== el.classList[0] && gap >= -1 && gap < 6 && R.left < P.right && R.right > P.left && !/(inline|table-cell)/.test(ps.display)) out.push(`"${name(el)}" touches the box above it (${Math.round(gap)}px, under .${prev.classList[0] || prev.tagName.toLowerCase()})`);
           }
         });
+        // (close buttons are only the ones whose label starts with Close, Dismiss or Hide: Dec 13, a story titled "...Close..." was skipped and its row read as empty space)
         // Dec 12 (Alex: "Developing stories" had 24px of empty space on top and none below): space inside an outlined box must be even
         document.querySelectorAll("body *").forEach((b) => {
           if (!vis(b) || b.closest(SCROLLERS) || b.closest("[hidden],#toastStack,#boot")) return;
@@ -134,8 +135,8 @@ const AUDIT = ({ SCROLLERS }) => {
           if (!["Top", "Right", "Bottom", "Left"].every(edge) || B.height < 56 || B.width < 120) return;
           let top = Infinity, bot = -Infinity;
           const tw = document.createTreeWalker(b, NodeFilter.SHOW_TEXT); let n;
-          while ((n = tw.nextNode())) { if (!n.textContent.trim() || !vis(n.parentElement) || n.parentElement.closest(".x,[aria-label*=lose],[aria-label*=ismiss],[aria-label*=Hide]")) continue; const rg = document.createRange(); rg.selectNodeContents(n); for (const q of rg.getClientRects()) { if (!q.height) continue; top = Math.min(top, q.top); bot = Math.max(bot, q.bottom); } }
-          b.querySelectorAll("*").forEach((m) => { if (!vis(m) || m.closest(".x,[aria-label*=lose],[aria-label*=ismiss],[aria-label*=Hide]")) return; if (!m.matches("img,svg,canvas,iframe,input,select,textarea,button,.chip,.pill,[class*=btn],[class*=bar],[class*=chart]")) { const ms = getComputedStyle(m), mc = ms.backgroundColor; const framed = ["Top", "Right", "Bottom", "Left"].filter((k) => parseFloat(ms["border" + k + "Width"]) > 0).length >= 3; if (!framed && (mc === "rgba(0, 0, 0, 0)" || mc === s.backgroundColor)) return; } const q = m.getBoundingClientRect(); if (q.height < 2) return; top = Math.min(top, q.top); bot = Math.max(bot, q.bottom); });
+          while ((n = tw.nextNode())) { if (!n.textContent.trim() || !vis(n.parentElement) || n.parentElement.closest(".x,[aria-label^=Close],[aria-label^=Dismiss],[aria-label^=Hide]")) continue; const rg = document.createRange(); rg.selectNodeContents(n); for (const q of rg.getClientRects()) { if (!q.height) continue; top = Math.min(top, q.top); bot = Math.max(bot, q.bottom); } }
+          b.querySelectorAll("*").forEach((m) => { if (!vis(m) || m.closest(".x,[aria-label^=Close],[aria-label^=Dismiss],[aria-label^=Hide]")) return; if (!m.matches("img,svg,canvas,iframe,input,select,textarea,button,.chip,.pill,[class*=btn],[class*=bar],[class*=chart]")) { const ms = getComputedStyle(m), mc = ms.backgroundColor; const framed = ["Top", "Right", "Bottom", "Left"].filter((k) => parseFloat(ms["border" + k + "Width"]) > 0).length >= 3; if (!framed && (mc === "rgba(0, 0, 0, 0)" || mc === s.backgroundColor)) return; } const q = m.getBoundingClientRect(); if (q.height < 2) return; top = Math.min(top, q.top); bot = Math.max(bot, q.bottom); });
           if (!isFinite(top)) return;
           const t = top - B.top, bo = B.bottom - bot;
           if (Math.abs(t - bo) > 14 && Math.max(t, bo) > 22) out.push(`uneven space inside "${name(b)}": ${Math.round(t)}px above the content, ${Math.round(bo)}px below`);
