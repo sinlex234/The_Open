@@ -2788,3 +2788,41 @@ html body .strip{border-bottom:1px solid var(--rule)!important}
 /* an odd story out fills the row instead of leaving an empty half */
 @media (min-width:761px){.th-item:last-child:nth-child(odd){grid-column:1/-1;border-right:0}}
 .bsum-r{row-gap:0.5rem}
+
+/* ---------- Dec 13 motion pass (Alex: smooth and flowing; old page fades out, new one rises in; buttons press in) ---------- */
+:root{--ease-out:cubic-bezier(.22,1,.36,1);--ease-spring:cubic-bezier(.34,1.56,.64,1)}
+/* leaving a page: a short fade before the next one rises in */
+main{transition:opacity .19s ease,transform .19s ease}
+main.pg-out{opacity:0;transform:translateY(-0.25rem);pointer-events:none}
+/* entering: a longer, softer rise with a clearer one-after-another rhythm */
+html.entering main>*,main.pg-in>*,html.entering .front3>div>*,main.pg-in .front3>div>*{animation:enUp .75s var(--ease-out) both}
+main.pg-in>*,main.pg-in .front3>div>*{animation-duration:.6s}
+@keyframes enUp{from{opacity:0;transform:translateY(1.125rem)}to{opacity:1;transform:none}}
+html.entering main>:nth-child(1),main.pg-in>:nth-child(1){animation-delay:.06s}
+html.entering main>:nth-child(2),main.pg-in>:nth-child(2){animation-delay:.12s}
+html.entering main>:nth-child(n+3),main.pg-in>:nth-child(n+3){animation-delay:.18s}
+html.entering .t-left>:nth-child(1),main.pg-in .t-left>:nth-child(1){animation-delay:.16s}
+html.entering .t-left>:nth-child(2),main.pg-in .t-left>:nth-child(2){animation-delay:.26s}
+html.entering .t-left>:nth-child(n+3),main.pg-in .t-left>:nth-child(n+3){animation-delay:.34s}
+html.entering .t-right>:nth-child(1),main.pg-in .t-right>:nth-child(1){animation-delay:.22s}
+html.entering .t-right>:nth-child(2),main.pg-in .t-right>:nth-child(2){animation-delay:.3s}
+html.entering .t-right>:nth-child(n+3),main.pg-in .t-right>:nth-child(n+3){animation-delay:.38s}
+html.entering main>.front3~*,main.pg-in>.front3~*{animation-delay:.42s}
+html.entering main .front3,main.pg-in .front3{animation:none}
+html.entering .mast{animation:enDown .7s var(--ease-out) both}
+html.entering .strip,html.entering .mstatus{animation:enFade .8s .12s ease both}
+html.entering .foot{animation:enFade .8s .5s ease both}
+/* tabs inside a page, content arriving, popups */
+.tabp.on{animation:tabIn .45s var(--ease-out) both}
+@keyframes tabIn{from{opacity:0;transform:translateY(0.5rem)}to{opacity:1;transform:none}}
+.fill-in{animation:fillIn .5s var(--ease-out) both}
+.glide{transition-duration:.38s!important;transition-timing-function:var(--ease-out)!important}
+/* hover colours ease instead of snapping */
+.nav a,.chip,.btn-ghost,.btn-primary,.icon-btn,.ai-btn,.linkbtn,.th-item,.tn-day,.wz-opt,.pill,.more,.acct-btn,.bc,.qcell{transition:background-color .25s ease,border-color .25s ease,color .25s ease,box-shadow .25s ease,opacity .25s ease,scale .45s var(--ease-spring)}
+/* pressing: buttons sink in a little and spring back when let go (scale, so nothing that already moves is disturbed) */
+.chip:active,.btn-ghost:active,.icon-btn:active,.ai-btn:active,.th-item:active{transform:none}
+:is(button,.btn-primary,.btn-ghost,.chip,.nav a,.icon-btn,.ai-btn,.acct-btn,.more,.tn-day,.wz-opt,[role=button],.rx-btn):not(:disabled){transition-property:background-color,border-color,color,box-shadow,opacity,scale;transition-duration:.25s,.25s,.25s,.25s,.25s,.45s;transition-timing-function:ease,ease,ease,ease,ease,var(--ease-spring)}
+:is(button,.btn-primary,.btn-ghost,.chip,.nav a,.icon-btn,.ai-btn,.acct-btn,.more,.tn-day,.wz-opt,[role=button],.rx-btn):not(:disabled):active{scale:.95;transition-duration:.25s,.25s,.25s,.25s,.25s,.1s;transition-timing-function:ease,ease,ease,ease,ease,ease-out}
+/* wide rows and cards sink less, so they don't look like they shrink */
+:is(.th-item,.qcell[role=button],.ff-row>summary,.linkbtn):not(:disabled):active{scale:.985}
+@media (prefers-reduced-motion:reduce){main,main.pg-out{transition:none;transform:none}:is(button,.btn-primary,.btn-ghost,.chip,.nav a,.icon-btn,.ai-btn,.acct-btn,.more,.tn-day,.wz-opt,[role=button],.rx-btn,.th-item):active{scale:none}.tabp.on,.fill-in,html.entering *,main.pg-in>*,main.pg-in .front3>div>*{animation:none!important}}

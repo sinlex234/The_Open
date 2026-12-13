@@ -3570,8 +3570,17 @@ function route(isRefresh = false) {
 }
 function go(path) {
   if (!started) { if (path !== location.pathname) location.assign(path); return; }
-  if (path !== location.pathname) history.pushState(null, '', path);
-  exitFs(); route(); main.focus({ preventScroll: true }); window.scrollTo({ top: 0 });
+  const same = path === location.pathname;
+  if (!same) history.pushState(null, '', path);
+  leavePage(() => { exitFs(); route(); main.focus({ preventScroll: true }); window.scrollTo({ top: 0, behavior: 'instant' }); }, same);
+}
+// Dec 13 (Alex: smooth and flowing): the page on screen fades out first, then the new one rises in
+let leaveT = 0;
+function leavePage(next, same) {
+  clearTimeout(leaveT);
+  if (same || matchMedia('(prefers-reduced-motion: reduce)').matches) { main.classList.remove('pg-out'); next(); return; }
+  main.classList.remove('pg-in'); main.classList.add('pg-out');
+  leaveT = setTimeout(() => { main.classList.remove('pg-out'); next(); }, 190);
 }
 document.addEventListener('click', e => {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -3584,7 +3593,7 @@ document.addEventListener('click', e => {
   e.preventDefault();
   go(url.pathname);
 });
-addEventListener('popstate', () => { if (!started) return; exitFs(); route(); });
+addEventListener('popstate', () => { if (!started) return; leavePage(() => { exitFs(); route(); }); });
 function orderTabs() {
   const nav = $('#tabs'), mk = myMarkets();
   const links = [...nav.querySelectorAll('a')];
@@ -4159,7 +4168,7 @@ function prefetchAll(force) {
 function pageIn() {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   main.classList.remove('pg-in'); void main.offsetWidth; main.classList.add('pg-in');
-  clearTimeout(pageIn.t); pageIn.t = setTimeout(() => main.classList.remove('pg-in'), 1100);
+  clearTimeout(pageIn.t); pageIn.t = setTimeout(() => main.classList.remove('pg-in'), 1300);
 }
 
 // ---------- Feature use counts: how often each interactive piece is used (a count per feature per day, nothing about who) ----------
