@@ -132,6 +132,7 @@ const AUDIT = ({ SCROLLERS }) => {
           const edge = (k) => parseFloat(s["border" + k + "Width"]) > 0 && !/rgba\(0, 0, 0, 0\)/.test(s["border" + k + "Color"]);
           const B = b.getBoundingClientRect();
           if (!["Top", "Right", "Bottom", "Left"].every(edge) || B.height < 56 || B.width < 120) return;
+          if (b.querySelector(".ld")) return; // still loading: its spinner and placeholder lines aren't the content
           let top = Infinity, bot = -Infinity;
           const tw = document.createTreeWalker(b, NodeFilter.SHOW_TEXT); let n;
           while ((n = tw.nextNode())) { if (!n.textContent.trim() || !vis(n.parentElement) || n.parentElement.closest(".x,[aria-label*=lose],[aria-label*=ismiss],[aria-label*=Hide]")) continue; const rg = document.createRange(); rg.selectNodeContents(n); for (const q of rg.getClientRects()) { if (!q.height) continue; top = Math.min(top, q.top); bot = Math.max(bot, q.bottom); } }
@@ -280,7 +281,8 @@ try {
       errs = [];
       await pg.goto(BASE + p); await pg.waitForTimeout(4500);
       // with live data, judge the page only once it has finished loading (real feeds can take 20 s; half-loaded boxes aren't glitches)
-      if (process.env.LIVE_DATA) await pg.waitForFunction(() => !document.getElementById("boot") && !document.querySelector("main .skel"), null, { timeout: 45000 }).catch(() => {});
+      if (process.env.LIVE_DATA) await pg.waitForFunction(() => !document.getElementById("boot") && !document.querySelector("main .skel, main .ld"), null, { timeout: 45000 }).catch(() => {});
+      else await pg.waitForFunction(() => !document.querySelector("main .ld"), null, { timeout: 6000 }).catch(() => {});
       [...new Set(errs)].forEach((e) => problems.push(`${p} on ${name}: script error: ${e}`));
       // LAYOUT_SHOTS=dir saves what each screen actually drew (GitHub keeps them, so Safari's rendering can be looked at)
       if (process.env.LAYOUT_SHOTS) { const t0 = Date.now(); await pg.waitForFunction(() => !document.getElementById("boot"), null, { timeout: 25000 }).catch(() => {}); await pg.waitForTimeout(1500); console.log(`loading screen on ${name} ${p}: gone after about ${((Date.now() - t0 + 4500 - 1500) / 1000).toFixed(1)} s`); }
