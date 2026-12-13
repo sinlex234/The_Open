@@ -639,6 +639,20 @@ async function livePractice() {
     .catch((e) => { oops("fed live practice", e); live = null; practiced = false; });
 }
 
+// ---------- keep the slow feeds warm (Dec 13, Alex) ----------
+// The briefings and earnings took ~19 s for the first visitor after a quiet spell. Asking for them every few minutes keeps
+// the site's servers and their saved news fresh, so visitors get them in about a second. One at a time, so it's gentle.
+const WARM = ["desk", "desk&focus=futures", "desk&focus=stocks", "desk&focus=forex", "desk&focus=crypto", "desk&focus=memes", "desk&focus=options", "earnings", "calendar", "wire", "pulse", "memes"];
+async function warmTick() {
+  const t0 = Date.now(); let slow = 0, bad = 0, worst = 0;
+  for (const q of WARM) {
+    const s = Date.now();
+    try { const r = await fetch(`${SITE}/api/data?fn=${q}`, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(40e3) }); await r.arrayBuffer(); if (!r.ok) bad++; } catch { bad++; }
+    const ms = Date.now() - s; worst = Math.max(worst, ms); if (ms > 8000) slow++;
+  }
+  stats.warm = { at: new Date().toISOString(), ms: Date.now() - t0, worst, slow, bad };
+}
+
 // ---------- loop ----------
 async function beat() {
   await save("open_beat", [{ id: new Date(Math.floor(Date.now() / 6e5) * 6e5).toISOString(), t: new Date().toISOString(), stats: { ...stats, ai: !!AI_KEY, deepgram: !!DG_KEY, liveNow: live ? { id: live.id, lines: live.seq, flags: live.flagged, segs: live.segs || 0, audioMB: +(live.bytes / 1e6).toFixed(1), dgMsgs: live.dgMsgs, ffErr: live.ffErr } : null } }]).catch((e) => log("beat", e.message));
@@ -661,6 +675,7 @@ every(15 * 60e3, "watchdog", watchTick);
 every(5 * 60e3, "summary", summaryTick);
 every(20e3, "tests", testTick);
 every(60e3, "fed live", fedLiveTick);
+every(4 * 60e3, "warm", warmTick);
 every(10 * 60e3, "fed live practice", livePractice);
 botLoop();
 process.on("unhandledRejection", (e) => { oops("unhandled", e); log("unhandled", e && e.message); });
