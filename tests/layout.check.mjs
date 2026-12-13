@@ -282,7 +282,9 @@ try {
       await pg.goto(BASE + p); await pg.waitForTimeout(4500);
       // with live data, judge the page only once it has finished loading (real feeds can take 20 s; half-loaded boxes aren't glitches)
       if (process.env.LIVE_DATA) await pg.waitForFunction(() => !document.getElementById("boot") && !document.querySelector("main .skel, main .ld"), null, { timeout: 45000 }).catch(() => {});
-      else await pg.waitForFunction(() => !document.querySelector("main .ld"), null, { timeout: 6000 }).catch(() => {});
+      else await pg.waitForFunction(() => !document.getElementById("boot") && !document.querySelector("main .ld"), null, { timeout: 25000 }).catch(() => {});
+      // the page rises in for about a second after the loading screen goes
+      await pg.waitForFunction(() => !document.documentElement.classList.contains("entering") && !document.querySelector("main.pg-in"), null, { timeout: 5000 }).catch(() => {});
       [...new Set(errs)].forEach((e) => problems.push(`${p} on ${name}: script error: ${e}`));
       // LAYOUT_SHOTS=dir saves what each screen actually drew (GitHub keeps them, so Safari's rendering can be looked at)
       if (process.env.LAYOUT_SHOTS) { const t0 = Date.now(); await pg.waitForFunction(() => !document.getElementById("boot"), null, { timeout: 25000 }).catch(() => {}); await pg.waitForTimeout(1500); console.log(`loading screen on ${name} ${p}: gone after about ${((Date.now() - t0 + 4500 - 1500) / 1000).toFixed(1)} s`); }
@@ -298,6 +300,7 @@ try {
           label = await pg.evaluate((k) => { const t = [...document.querySelectorAll("main [role=tab]")][k]; if (!t || !t.offsetParent) return null; t.click(); document.querySelectorAll("details").forEach((d) => { d.open = true; }); return (t.innerText || "").trim().slice(0, 30); }, k);
           if (label == null) continue;
           await pg.waitForTimeout(350);
+          await pg.waitForFunction(() => ![...document.querySelectorAll("main .ld")].some((x) => x.offsetParent), null, { timeout: 5000 }).catch(() => {}); // a tab's boxes finish loading first
         }
         // Dec 13: boxes rise in when the site opens or a page changes; measure once they've settled (spinners and tickers loop forever, so they're skipped)
         await pg.evaluate(() => Promise.race([Promise.all(document.getAnimations().filter((a) => { const t = a.effect && a.effect.getComputedTiming(); return t && t.iterations !== Infinity; }).map((a) => a.finished.catch(() => {}))), new Promise((r) => setTimeout(r, 2500))])).catch(() => {});
