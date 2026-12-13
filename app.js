@@ -217,7 +217,8 @@ function setHTML(el, html) {
     const src = n.outerHTML, o = old[i];
     if (o && o._src === src) return;
     n._src = src;
-    if (o) o.replaceWith(n); else el.appendChild(n);
+    // anything the reader opened in it (a "more" fold) stays open
+    if (o) { const was = [...o.querySelectorAll('details')].map(d => d.open), now = [...n.querySelectorAll('details')]; if (was.length === now.length) now.forEach((d, k) => { if (was[k]) d.open = true; }); o.replaceWith(n); } else el.appendChild(n);
   });
   old.slice(fresh.length).forEach(o => o.remove());
   afterDraw(el); return true;
