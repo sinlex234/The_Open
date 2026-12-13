@@ -119,11 +119,13 @@ const aiFail = new Map();
 const aiOffRow = (what, credits) => `<div class="ai-ask-row"><span class="ai-ask-note ai-off"><b>Your ${esc(what)} couldn’t be written right now.</b> ${credits
   ? (plan.admin ? 'Admin: the writing service’s credits have run out. Top up in the Anthropic Console (Plans & Billing), then press Try again.' : 'The writing service is down for the moment.')
   : 'The writing service didn’t answer.'} The ${esc(what)} below is the regular version, and it’s up to date.</span><button type="button" class="btn-ghost ai-go">Try again</button></div>`;
-const aiAskHTML = (what = 'briefing') => {
+const aiAskHTML = (what = 'briefing', from = 'today’s news') => {
   const f = aiFail.get(what);
   if (f && Date.now() - f.t < 15 * 60e3) return `<li class="ai-ask">${aiOffRow(what, f.credits)}</li>`;
-  return `<li class="ai-ask"><div class="ai-ask-row"><button type="button" class="btn-primary ai-go">Write my ${esc(what)}</button><span class="ai-ask-note">Written for your markets and strategy from today’s news. Takes about ${AI_ETA.get(what)} seconds.</span></div></li>`;
+  return `<li class="ai-ask"><div class="ai-ask-row"><button type="button" class="btn-primary ai-go">Write my ${esc(what)}</button><span class="ai-ask-note">Written for your markets and strategy from ${esc(from)}. Takes about ${AI_ETA.get(what)} seconds.</span></div></li>`;
 };
+// Dec 13: a closed market still gets the button; the briefing it writes is from the weekend's headlines
+const WKND_FROM = 'the headlines since the close';
 function bindAiAsk(scope, what, ask, onReady) {
   const box = scope && scope.querySelector('.ai-ask'); if (!box || !ask) return;
   const go = box.querySelector('.ai-go');
@@ -163,7 +165,9 @@ function bindAiAsk(scope, what, ask, onReady) {
   };
 }
 const errBox = (what, m) => `<div class="err" role="alert"><span>Couldn’t load ${esc(what)} (${esc(m)}). It will try again in two minutes.</span><button class="btn-ghost" onclick="location.reload()">Reload now</button></div>`;
-const skel = (n = 4) => Array.from({ length: n }, (_, i) => `<div class="skel" style="width:${92 - i * 13}%"></div>`).join('');
+// Dec 13: a loading box says what it's loading (a spinner, the words and a moving bar), never just grey lines
+const LD_SPIN = '<i class="ld-spin" aria-hidden="true"></i>';
+const skel = (n = 4, label = 'Loading…') => (label ? `<div class="ld" role="status">${LD_SPIN}<span class="ld-t">${esc(label)}</span></div><div class="ld-bar" aria-hidden="true"><i></i></div>` : '') + Array.from({ length: n }, (_, i) => `<div class="skel" style="width:${92 - i * 13}%"></div>`).join('');
 // Something the reader opened or is typing in: an AI read, an explanation, past headlines, a report form
 const busy = el => !!(el && (el.querySelector('.ai-run, .air-box, .repform, .wi-explain:not([hidden]), .rh-box:not([hidden])') || (el.contains(document.activeElement) && document.activeElement.matches('input, textarea, select, [contenteditable]'))));
 // The loading screen waits for the first page's sections (each fill started while it's up)
@@ -191,10 +195,37 @@ async function fill(el, what, promise, render) {
   if (!el) return;
   if (bootFills) { const p = Promise.resolve(promise).then(() => {}, () => {}); bootFills.push(p); p.then(bootTick); }
   const isRefresh = refreshing; // the automatic refresh leaves alone anything the reader has open
-  if (!el.innerHTML.trim()) el.innerHTML = skel();
-  try { const d = await promise; if (el.isConnected && !(isRefresh && busy(el))) el.innerHTML = render(d); }
-  catch (e) { if (el.isConnected && !(isRefresh && busy(el))) el.innerHTML = errBox(what, e.message); }
+  if (!el.innerHTML.trim()) el.innerHTML = skel(el.matches('.page-intro, p, span') ? 1 : 3, el.matches('.page-intro, p, span') ? '' : 'Loading ' + what + '…');
+  const wasLoading = !!el.querySelector(':scope > .ld, :scope > li > .ld, :scope > .skel');
+  try { const d = await promise; if (el.isConnected && !(isRefresh && busy(el))) { setHTML(el, render(d)); if (wasLoading) fadeIn(el); } }
+  catch (e) { if (el.isConnected && !(isRefresh && busy(el))) { el.innerHTML = errBox(what, e.message); el._html = null; } }
 }
+// Dec 13: the 1-minute refresh only touches a box when what it shows has changed, so nothing on screen reloads
+// When it has changed, only the parts that changed are swapped (a story's "4m ago" doesn't redraw the session plan under it).
+function setHTML(el, html) {
+  if (el._html === html && el.innerHTML && ![...el.children].some(c => c._src == null)) return false;
+  const had = el._html != null && el.children.length;
+  el._html = html;
+  const t = document.createElement('template'); t.innerHTML = html;
+  const nodes = [...t.content.childNodes], loose = n => n.nodeType === 3 && n.textContent.trim();
+  if (!had || nodes.some(loose) || [...el.childNodes].some(loose) || [...el.children].some(c => c._src == null)) {
+    el.innerHTML = html; [...el.children].forEach(c => { c._src = c.outerHTML; });
+    afterDraw(el); return true;
+  }
+  const fresh = nodes.filter(n => n.nodeType === 1), old = [...el.children];
+  fresh.forEach((n, i) => {
+    const src = n.outerHTML, o = old[i];
+    if (o && o._src === src) return;
+    n._src = src;
+    // anything the reader opened in it (a "more" fold) stays open
+    if (o) { const was = [...o.querySelectorAll('details')].map(d => d.open), now = [...n.querySelectorAll('details')]; if (was.length === now.length) now.forEach((d, k) => { if (was[k]) d.open = true; }); o.replaceWith(n); } else el.appendChild(n);
+  });
+  old.slice(fresh.length).forEach(o => o.remove());
+  afterDraw(el); return true;
+}
+// boxes inside that fill themselves (session timeline, recaps) are filled right away, from what they showed last time
+function afterDraw(el) { if (el.querySelector('.dp-when[data-tk]:not([data-done])')) fillDayWhen(); }
+function fadeIn(el) { if (matchMedia('(prefers-reduced-motion: reduce)').matches) return; el.classList.remove('fill-in'); void el.offsetWidth; el.classList.add('fill-in'); setTimeout(() => el.classList.remove('fill-in'), 450); }
 const stamp = d => `<p class="stamp">Updated ${fmtTime(d.updated || Date.now())}</p>`;
 // The Scorecard is for admins only (Dec 1): links to it only show for them
 const scLink = (label = 'Scorecard', hash = '') => plan.admin ? ` <a href="/scorecard${hash}">${label}</a>` : '';
@@ -859,7 +890,7 @@ document.addEventListener('click', ev => {
   const box = document.getElementById('rh-' + b.dataset.rh); if (!box) return;
   if (!box.hidden) { box.hidden = true; b.textContent = 'What happened last time'; b.setAttribute('aria-expanded', 'false'); return; }
   box.hidden = false; b.textContent = 'Hide'; b.setAttribute('aria-expanded', 'true');
-  box.innerHTML = skel(2);
+  box.innerHTML = skel(2, 'Finding the last times…');
   api('rhyme?' + new URLSearchParams({ id: b.dataset.rh, h: b.dataset.h, mk: rhymeMks().join(',') }).toString(), 15 * 60e3).then(d => { box.innerHTML = rhymeHTML(d); }).catch(e => { box.innerHTML = errBox('past headlines', e.message); });
 });
 
@@ -878,7 +909,7 @@ function bindExplain(root, items) {
     if (!item || !box) return;
     if (explainOpen.has(id) && !box.hidden) { explainOpen.delete(id); box.hidden = true; b.textContent = 'Explain this'; b.setAttribute('aria-expanded', 'false'); return; }
     explainOpen.add(id); box.hidden = false; b.textContent = 'Hide explanation'; b.setAttribute('aria-expanded', 'true');
-    box.innerHTML = skel(2);
+    box.innerHTML = skel(2, 'Finding the last times…');
     api(explainURL(item), 864e5).then(x => {
       box.innerHTML = `<dl class="xp"><dt>What’s going on</dt><dd>${esc(x.what)}</dd><dt>How it hits markets</dt><dd>${esc(x.why)}</dd><dt>How markets reacted</dt><dd>${esc(x.reaction)}</dd>${x.for_you ? `<dt>For you</dt><dd><mark>${esc(x.for_you)}</mark></dd>` : ''}</dl>${srcHTML(x.sources)}<p class="aifoot">Source: ${esc(item.source || 'unknown')}${x.source === 'ai' ? ' · Written from the headline' + ((x.sources || []).length ? ' and the sources above' : '') + ', numbers fact-checked' : ''} · ${reportBtn(item.title, item.link, 'news')}</p>`;
     }).catch(e => { box.innerHTML = errBox('the explanation', e.message); });
@@ -1091,6 +1122,8 @@ function sessionDay(t = Date.now()) {
 }
 // Overall summary: add up what the stories say for each market. The top story counts most.
 // "Your day": the bias for the reader's own session, and when the move most likely comes
+// boxes filled after the page draws (session timeline, recaps), kept so a refresh redraws them instantly
+const KEEP = new Map();
 const DAY_SESS = { futures: { from: 570, to: 690, label: 'the New York open' }, stocks: { from: 570, to: 690, label: 'the New York open' }, options: { from: 570, to: 690, label: 'the New York open' }, crypto: { from: 570, to: 960, label: 'the US session' }, memes: { from: 570, to: 960, label: 'the US session' }, forex: { from: 480, to: 720, label: 'the London–New York overlap' } };
 const minsTxt = m => { const h = Math.floor(m / 60) % 24, mm = m % 60, ap = h >= 12 ? 'PM' : 'AM'; return `${(h % 12) || 12}${mm ? ':' + String(mm).padStart(2, '0') : ''} ${ap}`; };
 function daySession(market) {
@@ -1123,7 +1156,7 @@ document.addEventListener('click', async e => {
   if (out.classList.contains('air-box')) { out.className = 'dai-out'; out.innerHTML = ''; b.setAttribute('aria-expanded', 'false'); return; }
   out.className = 'dai-out air-box'; b.setAttribute('aria-expanded', 'true');
   if (!signedIn()) { out.innerHTML = upsellHTML('signin'); return; }
-  out.innerHTML = `<div class="air-head">${SPARK}<b>Breakdown</b><span>Reading today’s setup…</span></div>${skel(3)}`;
+  out.innerHTML = `<div class="air-head">${SPARK}<b>Breakdown</b><span class="ld-in">${LD_SPIN}Reading today’s setup…</span></div><div class="ld-bar" aria-hidden="true"><i></i></div>${skel(3, '')}`;
   b.disabled = true;
   try { const x = await postAI('dayai', { q: profileQuery(), market: b.dataset.dayai }); plan.used = x.used; out.innerHTML = dayAIHTML(x); }
   catch (err) { out.innerHTML = upsellHTML(err.why, /switched on/.test(err.message) ? 'Breakdowns aren’t switched on yet.' : err.message); }
@@ -1180,21 +1213,23 @@ function recapInstruments(el) {
 }
 function loadRecap(el, rc, inst) {
   const list = recapInstruments(el), from = +el.dataset.from, to = +el.dataset.to;
-  rc.innerHTML = skel(2);
   const fu = (el.dataset.st || '').split(',').filter(Boolean).map(sid => { const a = followUps(el.dataset.mk, sid); return a.length ? `${sid}:${a.join('.')}` : ''; }).filter(Boolean).join(';');
+  // Dec 13: the recap drawn last time shows at once (no loading box on every refresh); it's redrawn only if it changed
+  const kk = ['rc', inst, from, to, el.dataset.st, fu, el.dataset.mk].join('|'), had = KEEP.get(kk);
+  const put = html => { KEEP.set(kk, html); if (rc._html === html) return; const first = !rc._html; rc.innerHTML = html; rc._html = html; rc.querySelectorAll('[data-rci]').forEach(b => b.onclick = () => loadRecap(el, rc, b.dataset.rci)); if (first && !had) fadeIn(rc); };
+  if (had) put(had); else rc.innerHTML = skel(2, 'Replaying the last session…');
   api('recap?' + new URLSearchParams({ i: inst, from, to, st: el.dataset.st || '', fu }).toString(), 10 * 60e3).then(r => {
-    if (!r.ready) { rc.innerHTML = `<p class="muted small">${esc(r.why || 'No finished session yet.')}</p>`; return; }
+    if (!r.ready) { put(`<p class="muted small">${esc(r.why || 'No finished session yet.')}</p>`); return; }
     const day = r.today ? 'Today’s session' : new Date(r.date + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long' }) + '’s session';
     const tabs = list.length > 1 ? `<div class="chips tight rc-tabs">${list.map(x => `<button type="button" class="chip" data-rci="${esc(x)}" aria-pressed="${x === inst}">${esc(x === 'XAUUSD' ? 'Gold' : x.length === 6 ? x.slice(0, 3) + '/' + x.slice(3) : x)}</button>`).join('')}</div>` : '';
-    rc.innerHTML = `<p class="dp-k">Off market · ${esc(day)} recap</p>${tabs}
+    put(`<p class="dp-k">Off market · ${esc(day)} recap</p>${tabs}
       <p class="rc-v ${r.result === 'right' ? 'up' : r.result === 'wrong' ? 'down' : ''}">${esc(r.verdict)}</p>
       <p class="rc-s">${esc(r.summary.join(' '))}</p>
       <p class="dp-k">Your plan, replayed</p>
       ${r.plans.map(x => `<div class="rc-p ${x.result || ''}"><b>${esc(x.name)}</b>${x.plan ? `<p class="rc-plan"><span>Your plan said:</span> ${esc(x.strategy === 'ict' ? ictWords(x.plan, el.dataset.mk) : x.plan)}</p>` : ''}<p><span class="rc-what">What the rules would have done:</span> ${esc(x.strategy === 'ict' ? ictWords(x.text, el.dataset.mk) : x.text)}</p></div>`).join('')}
       ${r.ai ? `<p class="rc-ai"><span class="pl-ai">Review</span>${esc(r.ai)}</p>` : ''}
-      <p class="dp-tfoot">Each plan is replayed with the same levels it named before the session: entries where the plan says, stops past the extreme plus a buffer, walked forward candle by candle to the plan’s target, its exit rule or the session end. From 5-minute prices that can lag up to 15 minutes. For learning, not a promise about the next session.</p>`;
-    rc.querySelectorAll('[data-rci]').forEach(b => b.onclick = () => loadRecap(el, rc, b.dataset.rci));
-  }).catch(() => { rc.innerHTML = ''; rc.hidden = true; });
+      <p class="dp-tfoot">Each plan is replayed with the same levels it named before the session: entries where the plan says, stops past the extreme plus a buffer, walked forward candle by candle to the plan’s target, its exit rule or the session end. From 5-minute prices that can lag up to 15 minutes. For learning, not a promise about the next session.</p>`);
+  }).catch(() => { if (had) return; rc.innerHTML = ''; rc.hidden = true; });
 }
 setInterval(() => document.querySelectorAll('.dp-when[data-done]').forEach(dpNow), 30e3);
 // Weekend: the last session's recap for each market the reader trades (their own session window)
@@ -1210,6 +1245,8 @@ function fillDayWhen() {
   document.querySelectorAll('.dp-when[data-tk]:not([data-done])').forEach(el => {
     el.dataset.done = '1';
     const from = +el.dataset.from, to = +el.dataset.to, call = el.dataset.call, ict = el.dataset.ict === '1';
+    const kk = ['dw', el.dataset.tk, from, to, call, el.dataset.mk, el.dataset.st].join('|'), had = KEEP.get(kk);
+    if (had) { el.innerHTML = had; el._html = had; dpNow(el); }
     api('timing?m=' + el.dataset.tk, 15 * 60e3).then(t => {
       const inS = (t.slots || []).filter(x => x.start >= from && x.start < to);
       if (!inS.length) return;
@@ -1229,9 +1266,12 @@ function fillDayWhen() {
         const r = ranked.indexOf(x);
         return r <= 1 ? 'Still busy: follow-through or a pullback' : x.typical >= mx * 0.6 ? 'Moving, but less than the open' : 'Usually quiet';
       };
-      el.innerHTML = `<span class="dp-k">When to expect it · your session <b class="dp-state"></b></span>
+      const html = `<span class="dp-k">When to expect it · your session <b class="dp-state"></b></span>
         <ol class="dp-tl">${inS.map(x => `<li class="${x === best ? 'best' : ''}" data-s="${x.start}" data-e="${x.end}"><span class="dp-tt">${minsTxt(x.start)}–${minsTxt(x.end)}${x === best ? '<em class="dp-likely">Most likely</em>' : ''}</span><span class="dp-bar"><i style="width:${Math.round((x.typical || 0) / mx * 100)}%"></i></span><span class="dp-sz">${x.typical ? `~${unit}${num(x.typical, 0)}${u2}` : ''}</span><span class="dp-tx">${esc(label(x))}</span></li>`).join('')}</ol>
         <span class="dp-tfoot">Typical size of each half hour over the last month. Times are New York time.</span><div class="dp-recap" hidden></div>`;
+      KEEP.set(kk, html);
+      if (el._html === html) return;
+      el.innerHTML = html; el._html = html;
       dpNow(el);
     }).catch(() => { const wt = el.querySelector('.dp-wt'); if (wt) wt.textContent = `The first hour of your session, ${minsTxt(from)}–${minsTxt(from + 60)} ET, is usually the most active.`; });
   });
@@ -1314,12 +1354,27 @@ function marketBriefing(id, focus, label, opts = {}) {
   const shut = !showWeekendNews() && marketShut(focus);
   const nextP = `<div class="tab-links"><a class="more" href="/calendar">Full calendar</a></div><div id="${id}Next"></div>`;
   if (shut) {
-    const brief = `<section class="mbrief t-news"><div class="sec-row"><h2 class="sec">Briefing for ${esc(label)}</h2></div>${closedHTML(shut, `The ${label} market`)}</section>`;
+    const brief = `<section class="mbrief t-news"><div class="sec-row"><h2 class="sec">Briefing for ${esc(label)}</h2></div><ol class="bfeed" id="${id}"><li class="closed-li">${closedHTML(shut, `The ${label} market`)}</li></ol></section>`;
     return { closed: true, brief, next: nextP, play: '', html: brief + `<section class="mbrief"><div id="${id}Next"></div></section>`,
-      // the shared version (loaded before the site opened) shows at once; a paid reader's AI version swaps in when ready
-      load: () => { const { first } = twoStep('desk?' + profileQuery() + '&focus=' + focus, 5 * 60e3); fill(id + 'Next', 'what’s next', first, nextHTML); bindWeekend(); } };
+      // the shared version (loaded before the site opened) shows at once; the written one only when the reader presses the button
+      load: () => {
+        const { first, ask: ask1 } = twoStep('desk?' + profileQuery() + '&focus=' + focus, 5 * 60e3);
+        const ask = ask1 && opts.alsoAsk ? () => { try { opts.alsoAsk(); } catch {} return ask1(); } : ask1;
+        fill(id + 'Next', 'what’s next', first, nextHTML); bindWeekend();
+        const box = document.getElementById(id), path = 'desk?' + profileQuery() + '&focus=' + focus;
+        // a briefing the reader had written in the last 30 minutes shows instead of the closed note
+        if (box && !box.querySelector('.bnote') && isPaid() && aiReady(path)) { aiReady(path).then(async d => { const c = await api('calls', 5 * 60e3).catch(() => null); if (box.isConnected) box.innerHTML = briefingHTML(d, { rec: c }); }); return; }
+        if (box && ask && !box.querySelector('.ai-ask, .ai-run, .bnote')) {
+          box.insertAdjacentHTML('afterbegin', aiAskHTML('briefing', WKND_FROM));
+          bindAiAsk(box, 'briefing', ask, async d => {
+            const c = await api('calls', 5 * 60e3).catch(() => null);
+            box.innerHTML = briefingHTML(d, { rec: c });
+            const nx = document.getElementById(id + 'Next'); if (nx) nx.innerHTML = nextHTML(d);
+          });
+        }
+      } };
   }
-  const brief = `<section class="mbrief t-news"><div class="sec-row"><h2 class="sec">Briefing for ${esc(label)}</h2><a href="/news">All news</a></div><ol class="bfeed" id="${id}">${'<li>' + skel(3) + '</li>'}</ol></section>`;
+  const brief = `<section class="mbrief t-news"><div class="sec-row"><h2 class="sec">Briefing for ${esc(label)}</h2><a href="/news">All news</a></div><ol class="bfeed" id="${id}">${'<li>' + skel(3, 'Loading the briefing…') + '</li>'}</ol></section>`;
   const play = `<div class="tab-links"><button class="linkbtn" type="button" data-edit>Change strategies</button></div><div id="${id}Play"></div>`;
   return { closed: false, brief, next: nextP, play, html: brief,
     load: () => {
@@ -1354,7 +1409,7 @@ function bindTabSets() {
 }
 const nowHTML = (sessKey, pulseKey) => `<div class="now t-now">
     <section class="now-sec" id="sessBlock"><div class="sec-row"><h2 class="sec">${sessKey ? 'Session' : 'Your sessions'}</h2><span class="faint small">${esc(tzAbbr())}</span></div><div id="sessions" class="ssc-list"${sessKey ? ` data-keys="${sessKey}"` : ''}></div><div class="cu" id="comingUp" hidden></div></section>
-    <section class="now-sec pulse" id="pulseBlock"><div class="sec-row"><h2 class="sec">Live read</h2><span class="pl-timer" id="pulseNext" aria-live="off">…</span></div><div id="pulse"${pulseKey ? ` data-keys="${pulseKey}"` : ''}>${skel(2)}</div></section>
+    <section class="now-sec pulse" id="pulseBlock"><div class="sec-row"><h2 class="sec">Live read</h2><span class="pl-timer" id="pulseNext" aria-live="off">…</span></div><div id="pulse"${pulseKey ? ` data-keys="${pulseKey}"` : ''}>${skel(2, 'Reading the markets…')}</div></section>
   </div>`;
 function shellHTML({ left, chartId, sessKey, pulseKey, right = '', noChart = false }) {
   return `<div class="front3${noChart ? ' front3-news' : ''}">
@@ -1742,13 +1797,13 @@ PAGES.today = () => {
     <div class="ls-soon" id="liveSoon" hidden></div>
     <div class="front3">
       <div class="t-left">
-        <section class="briefing t-news"><div class="sec-row"><h2 class="sec">Briefing for ${esc(sessionDay().long)}</h2><a href="/news">All news</a></div><ol class="bfeed" id="bfeed">${'<li>' + skel(3) + '</li>'}</ol></section>
+        <section class="briefing t-news"><div class="sec-row"><h2 class="sec">Briefing for ${esc(sessionDay().long)}</h2><a href="/news">All news</a></div><ol class="bfeed" id="bfeed">${'<li>' + skel(3, 'Loading today’s briefing…') + '</li>'}</ol></section>
       </div>
       <div class="t-right">
         <section class="hero-chart t-chart"><div class="chart-h"><h2 class="sec">Live chart</h2><div class="chips tight" id="todayChartPick"></div></div><div id="todayChart" class="tvbox"></div></section>
         <div class="now t-now">
           <section class="now-sec" id="sessBlock"><div class="sec-row"><h2 class="sec">Your sessions</h2><span class="faint small">${esc(tzAbbr())}</span></div><div id="sessions" class="ssc-list"></div><div class="cu" id="comingUp" hidden></div></section>
-          <section class="now-sec pulse" id="pulseBlock"><div class="sec-row"><h2 class="sec">Live read</h2><span class="pl-timer" id="pulseNext" aria-live="off">…</span></div><div id="pulse">${skel(2)}</div></section>
+          <section class="now-sec pulse" id="pulseBlock"><div class="sec-row"><h2 class="sec">Live read</h2><span class="pl-timer" id="pulseNext" aria-live="off">…</span></div><div id="pulse">${skel(2, 'Reading the markets…')}</div></section>
         </div>
         <section class="tn tn-today t-expect" id="todayExpect" hidden></section>
         <section class="t-prices card" id="myPrices"></section>
@@ -1773,11 +1828,25 @@ PAGES.today = () => {
   // Paid readers see the shared briefing; their AI-written one is written only when they press the button
   const { first: firstDeskP, ask: askDesk } = twoStep('desk?' + profileQuery(), 5 * 60e3);
   const wireP = api('wire?section=all', 60e3);
-  const shut = !showWeekendNews() && allShut(myMarkets());
+  const shut = !showWeekendNews() && !(isPaid() && aiReady('desk?' + profileQuery())) && allShut(myMarkets());
   main.querySelectorAll('.wknd-hide').forEach(x => x.classList.toggle('wk-off', !!shut));
   bindTabs();
   if (shut) {
-    const bf = $('#bfeed'); if (bf) { bf.innerHTML = `<li class="closed-li">${closedHTML(shut, myMarkets().length > 1 ? 'Every market you trade' : `The ${SHUT_NAME[myMarkets()[0]] || ''} market`)}</li>${weekendRecapHTML()}`; bindWeekend(); fillWeekendRecap(); }
+    const bf = $('#bfeed');
+    // drawn once; the 1-minute refresh leaves it alone unless something in it changed (the countdown ticks by itself)
+    const wk = weekendRecapHTML(), ask = askDesk ? aiAskHTML('briefing', WKND_FROM) : '', key = shut + '|' + wk + '|' + ask;
+    if (bf && !(refreshing && busy(bf)) && (bf._wk !== key || !bf.querySelector('.closed-li'))) {
+      bf.innerHTML = `${ask}<li class="closed-li">${closedHTML(shut, myMarkets().length > 1 ? 'Every market you trade' : `The ${SHUT_NAME[myMarkets()[0]] || ''} market`)}</li>${wk}`;
+      bf._wk = key; bf._html = null; bindWeekend(); fillWeekendRecap();
+      bindAiAsk(bf, 'briefing', askDesk, async d => {
+        const c = await api('calls', 5 * 60e3).catch(() => null);
+        try { sessionStorage.setItem('weekendNews', '1'); } catch {}
+        bf._wk = null; bf.innerHTML = briefingHTML(d, { rec: c, fresh: sinceStart(d) });
+        const ol = $('#outlook'); if (ol) ol.innerHTML = nextHTML(d);
+        const tp = $('#todayPlay'); if (tp) tp.innerHTML = playbookHTML(d);
+        main.querySelectorAll('.wknd-hide').forEach(x => x.classList.remove('wk-off'));
+      });
+    }
     const oh = $('#outlookH'); if (oh) oh.textContent = 'What’s coming when it reopens';
     const ti = $('#todayIntro'); if (ti && !isLearning()) ti.textContent = 'Your markets are closed for the weekend. Here’s what’s coming when they reopen.';
   }
@@ -2314,7 +2383,8 @@ PAGES.futures = () => {
       ['prices', 'Prices', '<div id="futQuotes"></div>'],
       ['levels', 'Levels', lv || recapBlock('futRecap') ? `${lv ? '<div id="futLevels"></div>' : ''}${recapBlock('futRecap')}` : ''],
       ['movers', 'Movers and calendar', '<div class="grid2"><section><h2 class="sec">What’s driving the indexes</h2><div id="futGiants"></div></section><section><h2 class="sec">US news this week</h2><div id="futCal"></div></section></div>'],
-      ['news', 'More news', '<div class="tab-links"><a class="more" href="/news">All news</a></div><ul class="slist" id="futNews"></ul>']]) })}`, fb.closed ? 'closed' : 'open')) {
+      ['news', 'More news', '<div class="tab-links"><a class="more" href="/news">All news</a></div><ul class="slist" id="futNews"></ul>']]) })}
+    <section class="th-strip th-below" id="thStrip" data-mk="NQ" hidden></section>`, fb.closed ? 'closed' : 'open')) {
     const mine = myAssets().filter(a => a.tv && !a.ccy && a.chain === undefined && !/^(BTC|ETH|SOL|XRP|BNB|DOGE|alts)$/.test(a.id));
     chartPicker('futChart', 'futChartPick', [...mine.map(a => ({ id: shortName(a), tv: a.tv })), { id: 'S&P 500', tv: 'OANDA:SPX500USD' }, { id: 'Nasdaq 100', tv: 'OANDA:NAS100USD' }, { id: 'Dow', tv: 'OANDA:US30USD' }, { id: 'Russell 2000', tv: 'OANDA:US2000USD' }]);
   }
@@ -3061,10 +3131,16 @@ function mountChatFab() {
 }
 // AI read on the whole News section, or on all the developing stories, plus a chat about them
 const STAGE_TXT = { 'just starting': 'Just starting', building: 'Building', peaking: 'At its peak', fading: 'Fading', over: 'Mostly over' };
+const thByTitle = t => { const n = String(t || '').toLowerCase().trim(); return (TH.list || []).find(x => x.title.toLowerCase().trim() === n) || (TH.list || []).find(x => n && (x.title.toLowerCase().includes(n) || n.includes(x.title.toLowerCase()))) || null; };
 function sectionAIHTML(x) {
   const items = x.kind === 'news'
-    ? (x.top || []).map(t => `<li><b>${esc(t.headline)}</b><span>${esc(t.why)}</span></li>`).join('')
-    : (x.stories || []).map(t => `<li><b>${esc(t.title)}${t.stage ? ` <small class="faint">· ${esc(STAGE_TXT[t.stage] || t.stage)}</small>` : ''}</b><span>${esc(t.why)}</span></li>`).join('');
+    ? (x.top || []).map(t => `<li>${t.link ? `<a class="sai-st" href="${esc(safeUrl(t.link))}" target="_blank" rel="noopener">${esc(t.headline)}</a>` : `<b>${esc(t.headline)}</b>`}${t.source ? `<small class="sai-src">${esc(t.source)}</small>` : ''}<span>${esc(t.why)}</span></li>`).join('')
+    : (x.stories || []).map(t => { const th = thByTitle(t.title), lt = th && th.latest, stage = t.stage ? STAGE_TXT[t.stage] || t.stage : '';
+      // Dec 13: the story is the link (its latest article); the outlet sits under it
+      const head = lt && lt.link ? `<a class="sai-st" href="${esc(safeUrl(lt.link))}" target="_blank" rel="noopener">${esc(t.title)}</a>` : th ? `<button type="button" class="sai-st" data-th="${esc(th.id)}">${esc(t.title)}</button>` : `<b>${esc(t.title)}</b>`;
+      const under = [lt && (lt.linkSource || lt.source) ? esc(lt.linkSource || lt.source) : '', stage ? esc(stage) : ''].filter(Boolean).join(' · ');
+      const src = under || th ? `<small class="sai-src">${under}${th && lt && lt.link ? `${under ? ' · ' : ''}<button type="button" class="linkbtn" data-th="${esc(th.id)}">Full story</button>` : ''}</small>` : '';
+      return `<li>${head}${src}<span>${esc(t.why)}</span></li>`; }).join('');
   return `<div class="air-head">${SPARK}<b>Breakdown</b><span>${x.tier === 'admin' ? 'Admin' : `${x.used} of ${x.limit} used today`}</span></div>
     ${x.summary ? `<p class="sai-now">${esc(x.summary)}</p>` : ''}
     ${items ? `<p class="hist-cap">${x.kind === 'news' ? 'What matters most' : 'The stories'}</p><ul class="sec-ai-l">${items}</ul>` : ''}
@@ -3079,7 +3155,7 @@ document.addEventListener('click', async e => {
   if (out.classList.contains('air-box')) { out.className = 'sec-ai-out'; out.innerHTML = ''; b.setAttribute('aria-expanded', 'false'); return; }
   out.className = 'sec-ai-out air-box'; b.setAttribute('aria-expanded', 'true');
   if (!signedIn()) { out.innerHTML = upsellHTML('signin'); return; }
-  out.innerHTML = `<div class="air-head">${SPARK}<b>Breakdown</b><span>Reading ${b.dataset.secai === 'news' ? 'today’s news' : 'the stories'}…</span></div>${skel(3)}`;
+  out.innerHTML = `<div class="air-head">${SPARK}<b>Breakdown</b><span class="ld-in">${LD_SPIN}Reading ${b.dataset.secai === 'news' ? 'today’s news' : 'the stories'}…</span></div><div class="ld-bar" aria-hidden="true"><i></i></div>${skel(3, '')}`;
   b.disabled = true;
   try { const x = await postAI('sectionai', { kind: b.dataset.secai, q: profileQuery() }); if (x.tier !== 'admin') plan.used = x.used; out.innerHTML = sectionAIHTML(x); }
   catch (err) { out.innerHTML = upsellHTML(err.why, err.message); }
@@ -3090,7 +3166,8 @@ function srcHTML(list) {
   const l = (list || []).filter(x => x && /^https?:\/\//.test(x.url)).slice(0, 4);
   if (!l.length) return '';
   const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
-  return `<p class="air-src">Sources: ${l.map(x => `<a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener" title="${esc(x.title || '')}">${esc(host(x.url))}</a>`).join(' · ')}</p>`;
+  // Dec 13: each source is its story: the headline is the link, the outlet sits under it
+  return `<p class="hist-cap air-src-h">Sources</p><ul class="air-srcs">${l.map(x => `<li><a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener">${esc(x.title || host(x.url))}</a><small>${esc(host(x.url))}</small></li>`).join('')}</ul>`;
 }
 function airResultHTML(x, headline) {
   const rows = x.reads.map(r => `<div class="air-r"><span class="pill ${r.dir === 'up' ? 'up' : r.dir === 'down' ? 'down' : ''}"><b>${esc(r.label)}</b> ${DIR_TXT[r.dir] || '↕ No direction'}${r.dir === 'up' || r.dir === 'down' ? riskTag(r.conf === 'high' ? 'low' : 'high') : ''}</span><p>${esc(r.why)}</p></div>`).join('');
@@ -3106,7 +3183,7 @@ document.addEventListener('click', async e => {
     if (box) { box.remove(); b.setAttribute('aria-expanded', 'false'); return; }
     box = document.createElement('div'); box.className = 'air-box'; host.after(box); b.setAttribute('aria-expanded', 'true');
     if (!signedIn()) { box.innerHTML = upsellHTML('signin'); return; }
-    box.innerHTML = `<div class="air-head">${SPARK}<b>Breakdown</b><span>Reading the story…</span></div>${skel(2)}`;
+    box.innerHTML = `<div class="air-head">${SPARK}<b>Breakdown</b><span class="ld-in">${LD_SPIN}Reading the story…</span></div><div class="ld-bar" aria-hidden="true"><i></i></div>${skel(2, '')}`;
     try { const x = await postAI('airead', { headline: b.dataset.air, markets: airMarkets() }); plan.used = x.used; box.innerHTML = airResultHTML(x, b.dataset.air); }
     catch (err) { box.innerHTML = upsellHTML(err.why, err.message); }
     return;
@@ -3115,7 +3192,7 @@ document.addEventListener('click', async e => {
   if (d) {
     const dbox = d.closest('.air-box').querySelector('.air-deepbox'); if (!dbox) return;
     if (!dbox.hidden) { dbox.hidden = true; return; }
-    dbox.hidden = false; dbox.innerHTML = skel(3);
+    dbox.hidden = false; dbox.innerHTML = skel(3, 'Writing the deep dive…');
     try {
       const x = await postAI('aideep', { headline: d.dataset.deep, markets: airMarkets(), p: (profileQuery().match(/(?:^|&)p=([^&]*)/) || [])[1] ? decodeURIComponent(profileQuery().match(/(?:^|&)p=([^&]*)/)[1]) : '' });
       dbox.innerHTML = `<dl class="air-dl">${x.what ? `<dt>What’s going on</dt><dd>${esc(x.what)}</dd>` : ''}<dt>If it plays out bullish</dt><dd>${esc(x.bull)}</dd><dt>If it plays out bearish</dt><dd>${esc(x.bear)}</dd><dt>What would change the read</dt><dd>${esc(x.flip)}</dd>${x.watch.length ? `<dt>Watch next</dt><dd><ul>${x.watch.map(w => `<li>${esc(w)}</li>`).join('')}</ul></dd>` : ''}${x.fit ? `<dt>For your strategies</dt><dd>${esc(x.fit)}</dd>` : ''}</dl>${srcHTML(x.sources)}`;
@@ -3493,8 +3570,17 @@ function route(isRefresh = false) {
 }
 function go(path) {
   if (!started) { if (path !== location.pathname) location.assign(path); return; }
-  if (path !== location.pathname) history.pushState(null, '', path);
-  exitFs(); route(); main.focus({ preventScroll: true }); window.scrollTo({ top: 0 });
+  const same = path === location.pathname;
+  if (!same) history.pushState(null, '', path);
+  leavePage(() => { exitFs(); route(); main.focus({ preventScroll: true }); window.scrollTo({ top: 0, behavior: 'instant' }); }, same);
+}
+// Dec 13 (Alex: smooth and flowing): the page on screen fades out first, then the new one rises in
+let leaveT = 0;
+function leavePage(next, same) {
+  clearTimeout(leaveT);
+  if (same || matchMedia('(prefers-reduced-motion: reduce)').matches) { main.classList.remove('pg-out'); next(); return; }
+  main.classList.remove('pg-in'); main.classList.add('pg-out');
+  leaveT = setTimeout(() => { main.classList.remove('pg-out'); next(); }, 190);
 }
 document.addEventListener('click', e => {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -3507,7 +3593,7 @@ document.addEventListener('click', e => {
   e.preventDefault();
   go(url.pathname);
 });
-addEventListener('popstate', () => { if (!started) return; exitFs(); route(); });
+addEventListener('popstate', () => { if (!started) return; leavePage(() => { exitFs(); route(); }); });
 function orderTabs() {
   const nav = $('#tabs'), mk = myMarkets();
   const links = [...nav.querySelectorAll('a')];
@@ -3853,16 +3939,20 @@ async function loadThreads() {
 }
 function renderThreadStrip() {
   const el = $('#thStrip'); if (!el) return;
-  const list = TH.list.slice(0, shownPage === 'news' ? 8 : 6);
+  // Dec 13: a section page shows only the stories that move its market (Stocks & futures: the ones tracked on NQ)
+  const pool = el.dataset.mk ? TH.list.filter(t => t.mk === el.dataset.mk) : TH.list;
+  const list = pool.slice(0, shownPage === 'news' ? 8 : 6);
   if (!list.length) { el.hidden = true; return; }
   const open = el.querySelector('.sec-ai-out.air-box');
-  el.innerHTML = `<div class="sec-row th-head"><h2 class="sec">Developing stories</h2><button type="button" class="ai-btn sm" data-secai="stories" aria-expanded="false">${SPARK}<span>Breakdown<span class="th-ai-x"> of all of them</span></span></button></div>
+  const html = `<div class="sec-row th-head"><h2 class="sec">Developing stories</h2><button type="button" class="ai-btn sm" data-secai="stories" aria-expanded="false">${SPARK}<span>Breakdown<span class="th-ai-x"> of all of them</span></span></button></div>
     <div class="sec-ai-out"></div>
     <div class="th-list">${list.map(t => `<button type="button" class="th-item ${esc(t.status)}" data-th="${esc(t.id)}" aria-label="Open the story: ${esc(t.title)}">
       <i class="th-dot" aria-hidden="true"></i>
       <span class="th-main"><b>${esc(t.title)}${thFollowing(t.id) ? ' ★' : ''}</b><span class="th-l">${esc(t.latest.title)}</span></span>
       <span class="th-side"><span class="th-st">${esc(t.statusTxt.split('. ')[0].replace(/^Heating up: /, '').replace(/ new headlines? in the last 3 hours/, ' new in 3h'))}</span>${t.since ? `<span class="th-mv ${t.since.change > 0 ? 'up' : t.since.change < 0 ? 'down' : ''}">${esc(thMoveTxt(t.since).replace(/ since this round began/, ''))}</span>` : ''}</span>
       <span class="th-go" aria-hidden="true">›</span></button>`).join('')}</div>`;
+  if (el._html === html && !el.hidden) return;
+  el.innerHTML = html; el._html = html;
   if (open) el.querySelector('.sec-ai-out').replaceWith(open);
   el.hidden = false;
 }
@@ -3880,7 +3970,7 @@ async function openThread(id) {
   let o = $('#thModal');
   if (!o) { o = document.createElement('div'); o.id = 'thModal'; o.className = 'lsr'; document.body.appendChild(o); }
   o.hidden = false; document.body.classList.add('room-open');
-  o.innerHTML = `<div class="lsr-in th-box" role="dialog" aria-modal="true" aria-label="Story thread"><div class="lsr-top"><p class="lsr-k"><span class="ls-dot"></span>Developing story</p><button type="button" class="lsr-x th-x" aria-label="Close">×</button></div><div id="thBody">${skel(4)}</div></div>`;
+  o.innerHTML = `<div class="lsr-in th-box" role="dialog" aria-modal="true" aria-label="Story thread"><div class="lsr-top"><p class="lsr-k"><span class="ls-dot"></span>Developing story</p><button type="button" class="lsr-x th-x" aria-label="Close">×</button></div><div id="thBody">${skel(4, 'Loading the story…')}</div></div>`;
   const close = () => { o.hidden = true; o.innerHTML = ''; document.body.classList.remove('room-open'); };
   o.querySelector('.th-x').onclick = close; o.onclick = ev => { if (ev.target === o) close(); };
   try {
@@ -3898,7 +3988,7 @@ async function openThread(id) {
       <ol class="th-tl">${d.items.map((x, ii) => `<li id="tht${ii}"><span class="th-when">${new Date(x.t).toLocaleDateString('en-US', { timeZone: TZ, month: 'short', day: 'numeric' })}<small>${fmtTime(x.t)}</small></span><span class="th-it">${x.link ? `<a href="${esc(safeUrl(x.link))}" target="_blank" rel="noopener">${esc(x.title)}</a>` : esc(x.title)}<small>${esc(x.source || '')}</small></span><span class="th-mv ${x.next ? (x.next.way === 'up' ? 'up' : x.next.way === 'down' ? 'down' : '') : ''}">${x.next ? esc(rhymeMove(x.next.move, x.next.unit)) : x.closed ? '<small class="faint">Market closed</small>' : ''}</span></li>`).join('')}</ol>
       <p class="rh-foot">Grouped automatically from the headlines the site has saved. The number on the right is how ${esc(d.name)} moved in the hour after each headline (none when the market was closed). Follow a story to get an alert when a new headline lands.</p>`;
     const ab = $('#thAiBtn'); if (ab) ab.onclick = async () => {
-      const out = $('#thAiOut'); ab.disabled = true; out.innerHTML = skel(2);
+      const out = $('#thAiOut'); ab.disabled = true; out.innerHTML = skel(2, 'Reading the story…');
       try { const x = await postAI('threadai', { id, markets: airMarkets() }); plan.used = x.used; x.id = id; out.innerHTML = x.v === 2 ? storyAIHTML(x, d.title) : airResultHTML(x, d.title); ab.hidden = true; }
       catch (e) { out.innerHTML = upsellHTML(e.why, /switched on/.test(e.message) ? 'Breakdowns aren’t switched on yet. The story read above is from the site’s rules.' : e.message); }
       ab.disabled = false;
@@ -3927,8 +4017,12 @@ function storyAIHTML(x, title) {
 }
 function thLeanHTML(d) {
   const L = d.lean || {}, mks = [...new Set([d.mk, ...rhymeMks()])].slice(0, 2);
-  const rows = mks.map(k => { const x = L[k]; if (!x) return ''; const nm = RH_NAME[k];
-    const head = x.dir === 'up' ? `${nm}: headlines point higher` : x.dir === 'down' ? `${nm}: headlines point lower` : `${nm}: headlines are mixed`;
+  const rows = mks.map(k => { let x = L[k]; if (!x) return ''; const nm = RH_NAME[k];
+    // Dec 13: one direction, never "mixed"; a market the headlines don't point either way isn't listed
+    const dir = x.dir === 'up' || x.dir === 'down' ? x.dir : x.up > x.down ? 'up' : x.down > x.up ? 'down' : null;
+    if (!dir) return '';
+    x = { ...x, dir };
+    const head = dir === 'up' ? `${nm}: headlines point higher` : `${nm}: headlines point lower`;
     const rest = x.n - x.up - x.down;
     return `<div class="th-lean-r"><span class="pill ${x.dir || ''}"><b>${esc(head)}</b></span><span class="br">Of the last ${x.n} headlines, ${x.up} point to ${esc(nm)} going up, ${x.down} to it going down${rest > 0 ? `, and ${rest} don’t point either way` : ''}.</span></div>`; }).join('');
   return rows ? `<div class="th-lean"><p class="hist-cap">What the headlines say</p>${rows}<p class="rh-foot">The site’s headline reader counts which way each headline points, newest counting most. For the full picture, tap Breakdown.</p></div>` : '';
@@ -4074,6 +4168,7 @@ function prefetchAll(force) {
 function pageIn() {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   main.classList.remove('pg-in'); void main.offsetWidth; main.classList.add('pg-in');
+  clearTimeout(pageIn.t); pageIn.t = setTimeout(() => main.classList.remove('pg-in'), 1300);
 }
 
 // ---------- Feature use counts: how often each interactive piece is used (a count per feature per day, nothing about who) ----------
@@ -4099,7 +4194,7 @@ async function pxOpen(b) {
   if (!pxPop) { pxPop = document.createElement('div'); pxPop.className = 'px-pop'; pxPop.setAttribute('role', 'dialog'); pxPop.setAttribute('aria-label', 'Price since the story broke'); document.body.append(pxPop); }
   pxFor = b; b.setAttribute('aria-expanded', 'true'); track('since-chart');
   const k = b.dataset.rk, t = +b.dataset.rt;
-  pxPop.innerHTML = `<p class="px-h">Price since the story broke</p>${skel(2)}`; pxPop.hidden = false; pxPlace(b);
+  pxPop.innerHTML = `<p class="px-h">Price since the story broke</p>${skel(2, 'Loading the price path…')}`; pxPop.hidden = false; pxPlace(b);
   let d;
   try { d = await api(`since?k=${encodeURIComponent(k)}&t=${t}`, 60e3, { ahead: true }); } catch { d = null; }
   if (pxFor !== b) return;
@@ -4199,8 +4294,8 @@ async function openReplay(title, usualMins, from) {
     rpEl.addEventListener('pointerleave', () => rpHi(null), true);
   }
   rpMk = rpDefaultMk(); rpData = null;
-  rpEl.querySelector('.rp-h').textContent = 'Loading past reports…'; rpEl.querySelector('.rp-sub').textContent = title;
-  rpEl.querySelector('.rp-body').innerHTML = skel(4);
+  rpEl.querySelector('.rp-h').textContent = title; rpEl.querySelector('.rp-sub').textContent = 'How markets moved the last times it came out';
+  rpEl.querySelector('.rp-body').innerHTML = skel(4, 'Loading past reports…');
   rpEl.hidden = false; document.body.classList.add('room-open'); rpEl.querySelector('.rp-x').focus();
   try { rpData = await api(`replay?title=${encodeURIComponent(title)}&c=USD${usualMins ? '&m=' + usualMins : ''}`, 30 * 60e3, { ahead: true }); } catch { rpData = null; }
   if (rpEl.hidden) return;

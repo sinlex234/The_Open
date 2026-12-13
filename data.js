@@ -4107,7 +4107,7 @@ async function buildThreads() {
     const title = names[ti];
     const id = th.keys[0];
     return { id, title, kicker: th.label, theme: th.theme, mk, count: m.length, first: first.t, last: last.t, status, statusTxt, since, live: m.filter((h) => h.live).map((h) => h.id).slice(0, 40), score: recent24 * 2 + recent3h * 3 + m.length * 0.3 - (now - last.t) / 36e5 * 0.05,
-      latest: { title: last.title, source: last.source, t: last.t }, start: { title: first.title, source: first.source, t: first.t } };
+      latest: { title: last.title, source: last.source, t: last.t, link: (m.find((h) => h.link) || {}).link || null, linkSource: (m.find((h) => h.link) || {}).source || null }, start: { title: first.title, source: first.source, t: first.t } };
   }).filter((t) => now - t.last < 4 * 864e5).sort((a, b) => b.score - a.score).slice(0, 8);
   return { threads: out, pool: pool.length, updated: now };
 }
@@ -4665,7 +4665,9 @@ Cover the 4 stories that matter most for the reader's markets.`;
   const out = { kind, summary: clean(res && res.summary, 380), watch: (Array.isArray(res && res.watch) ? res.watch : []).map((x) => clean(x, 180)).filter(Boolean).slice(0, 3) };
   if (kind === "news") {
     const real = new Set((facts.latest_headlines || []).map((h) => h.headline));
-    out.top = (Array.isArray(res && res.top) ? res.top : []).filter((x) => x && real.has(x.headline)).map((x) => ({ headline: x.headline, why: clean(x.why, 220) })).filter((x) => x.why).slice(0, 3);
+    // Dec 13: each headline comes back with its link and outlet, so the story itself is what the reader taps
+    const wire = await memo("w8all", 6e4, () => build8("all")).catch(() => null), byT = new Map((wire && wire.items || []).map((h) => [h.title, h]));
+    out.top = (Array.isArray(res && res.top) ? res.top : []).filter((x) => x && real.has(x.headline)).map((x) => { const h = byT.get(x.headline) || (facts.latest_headlines || []).find((y) => y.headline === x.headline) || {}; return { headline: x.headline, why: clean(x.why, 220), link: h.link || null, source: h.source || null }; }).filter((x) => x.why).slice(0, 3);
     out.ignore = clean(res && res.ignore, 220);
   } else {
     const real = new Set((facts.developing_stories || []).map((t) => t.title));

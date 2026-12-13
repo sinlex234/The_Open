@@ -17,25 +17,42 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/dist/umd/supabase.js"></script>
 <script>try{var t=JSON.parse(localStorage.getItem('open:theme'));if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
-/* Loading screen: shown until the page's first sections have loaded (app.js), never longer than 12 seconds */
-.boot{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:var(--bg,#09090b);color:var(--ink,#f4f4f5);transition:opacity .3s ease}
+/* Loading screen (Dec 13): the mark draws itself in, the name rises under it, then the bar fills and the page opens.
+   Shown until the page's first sections have loaded (app.js); never shorter than the drawing, never longer than 20 seconds */
+.boot{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:var(--bg,#09090b);color:var(--ink,#f4f4f5);transition:opacity .6s cubic-bezier(.22,1,.36,1)}
 .boot.out{opacity:0;pointer-events:none}
-.boot-in{display:flex;flex-direction:column;align-items:center;gap:1.25rem;width:min(16rem,80vw)}
-.boot-mark{display:flex;align-items:center;gap:.625rem;font:600 1.375rem/1 var(--sans,system-ui,sans-serif);letter-spacing:-.02em}
-.boot-mark::before{content:"";width:1.5rem;height:1.5rem;border-radius:.4375rem;background:currentColor;-webkit-mask:radial-gradient(circle at 50% 50%,transparent .375rem,#000 .4063rem);mask:radial-gradient(circle at 50% 50%,transparent .375rem,#000 .4063rem)}
-.boot-bar{width:100%;height:2px;border-radius:2px;background:var(--rule-2,#2a2a31);overflow:hidden}
-.boot-bar i{display:block;height:100%;background:var(--acc,#5b8cff);transform-origin:left;transform:scaleX(.06);transition:transform .45s ease}
+.boot::before{content:"";position:absolute;width:24rem;height:24rem;border-radius:50%;background:radial-gradient(circle,rgba(91,140,255,.11),transparent 65%);opacity:0;animation:bootFade 1.2s .3s ease both,bootGlow 3.2s 1.5s ease-in-out infinite;pointer-events:none}
+@keyframes bootGlow{50%{transform:scale(1.1);opacity:.65}}
+.boot-in{position:relative;display:flex;flex-direction:column;align-items:center;gap:1.125rem;width:min(16rem,80vw);transition:transform .6s cubic-bezier(.22,1,.36,1),opacity .45s ease}
+.boot.out .boot-in{transform:scale(1.04);opacity:0}
+.boot-logo{width:3.5rem;height:3.5rem;overflow:visible}
+.boot-logo .ln{fill:none;stroke:var(--ink,#f4f4f5);stroke-width:2.2;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1}
+.boot-logo .sq{animation:bootDraw .95s cubic-bezier(.65,0,.35,1) .1s forwards,bootFadeOut .4s 1.05s ease forwards}
+.boot-logo .ci{stroke:var(--acc,#5b8cff);animation:bootDraw .8s cubic-bezier(.65,0,.35,1) .45s forwards,bootFadeOut .4s 1.1s ease forwards}
+.boot-logo .fl{fill:var(--ink,#f4f4f5);opacity:0;transform-origin:32px 32px;animation:bootFill .55s cubic-bezier(.22,1,.36,1) 1s forwards}
+@keyframes bootDraw{to{stroke-dashoffset:0}}
+@keyframes bootFadeOut{to{opacity:0}}
+@keyframes bootFill{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}
+.boot-name{margin:0;font:600 1.375rem/1 var(--sans,system-ui,sans-serif);letter-spacing:-.02em;animation:bootRise .7s cubic-bezier(.22,1,.36,1) .8s both}
+@keyframes bootRise{from{opacity:0;transform:translateY(.5rem)}to{opacity:1;transform:none}}
+@keyframes bootFade{from{opacity:0}to{opacity:1}}
+.boot-bar,.boot-msg{animation:bootFade .6s ease 1.15s both}
+.boot-bar{position:relative;width:100%;height:3px;border-radius:3px;background:var(--rule-2,#2a2a31);overflow:hidden;margin-top:.375rem}
+.boot-bar i{display:block;height:100%;border-radius:3px;background:var(--acc,#5b8cff);box-shadow:0 0 12px rgba(91,140,255,.6);transform-origin:left;transform:scaleX(.06);transition:transform .6s cubic-bezier(.22,1,.36,1)}
+.boot-bar::after{content:"";position:absolute;top:0;bottom:0;left:-30%;width:30%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.35),transparent);animation:bootSheen 1.4s ease-in-out infinite}
+@keyframes bootSheen{to{left:100%}}
 .boot-msg{margin:0;font:400 .8125rem/1.4 var(--sans,system-ui,sans-serif);color:var(--ink-3,#71717a);min-height:1.2em;text-align:center}
-@media (prefers-reduced-motion:reduce){.boot,.boot-bar i{transition:none}}
+@media (prefers-reduced-motion:reduce){.boot,.boot-in,.boot-bar i{transition:none}.boot::before,.boot-bar::after,.boot-name,.boot-bar,.boot-msg,.boot-logo *{animation:none!important}.boot-logo .ln{display:none}.boot-logo .fl{opacity:1}}
 </style>
 </head>
 <body>
-<div class="boot" id="boot" role="status" aria-live="polite"><div class="boot-in"><span class="boot-mark">The Open One</span><div class="boot-bar"><i id="bootBar"></i></div><p class="boot-msg" id="bootMsg">Loading today’s markets</p></div></div>
+<div class="boot" id="boot" role="status" aria-live="polite"><div class="boot-in"><svg class="boot-logo" viewBox="0 0 64 64" aria-hidden="true"><path class="ln sq" pathLength="1" d="M18 1h28a17 17 0 0 1 17 17v28a17 17 0 0 1-17 17H18A17 17 0 0 1 1 46V18A17 17 0 0 1 18 1z"/><circle class="ln ci" pathLength="1" cx="32" cy="32" r="16" transform="rotate(-90 32 32)"/><path class="fl" fill-rule="evenodd" d="M18 0h28a18 18 0 0 1 18 18v28a18 18 0 0 1-18 18H18A18 18 0 0 1 0 46V18A18 18 0 0 1 18 0zM32 15a17 17 0 1 0 0 34a17 17 0 1 0 0-34z"/></svg><p class="boot-name">The Open One</p><div class="boot-bar"><i id="bootBar"></i></div><p class="boot-msg" id="bootMsg">Loading today’s markets</p></div></div>
 <script>(function(){var b=document.getElementById('boot'),i=document.getElementById('bootBar'),m=document.getElementById('bootMsg'),done=false,msgs=['Loading today’s markets','Pulling the latest headlines','Reading what moved overnight','Almost there'],k=0;
 var spin=setInterval(function(){if(k<msgs.length-1)m.textContent=msgs[++k]},2600);
 window.bootProgress=function(p){if(!done)i.style.transform='scaleX('+Math.max(.06,Math.min(1,p))+')'};
 window.bootStep=function(t){if(!done){clearInterval(spin);m.textContent=t}};
-window.bootDone=function(){if(done)return;done=true;clearInterval(spin);i.style.transform='scaleX(1)';setTimeout(function(){b.classList.add('out');setTimeout(function(){b.remove()},350)},150)};
+var t0=Date.now(),MIN=matchMedia('(prefers-reduced-motion: reduce)').matches?0:1700;
+window.bootDone=function(){if(done)return;done=true;clearInterval(spin);i.style.transform='scaleX(1)';setTimeout(function(){var h=document.documentElement;h.classList.add('entering');b.classList.add('out');setTimeout(function(){b.remove()},650);setTimeout(function(){h.classList.remove('entering')},1900)},Math.max(260,MIN-(Date.now()-t0)))};
 setTimeout(window.bootDone,20000)})();</script>
 <a class="skip" href="#main">Skip to content</a>
 <header class="mast">

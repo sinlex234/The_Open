@@ -2726,3 +2726,105 @@ html body .tn :is(li,.tx-ev):last-child{padding-bottom:0!important;border-bottom
   .th-item .th-side{grid-column:2;grid-row:2;display:flex;flex-direction:row;flex-wrap:wrap;align-items:baseline;justify-content:flex-start;gap:0.75rem;text-align:left}
   .th-item .th-go{grid-column:3;grid-row:1/span 2}
 }
+
+/* ---------- Dec 13: loading says what it's loading; smooth entrance ---------- */
+.ld{display:flex;align-items:center;gap:0.5rem;margin:0.125rem 0 0.625rem;font-size:0.8125rem;line-height:1.4;color:var(--ink-2)}
+.ld-t{min-width:0}
+.ld-spin{flex:none;display:inline-block;width:0.875rem;height:0.875rem;border-radius:50%;border:2px solid var(--acc-bg);border-top-color:var(--acc);border-right-color:var(--acc);animation:ldSpin .7s linear infinite}
+.ld-in{display:inline-flex;align-items:center;gap:0.4375rem}
+.ld-bar{position:relative;height:2px;border-radius:2px;background:var(--panel-3);overflow:hidden;margin:0 0 0.875rem}
+.ld-bar i{position:absolute;top:0;bottom:0;left:-45%;width:45%;border-radius:2px;background:linear-gradient(90deg,transparent,var(--acc),transparent);animation:ldBar 1.15s cubic-bezier(.45,0,.25,1) infinite}
+.ld-bar+.skel{margin-top:0}
+@keyframes ldSpin{to{transform:rotate(360deg)}}
+@keyframes ldBar{to{left:100%}}
+/* the spinner keeps turning (slowly) for readers who ask for less motion, so it never looks stuck */
+@media (prefers-reduced-motion:reduce){.ld-spin{animation:ldSpin 1.6s linear infinite!important}.ld-bar i{animation:none!important;left:0;width:100%;opacity:.5}}
+
+/* content fades in when it replaces its loading box */
+.fill-in{animation:fillIn .38s cubic-bezier(.2,.7,.2,1) both}
+@keyframes fillIn{from{opacity:0}to{opacity:1}}
+
+/* first open: the header settles in, then the page's boxes rise in one after another */
+@keyframes enDown{from{opacity:0;transform:translateY(-0.5rem)}to{opacity:1;transform:none}}
+@keyframes enUp{from{opacity:0;transform:translateY(0.875rem) scale(.995)}to{opacity:1;transform:none}}
+@keyframes enFade{from{opacity:0}to{opacity:1}}
+html.entering .mast{animation:enDown .55s cubic-bezier(.2,.7,.2,1) both}
+html.entering .strip,html.entering .mstatus{animation:enFade .6s .1s ease both}
+/* the same rise when switching pages (shorter) */
+main.pg-in{animation:none}
+html.entering main>*,main.pg-in>*{animation:enUp .6s cubic-bezier(.2,.7,.2,1) both}
+main.pg-in>*{animation-duration:.42s}
+html.entering main>:nth-child(1),main.pg-in>:nth-child(1){animation-delay:.12s}
+html.entering main>:nth-child(2),main.pg-in>:nth-child(2){animation-delay:.18s}
+html.entering main>:nth-child(n+3),main.pg-in>:nth-child(n+3){animation-delay:.24s}
+html.entering main .front3,main.pg-in .front3{animation:none}
+html.entering .front3>div>*,main.pg-in .front3>div>*{animation:enUp .6s cubic-bezier(.2,.7,.2,1) both}
+main.pg-in .front3>div>*{animation-duration:.42s}
+html.entering .t-left>:nth-child(1),main.pg-in .t-left>:nth-child(1){animation-delay:.2s}
+html.entering .t-left>:nth-child(2),main.pg-in .t-left>:nth-child(2){animation-delay:.3s}
+html.entering .t-left>:nth-child(n+3),main.pg-in .t-left>:nth-child(n+3){animation-delay:.38s}
+html.entering .t-right>:nth-child(1),main.pg-in .t-right>:nth-child(1){animation-delay:.26s}
+html.entering .t-right>:nth-child(2),main.pg-in .t-right>:nth-child(2){animation-delay:.34s}
+html.entering .t-right>:nth-child(n+3),main.pg-in .t-right>:nth-child(n+3){animation-delay:.42s}
+html.entering main>.front3~*,main.pg-in>.front3~*{animation-delay:.46s}
+html.entering .foot{animation:enFade .6s .5s ease both}
+@media (prefers-reduced-motion:reduce){html.entering *,main.pg-in>*,main.pg-in .front3>div>*,.fill-in{animation:none!important}}
+
+/* the line under the price ticker, like the one above it */
+html body .strip{border-bottom:1px solid var(--rule)!important}
+
+/* Breakdowns: the story is the link, the outlet under it */
+.sec-ai-l .sai-st{align-self:flex-start;font:600 0.875rem/1.4 var(--sans);color:var(--ink);text-decoration:none;background:none;border:0;padding:0;text-align:left;cursor:pointer}
+.sec-ai-l .sai-st:hover{color:var(--acc-2);text-decoration:underline;text-underline-offset:0.1875rem}
+.sec-ai-l .sai-src{font-size:0.75rem;color:var(--ink-3);display:flex;flex-wrap:wrap;align-items:baseline;gap:0 0.25rem}
+.sec-ai-l .sai-src .linkbtn{font-size:0.75rem;padding:0;min-height:0}
+.sec-ai-l li>span{margin-top:0.125rem}
+.air-src-h{margin-top:0.75rem!important}
+.air-srcs{list-style:none;margin:0.25rem 0 0;padding:0;display:flex;flex-direction:column;gap:0.5rem}
+.air-srcs li{display:flex;flex-direction:column;gap:0.0625rem;min-width:0}
+.air-srcs a{font:500 0.8125rem/1.4 var(--sans);color:var(--ink);text-decoration:none;overflow-wrap:anywhere}
+.air-srcs a:hover{color:var(--acc-2);text-decoration:underline;text-underline-offset:0.1875rem}
+.air-srcs small{font-size:0.75rem;color:var(--ink-3)}
+/* an odd story out fills the row instead of leaving an empty half */
+@media (min-width:761px){.th-item:last-child:nth-child(odd){grid-column:1/-1;border-right:0}}
+.bsum-r{row-gap:0.5rem}
+
+/* ---------- Dec 13 motion pass (Alex: smooth and flowing; old page fades out, new one rises in; buttons press in) ---------- */
+:root{--ease-out:cubic-bezier(.22,1,.36,1);--ease-spring:cubic-bezier(.34,1.56,.64,1)}
+/* leaving a page: a short fade before the next one rises in */
+main{transition:opacity .19s ease,transform .19s ease}
+main.pg-out{opacity:0;transform:translateY(-0.25rem);pointer-events:none}
+/* entering: a longer, softer rise with a clearer one-after-another rhythm */
+html.entering main>*,main.pg-in>*,html.entering .front3>div>*,main.pg-in .front3>div>*{animation:enUp .75s var(--ease-out) both}
+main.pg-in>*,main.pg-in .front3>div>*{animation-duration:.6s}
+@keyframes enUp{from{opacity:0;transform:translateY(1.125rem)}to{opacity:1;transform:none}}
+html.entering main>:nth-child(1),main.pg-in>:nth-child(1){animation-delay:.06s}
+html.entering main>:nth-child(2),main.pg-in>:nth-child(2){animation-delay:.12s}
+html.entering main>:nth-child(n+3),main.pg-in>:nth-child(n+3){animation-delay:.18s}
+html.entering .t-left>:nth-child(1),main.pg-in .t-left>:nth-child(1){animation-delay:.16s}
+html.entering .t-left>:nth-child(2),main.pg-in .t-left>:nth-child(2){animation-delay:.26s}
+html.entering .t-left>:nth-child(n+3),main.pg-in .t-left>:nth-child(n+3){animation-delay:.34s}
+html.entering .t-right>:nth-child(1),main.pg-in .t-right>:nth-child(1){animation-delay:.22s}
+html.entering .t-right>:nth-child(2),main.pg-in .t-right>:nth-child(2){animation-delay:.3s}
+html.entering .t-right>:nth-child(n+3),main.pg-in .t-right>:nth-child(n+3){animation-delay:.38s}
+html.entering main>.front3~*,main.pg-in>.front3~*{animation-delay:.42s}
+html.entering main .front3,main.pg-in .front3{animation:none}
+html.entering .mast{animation:enDown .7s var(--ease-out) both}
+html.entering .strip,html.entering .mstatus{animation:enFade .8s .12s ease both}
+html.entering .foot{animation:enFade .8s .5s ease both}
+/* tabs inside a page, content arriving, popups */
+.tabp.on{animation:tabIn .45s var(--ease-out) both}
+@keyframes tabIn{from{opacity:0;transform:translateY(0.5rem)}to{opacity:1;transform:none}}
+.fill-in{animation:fillIn .5s var(--ease-out) both}
+.glide{transition-duration:.38s!important;transition-timing-function:var(--ease-out)!important}
+/* hover colours ease instead of snapping */
+.nav a,.chip,.btn-ghost,.btn-primary,.icon-btn,.ai-btn,.linkbtn,.th-item,.tn-day,.wz-opt,.pill,.more,.acct-btn,.bc,.qcell{transition:background-color .25s ease,border-color .25s ease,color .25s ease,box-shadow .25s ease,opacity .25s ease,scale .45s var(--ease-spring)}
+/* pressing: buttons sink in a little and spring back when let go (scale, so nothing that already moves is disturbed) */
+.chip:active,.btn-ghost:active,.icon-btn:active,.ai-btn:active,.th-item:active{transform:none}
+:is(button,.btn-primary,.btn-ghost,.chip,.nav a,.icon-btn,.ai-btn,.acct-btn,.more,.tn-day,.wz-opt,[role=button],.rx-btn):not(:disabled){transition-property:background-color,border-color,color,box-shadow,opacity,scale;transition-duration:.25s,.25s,.25s,.25s,.25s,.45s;transition-timing-function:ease,ease,ease,ease,ease,var(--ease-spring)}
+:is(button,.btn-primary,.btn-ghost,.chip,.nav a,.icon-btn,.ai-btn,.acct-btn,.more,.tn-day,.wz-opt,[role=button],.rx-btn):not(:disabled):active{scale:.95;transition-duration:.25s,.25s,.25s,.25s,.25s,.1s;transition-timing-function:ease,ease,ease,ease,ease,ease-out}
+/* wide rows and cards sink less, so they don't look like they shrink */
+:is(.th-item,.qcell[role=button],.ff-row>summary,.linkbtn):not(:disabled):active{scale:.985}
+@media (prefers-reduced-motion:reduce){main,main.pg-out{transition:none;transform:none}:is(button,.btn-primary,.btn-ghost,.chip,.nav a,.icon-btn,.ai-btn,.acct-btn,.more,.tn-day,.wz-opt,[role=button],.rx-btn,.th-item):active{scale:none}.tabp.on,.fill-in,html.entering *,main.pg-in>*,main.pg-in .front3>div>*{animation:none!important}}
+/* phones: the surprise tag sits on its own line under the event name, so bigger text never pushes it out of the column */
+@media (max-width:760px){.ff-e .smt-chip{display:table;margin:0.25rem 0 0.5rem;max-width:100%}}

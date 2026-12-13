@@ -77,7 +77,7 @@ const AUDIT = ({ SCROLLERS }) => {
         });
         // boxes that hide content sideways without showing they scroll
         document.querySelectorAll("body *").forEach((el) => {
-          if (!vis(el) || el.matches(SCROLLERS) || el.closest(SCROLLERS)) return;
+          if (!vis(el) || el.matches(SCROLLERS) || el.closest(SCROLLERS) || el.closest(".boot, .ld-bar")) return; // loading bars slide inside their track on purpose
           const cs = getComputedStyle(el);
           if (!/(hidden|clip|auto|scroll)/.test(cs.overflowX) || cs.textOverflow === "ellipsis" || /line-clamp|-webkit-box/.test(cs.display + cs.webkitLineClamp)) return;
           if (el.scrollWidth > el.clientWidth + 2 && el.children.length) out.push(`content clipped sideways in "${name(el)}" (${el.scrollWidth}px in a ${el.clientWidth}px box)`);
@@ -89,7 +89,7 @@ const AUDIT = ({ SCROLLERS }) => {
         document.querySelectorAll("main *").forEach((box) => {
           if (!vis(box) || inScroller(box)) return;
           const cs = getComputedStyle(box);
-          const kids = [...box.children].filter((c) => flow(c) && c.tagName !== "SCRIPT" && c.tagName !== "STYLE");
+          const kids = [...box.children].filter((c) => flow(c) && c.tagName !== "SCRIPT" && c.tagName !== "STYLE" && !c.matches(".ld-spin")); // a turning spinner's corners aren't content
           if (/(grid|flex)/.test(cs.display) && kids.length > 1 && kids.length < 80) {
             for (let a = 0; a < kids.length; a++) for (let b = a + 1; b < kids.length; b++) {
               const A = r2(kids[a]), B = r2(kids[b]);
@@ -133,6 +133,7 @@ const AUDIT = ({ SCROLLERS }) => {
           const edge = (k) => parseFloat(s["border" + k + "Width"]) > 0 && !/rgba\(0, 0, 0, 0\)/.test(s["border" + k + "Color"]);
           const B = b.getBoundingClientRect();
           if (!["Top", "Right", "Bottom", "Left"].every(edge) || B.height < 56 || B.width < 120) return;
+          if (b.querySelector(".ld")) return; // still loading: its spinner and placeholder lines aren't the content
           let top = Infinity, bot = -Infinity;
           const tw = document.createTreeWalker(b, NodeFilter.SHOW_TEXT); let n;
           while ((n = tw.nextNode())) { if (!n.textContent.trim() || !vis(n.parentElement) || n.parentElement.closest(".x,[aria-label^=Close],[aria-label^=Dismiss],[aria-label^=Hide]")) continue; const rg = document.createRange(); rg.selectNodeContents(n); for (const q of rg.getClientRects()) { if (!q.height) continue; top = Math.min(top, q.top); bot = Math.max(bot, q.bottom); } }
@@ -281,7 +282,10 @@ try {
       errs = [];
       await pg.goto(BASE + p); await pg.waitForTimeout(4500);
       // with live data, judge the page only once it has finished loading (real feeds can take 20 s; half-loaded boxes aren't glitches)
-      if (process.env.LIVE_DATA) await pg.waitForFunction(() => !document.getElementById("boot") && !document.querySelector("main .skel"), null, { timeout: 45000 }).catch(() => {});
+      if (process.env.LIVE_DATA) await pg.waitForFunction(() => !document.getElementById("boot") && !document.querySelector("main .skel, main .ld"), null, { timeout: 45000 }).catch(() => {});
+      else await pg.waitForFunction(() => !document.getElementById("boot") && !document.querySelector("main .ld"), null, { timeout: 25000 }).catch(() => {});
+      // the page rises in for about a second after the loading screen goes
+      await pg.waitForFunction(() => !document.documentElement.classList.contains("entering") && !document.querySelector("main.pg-in"), null, { timeout: 5000 }).catch(() => {});
       [...new Set(errs)].forEach((e) => problems.push(`${p} on ${name}: script error: ${e}`));
       // LAYOUT_SHOTS=dir saves what each screen actually drew (GitHub keeps them, so Safari's rendering can be looked at)
       if (process.env.LAYOUT_SHOTS) { const t0 = Date.now(); await pg.waitForFunction(() => !document.getElementById("boot"), null, { timeout: 25000 }).catch(() => {}); await pg.waitForTimeout(1500); console.log(`loading screen on ${name} ${p}: gone after about ${((Date.now() - t0 + 4500 - 1500) / 1000).toFixed(1)} s`); }
@@ -297,7 +301,10 @@ try {
           label = await pg.evaluate((k) => { const t = [...document.querySelectorAll("main [role=tab]")][k]; if (!t || !t.offsetParent) return null; t.click(); document.querySelectorAll("details").forEach((d) => { d.open = true; }); return (t.innerText || "").trim().slice(0, 30); }, k);
           if (label == null) continue;
           await pg.waitForTimeout(350);
+          await pg.waitForFunction(() => ![...document.querySelectorAll("main .ld")].some((x) => x.offsetParent), null, { timeout: 5000 }).catch(() => {}); // a tab's boxes finish loading first
         }
+        // Dec 13: boxes rise in when the site opens or a page changes; measure once they've settled (spinners and tickers loop forever, so they're skipped)
+        await pg.evaluate(() => Promise.race([Promise.all(document.getAnimations().filter((a) => { const t = a.effect && a.effect.getComputedTiming(); return t && t.iterations !== Infinity; }).map((a) => a.finished.catch(() => {}))), new Promise((r) => setTimeout(r, 2500))])).catch(() => {});
         const found = process.env.ONLY_GAPS ? [] : await pg.evaluate(AUDIT, { SCROLLERS });
         if (w >= 1024) found.push(...await pg.evaluate(GAPS));
         found.forEach((f) => problems.push(`${p} on ${name}${label ? ` (tab "${label}")` : ""}: ${f}`));
