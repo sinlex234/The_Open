@@ -4105,7 +4105,9 @@ function markScrollers(root = document) {
     upd();
   });
   // keep the current page's menu item in view on small screens
-  const on = document.querySelector('.nav [aria-current="page"], .nav .on'); if (on && on.scrollIntoView && window.innerWidth < 700) { const nav = on.closest('.nav'); if (nav) nav.scrollLeft = Math.max(0, on.offsetLeft - nav.clientWidth / 2 + on.offsetWidth / 2); }
+  // Dec 13 (Alex couldn't scroll the menu to the end on his phone): only when the page changes, never on the page's own
+  // updates (prices tick every second, which kept snapping the menu back to the current page)
+  const on = document.querySelector('.nav [aria-current="page"], .nav .on'); if (on && window.innerWidth < 700) { const nav = on.closest('.nav'), key = on.getAttribute('href') || on.textContent; if (nav && nav.dataset.centered !== key) { nav.dataset.centered = key; nav.scrollLeft = Math.max(0, on.offsetLeft - nav.clientWidth / 2 + on.offsetWidth / 2); } }
 }
 addEventListener('resize', () => markScrollers());
 new MutationObserver(() => { clearTimeout(markScrollers.t); markScrollers.t = setTimeout(markScrollers, 150); }).observe(document.documentElement, { childList: true, subtree: true });
