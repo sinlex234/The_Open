@@ -142,7 +142,7 @@ const AUDIT = ({ SCROLLERS }) => {
         });
         // a small button's label is one style (Dec 12: "AI read" bold next to a lighter "on all of them")
         document.querySelectorAll("button, .btn-ghost, .btn-primary, .ai-btn, .chip").forEach((b) => {
-          if (!vis(b) || b.getBoundingClientRect().height > 48) return;
+          if (!vis(b) || b.getBoundingClientRect().height > 48 || b.getBoundingClientRect().width > 320) return; // (wide bars like "2 sudden moves · latest: NQ" bold their key words on purpose)
           const st = new Set(); const tw = document.createTreeWalker(b, NodeFilter.SHOW_TEXT); let n;
           while ((n = tw.nextNode())) { if (!n.textContent.trim()) continue; const pe = n.parentElement; if (!vis(pe) || pe.closest(".risk,.pill,.badge,kbd,.cnt,.count,.nr-chip")) continue; const c = getComputedStyle(pe); st.add(c.fontWeight + " " + c.fontSize); }
           if (st.size > 1) out.push(`button "${name(b)}" mixes text styles (${[...st].join(" / ")})`);
@@ -279,6 +279,8 @@ try {
     for (const p of PAGES) {
       errs = [];
       await pg.goto(BASE + p); await pg.waitForTimeout(4500);
+      // with live data, judge the page only once it has finished loading (real feeds can take 20 s; half-loaded boxes aren't glitches)
+      if (process.env.LIVE_DATA) await pg.waitForFunction(() => !document.getElementById("boot") && !document.querySelector("main .skel"), null, { timeout: 45000 }).catch(() => {});
       [...new Set(errs)].forEach((e) => problems.push(`${p} on ${name}: script error: ${e}`));
       // LAYOUT_SHOTS=dir saves what each screen actually drew (GitHub keeps them, so Safari's rendering can be looked at)
       if (process.env.LAYOUT_SHOTS) { const t0 = Date.now(); await pg.waitForFunction(() => !document.getElementById("boot"), null, { timeout: 25000 }).catch(() => {}); await pg.waitForTimeout(1500); console.log(`loading screen on ${name} ${p}: gone after about ${((Date.now() - t0 + 4500 - 1500) / 1000).toFixed(1)} s`); }
