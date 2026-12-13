@@ -299,6 +299,8 @@ try {
           if (label == null) continue;
           await pg.waitForTimeout(350);
         }
+        // Dec 13: boxes rise in when the site opens or a page changes; measure once they've settled (spinners and tickers loop forever, so they're skipped)
+        await pg.evaluate(() => Promise.race([Promise.all(document.getAnimations().filter((a) => { const t = a.effect && a.effect.getComputedTiming(); return t && t.iterations !== Infinity; }).map((a) => a.finished.catch(() => {}))), new Promise((r) => setTimeout(r, 2500))])).catch(() => {});
         const found = process.env.ONLY_GAPS ? [] : await pg.evaluate(AUDIT, { SCROLLERS });
         if (w >= 1024) found.push(...await pg.evaluate(GAPS));
         found.forEach((f) => problems.push(`${p} on ${name}${label ? ` (tab "${label}")` : ""}: ${f}`));
