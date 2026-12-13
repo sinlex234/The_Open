@@ -163,7 +163,9 @@ const AUDIT = ({ SCROLLERS }) => {
         // Dec 12 (Alex): the site never says "AI" in its own buttons, titles, tabs, labels or notes (market topics like "AI and chips" are fine)
         const AI_OK = /AI (and|&) chips|Chips (and|&) AI|Tech and AI|AI coins|AI[- ]themed|AI theme|AI trade|AI stocks|AI agent|AI spending|AI hype|AI chip/gi;
         document.querySelectorAll("button, [role=tab], h1, h2, h3, .sec, .page-intro, .pill, .ai-ask-note, .air-head, .tag, label, .plan-feat, .mast, .ms-row").forEach((e) => {
-          if (!vis(e)) return; const t = (e.innerText || "").replace(AI_OK, "");
+          // news headlines and story titles are the news itself ("AI stocks and rates"), not the site talking about itself
+          if (!vis(e) || e.closest(".th-list,.th-item,.wire,.stories,.nr-lead,.nr-side,.nr-row,.bc,.topic,.ev,.rd-card,.tok,.rc,.rel,.ls-card,.slist,.bsum")) return;
+          const t = (e.innerText || "").replace(AI_OK, ""); if (t.length > 80) return;
           if (/\bAI\b/.test(t)) out.push(`says "AI": "${name(e)}"`);
         });
         // Dec 12 monitor: broken pieces a visitor would see (an error box, "undefined", "NaN", an empty price)

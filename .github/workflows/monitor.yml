@@ -8,8 +8,6 @@ on:
   schedule:
     - cron: "23 * * * *"
   workflow_dispatch:
-  push:
-    branches: [no-ai]  # TEMP: one trial run before publishing; removed when merged
 permissions:
   contents: read
   issues: write

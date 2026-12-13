@@ -5,7 +5,7 @@ const SITE = (process.env.SITE || "https://the-open-one.vercel.app").replace(/\/
 const PAGES = ["/", "/news", "/markets", "/heatmaps", "/futures", "/forex", "/crypto", "/memecoins", "/options", "/calendar", "/glossary"];
 const FEEDS = [
   ["desk", "the Today briefing"], ["desk&focus=futures", "the Futures briefing"], ["desk&focus=crypto", "the Crypto briefing"],
-  ["wire", "the News feed"], ["markets&section=futures", "Futures prices"], ["markets&section=crypto", "Crypto prices"],
+  ["wire", "the News feed"], ["markets&section=futures", "Futures prices"], ["markets&section=forex", "Forex prices"], ["markets&section=options", "Options data"],
   ["world", "World markets"], ["calendar", "the calendar"], ["earnings", "earnings"], ["pulse", "the Live read"],
   ["memes", "memecoins"], ["movers", "movers"], ["timing", "session timing"], ["fedlive", "the Fed live room"],
 ];
