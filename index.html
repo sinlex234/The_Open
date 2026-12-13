@@ -18,15 +18,23 @@
 <script>try{var t=JSON.parse(localStorage.getItem('open:theme'));if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
 /* Loading screen: shown until the page's first sections have loaded (app.js), never longer than 12 seconds */
-.boot{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:var(--bg,#09090b);color:var(--ink,#f4f4f5);transition:opacity .3s ease}
+.boot{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:var(--bg,#09090b);color:var(--ink,#f4f4f5);transition:opacity .5s cubic-bezier(.4,0,.2,1)}
 .boot.out{opacity:0;pointer-events:none}
+.boot-in{transition:transform .5s cubic-bezier(.4,0,.2,1),opacity .35s ease}
+.boot.out .boot-in{transform:translateY(-0.5rem) scale(.97);opacity:0}
+.boot::before{content:"";position:absolute;width:22rem;height:22rem;border-radius:50%;background:radial-gradient(circle,rgba(91,140,255,.10),transparent 65%);animation:bootGlow 2.6s ease-in-out infinite;pointer-events:none}
+@keyframes bootGlow{50%{transform:scale(1.12);opacity:.6}}
+.boot-mark{animation:bootIn .6s cubic-bezier(.2,.7,.2,1) both}
+@keyframes bootIn{from{opacity:0;transform:translateY(0.375rem)}to{opacity:1;transform:none}}
 .boot-in{display:flex;flex-direction:column;align-items:center;gap:1.25rem;width:min(16rem,80vw)}
 .boot-mark{display:flex;align-items:center;gap:.625rem;font:600 1.375rem/1 var(--sans,system-ui,sans-serif);letter-spacing:-.02em}
 .boot-mark::before{content:"";width:1.5rem;height:1.5rem;border-radius:.4375rem;background:currentColor;-webkit-mask:radial-gradient(circle at 50% 50%,transparent .375rem,#000 .4063rem);mask:radial-gradient(circle at 50% 50%,transparent .375rem,#000 .4063rem)}
-.boot-bar{width:100%;height:2px;border-radius:2px;background:var(--rule-2,#2a2a31);overflow:hidden}
-.boot-bar i{display:block;height:100%;background:var(--acc,#5b8cff);transform-origin:left;transform:scaleX(.06);transition:transform .45s ease}
+.boot-bar{position:relative;width:100%;height:3px;border-radius:3px;background:var(--rule-2,#2a2a31);overflow:hidden}
+.boot-bar i{display:block;height:100%;border-radius:3px;background:var(--acc,#5b8cff);box-shadow:0 0 12px rgba(91,140,255,.6);transform-origin:left;transform:scaleX(.06);transition:transform .45s cubic-bezier(.4,0,.2,1)}
+.boot-bar::after{content:"";position:absolute;top:0;bottom:0;left:-30%;width:30%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.35),transparent);animation:bootSheen 1.3s ease-in-out infinite}
+@keyframes bootSheen{to{left:100%}}
 .boot-msg{margin:0;font:400 .8125rem/1.4 var(--sans,system-ui,sans-serif);color:var(--ink-3,#71717a);min-height:1.2em;text-align:center}
-@media (prefers-reduced-motion:reduce){.boot,.boot-bar i{transition:none}}
+@media (prefers-reduced-motion:reduce){.boot,.boot-in,.boot-bar i{transition:none}.boot::before,.boot-bar::after,.boot-mark{animation:none}}
 </style>
 </head>
 <body>
@@ -35,7 +43,7 @@
 var spin=setInterval(function(){if(k<msgs.length-1)m.textContent=msgs[++k]},2600);
 window.bootProgress=function(p){if(!done)i.style.transform='scaleX('+Math.max(.06,Math.min(1,p))+')'};
 window.bootStep=function(t){if(!done){clearInterval(spin);m.textContent=t}};
-window.bootDone=function(){if(done)return;done=true;clearInterval(spin);i.style.transform='scaleX(1)';setTimeout(function(){b.classList.add('out');setTimeout(function(){b.remove()},350)},150)};
+window.bootDone=function(){if(done)return;done=true;clearInterval(spin);i.style.transform='scaleX(1)';setTimeout(function(){var h=document.documentElement;h.classList.add('entering');b.classList.add('out');setTimeout(function(){b.remove()},550);setTimeout(function(){h.classList.remove('entering')},1500)},200)};
 setTimeout(window.bootDone,20000)})();</script>
 <a class="skip" href="#main">Skip to content</a>
 <header class="mast">

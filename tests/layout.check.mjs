@@ -77,7 +77,7 @@ const AUDIT = ({ SCROLLERS }) => {
         });
         // boxes that hide content sideways without showing they scroll
         document.querySelectorAll("body *").forEach((el) => {
-          if (!vis(el) || el.matches(SCROLLERS) || el.closest(SCROLLERS)) return;
+          if (!vis(el) || el.matches(SCROLLERS) || el.closest(SCROLLERS) || el.closest(".boot, .ld-bar")) return; // loading bars slide inside their track on purpose
           const cs = getComputedStyle(el);
           if (!/(hidden|clip|auto|scroll)/.test(cs.overflowX) || cs.textOverflow === "ellipsis" || /line-clamp|-webkit-box/.test(cs.display + cs.webkitLineClamp)) return;
           if (el.scrollWidth > el.clientWidth + 2 && el.children.length) out.push(`content clipped sideways in "${name(el)}" (${el.scrollWidth}px in a ${el.clientWidth}px box)`);
@@ -89,7 +89,7 @@ const AUDIT = ({ SCROLLERS }) => {
         document.querySelectorAll("main *").forEach((box) => {
           if (!vis(box) || inScroller(box)) return;
           const cs = getComputedStyle(box);
-          const kids = [...box.children].filter((c) => flow(c) && c.tagName !== "SCRIPT" && c.tagName !== "STYLE");
+          const kids = [...box.children].filter((c) => flow(c) && c.tagName !== "SCRIPT" && c.tagName !== "STYLE" && !c.matches(".ld-spin")); // a turning spinner's corners aren't content
           if (/(grid|flex)/.test(cs.display) && kids.length > 1 && kids.length < 80) {
             for (let a = 0; a < kids.length; a++) for (let b = a + 1; b < kids.length; b++) {
               const A = r2(kids[a]), B = r2(kids[b]);
