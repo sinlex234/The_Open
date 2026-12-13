@@ -116,13 +116,13 @@ function aiReady(path) { const hit = cache.get(path); return hit && hit.ok && hi
 const AI_ETA = { get: k => { try { return +localStorage.getItem('aiEta:' + k) || 20; } catch { return 20; } }, set: (k, s) => { try { localStorage.setItem('aiEta:' + k, String(Math.round(s))); } catch {} } };
 // When the AI couldn't write it, the note stays (through the page's own refreshes) for 15 minutes or until a retry works
 const aiFail = new Map();
-const aiOffRow = (what, credits) => `<div class="ai-ask-row"><span class="ai-ask-note ai-off"><b>The AI couldn’t write it right now.</b> ${credits
-  ? (plan.admin ? 'The site’s AI credits have run out: top up in the Anthropic Console (Plans & Billing), then press Try again.' : 'The AI writer is out of service for the moment.')
-  : 'The AI service didn’t answer.'} The ${esc(what)} below is the regular version, and it’s up to date.</span><button type="button" class="btn-ghost ai-go">Try again</button></div>`;
+const aiOffRow = (what, credits) => `<div class="ai-ask-row"><span class="ai-ask-note ai-off"><b>Your ${esc(what)} couldn’t be written right now.</b> ${credits
+  ? (plan.admin ? 'Admin: the writing service’s credits have run out. Top up in the Anthropic Console (Plans & Billing), then press Try again.' : 'The writing service is down for the moment.')
+  : 'The writing service didn’t answer.'} The ${esc(what)} below is the regular version, and it’s up to date.</span><button type="button" class="btn-ghost ai-go">Try again</button></div>`;
 const aiAskHTML = (what = 'briefing') => {
   const f = aiFail.get(what);
   if (f && Date.now() - f.t < 15 * 60e3) return `<li class="ai-ask">${aiOffRow(what, f.credits)}</li>`;
-  return `<li class="ai-ask"><div class="ai-ask-row"><button type="button" class="btn-primary ai-go">Write my AI ${esc(what)}</button><span class="ai-ask-note">Written for your markets and strategy from today’s news. Takes about ${AI_ETA.get(what)} seconds.</span></div></li>`;
+  return `<li class="ai-ask"><div class="ai-ask-row"><button type="button" class="btn-primary ai-go">Write my ${esc(what)}</button><span class="ai-ask-note">Written for your markets and strategy from today’s news. Takes about ${AI_ETA.get(what)} seconds.</span></div></li>`;
 };
 function bindAiAsk(scope, what, ask, onReady) {
   const box = scope && scope.querySelector('.ai-ask'); if (!box || !ask) return;
@@ -130,7 +130,7 @@ function bindAiAsk(scope, what, ask, onReady) {
   go.onclick = () => {
     track('ai-' + what.replace(/\W+/g, '-'));
     const eta = AI_ETA.get(what), t0 = Date.now();
-    box.innerHTML = `<div class="ai-run" role="status"><div class="ai-run-top"><span><span class="ls-dot ai"></span>Writing your AI ${esc(what)}…</span><b class="ai-left">about ${eta}s left</b></div><div class="ai-bar"><i></i></div></div>`;
+    box.innerHTML = `<div class="ai-run" role="status"><div class="ai-run-top"><span><span class="ls-dot ai"></span>Writing your ${esc(what)}…</span><b class="ai-left">about ${eta}s left</b></div><div class="ai-bar"><i></i></div></div>`;
     const bar = box.querySelector('.ai-bar i'), left = box.querySelector('.ai-left');
     const tick = () => {
       const s = (Date.now() - t0) / 1000;
@@ -880,7 +880,7 @@ function bindExplain(root, items) {
     explainOpen.add(id); box.hidden = false; b.textContent = 'Hide explanation'; b.setAttribute('aria-expanded', 'true');
     box.innerHTML = skel(2);
     api(explainURL(item), 864e5).then(x => {
-      box.innerHTML = `<dl class="xp"><dt>What’s going on</dt><dd>${esc(x.what)}</dd><dt>How it hits markets</dt><dd>${esc(x.why)}</dd><dt>How markets reacted</dt><dd>${esc(x.reaction)}</dd>${x.for_you ? `<dt>For you</dt><dd><mark>${esc(x.for_you)}</mark></dd>` : ''}</dl>${srcHTML(x.sources)}<p class="aifoot">Source: ${esc(item.source || 'unknown')}${x.source === 'ai' ? ' · Written by AI from the headline' + ((x.sources || []).length ? ' and the sources above' : '') + ', numbers fact-checked' : ''} · ${reportBtn(item.title, item.link, 'news')}</p>`;
+      box.innerHTML = `<dl class="xp"><dt>What’s going on</dt><dd>${esc(x.what)}</dd><dt>How it hits markets</dt><dd>${esc(x.why)}</dd><dt>How markets reacted</dt><dd>${esc(x.reaction)}</dd>${x.for_you ? `<dt>For you</dt><dd><mark>${esc(x.for_you)}</mark></dd>` : ''}</dl>${srcHTML(x.sources)}<p class="aifoot">Source: ${esc(item.source || 'unknown')}${x.source === 'ai' ? ' · Written from the headline' + ((x.sources || []).length ? ' and the sources above' : '') + ', numbers fact-checked' : ''} · ${reportBtn(item.title, item.link, 'news')}</p>`;
     }).catch(e => { box.innerHTML = errBox('the explanation', e.message); });
   });
 }
@@ -926,7 +926,7 @@ function layout(html, state = '') { if (refreshing && main.dataset.page === show
 function leadHTML(d) {
   const effects = s => s.effects && s.effects.length ? `<p class="effects"><span class="lbl">Markets it touches</span>${s.effects.map(e => tvForLabel(e.market) ? `<button type="button" class="eff eff-b" data-qc="${esc(tvForLabel(e.market))}" data-qct="${esc(e.market)}" title="Open ${esc(e.market)} chart">${esc(e.market)}</button>` : `<span class="eff">${esc(e.market)}</span>`).join('')}</p>` : '';
   const used = [...new Set([...(d.stories || []).map(s => s.ref), ...((d.summary || '') + JSON.stringify(d.forYou || [])).match(/\[(\d+)\]/g)?.map(x => +x.slice(1, -1)) || []])].filter(n => d.refs[n - 1]).sort((a, b) => a - b);
-  return `<p class="kicker"><span class="live" aria-hidden="true"></span>The main story · Updated ${fmtTime(d.updated)}${d.source === 'ai' ? ' · Written by AI from live prices and news' : ''}</p>
+  return `<p class="kicker"><span class="live" aria-hidden="true"></span>The main story · Updated ${fmtTime(d.updated)}${d.source === 'ai' ? ' · Written from live prices and news' : ''}</p>
     <h1 class="lead-h">${esc(d.headline)}</h1>
     <p class="lead-sum">${withRefs(d.summary || '', d.refs)}</p>
     <ol class="stories">${(d.stories || []).map(s => { const r = d.refs[s.ref - 1] || {}; return `<li>
@@ -1106,7 +1106,7 @@ function ictWords(t, mk) {
 // AI read on the daily bias: plain words on why, the levels that matter, what would flip it, what to watch
 function dayAIHTML(x) {
   const dir = x.call === 'up' ? 'Leaning higher today' : x.call === 'down' ? 'Leaning lower today' : 'No clear direction today';
-  return `<div class="air-head">${SPARK}<b>AI read</b><span>${x.used} of ${x.limit} used today</span></div>
+  return `<div class="air-head">${SPARK}<b>Breakdown</b><span>${x.used} of ${x.limit} used today</span></div>
     <div class="sai-top"><b>${esc(x.market)}</b><span class="pill ${x.call === 'up' ? 'up' : x.call === 'down' ? 'down' : ''}">${x.call === 'up' ? '↑ ' : x.call === 'down' ? '↓ ' : ''}${dir}</span><small>${esc(x.conf)} confidence</small></div>
     ${x.summary ? `<p class="sai-now">${esc(x.summary)}</p>` : ''}
     ${x.why.length ? `<p class="hist-cap">Why</p><ul class="sai-watch">${x.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
@@ -1123,10 +1123,10 @@ document.addEventListener('click', async e => {
   if (out.classList.contains('air-box')) { out.className = 'dai-out'; out.innerHTML = ''; b.setAttribute('aria-expanded', 'false'); return; }
   out.className = 'dai-out air-box'; b.setAttribute('aria-expanded', 'true');
   if (!signedIn()) { out.innerHTML = upsellHTML('signin'); return; }
-  out.innerHTML = `<div class="air-head">${SPARK}<b>AI read</b><span>Reading today’s setup…</span></div>${skel(3)}`;
+  out.innerHTML = `<div class="air-head">${SPARK}<b>Breakdown</b><span>Reading today’s setup…</span></div>${skel(3)}`;
   b.disabled = true;
   try { const x = await postAI('dayai', { q: profileQuery(), market: b.dataset.dayai }); plan.used = x.used; out.innerHTML = dayAIHTML(x); }
-  catch (err) { out.innerHTML = upsellHTML(err.why, /switched on/.test(err.message) ? 'AI reads aren’t switched on yet.' : err.message); }
+  catch (err) { out.innerHTML = upsellHTML(err.why, /switched on/.test(err.message) ? 'Breakdowns aren’t switched on yet.' : err.message); }
   b.disabled = false;
 });
 function dayPlanHTML(plans) {
@@ -1141,7 +1141,7 @@ function dayPlanHTML(plans) {
     <ul class="dp-why">${p.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>
     ${p.plans.map(pl => `<div class="dp-plan"><p class="dp-k">Your plan · ${esc(pl.name)}</p><ol>${pl.steps.map(x => `<li>${esc(pl.strategy === 'ict' ? ictWords(x, p.market) : x)}</li>`).join('')}</ol></div>`).join('')}
     ${p.flip ? `<p class="dp-flip">${esc(p.flip)}</p>` : ''}
-    ${!p.gated && (p.call !== 'range' || p.why.length) ? `<div class="dai"><button type="button" class="ai-btn" data-dayai="${esc(p.market)}">${SPARK}AI read on today’s bias</button><div class="dai-out"></div></div>` : ''}
+    ${!p.gated && (p.call !== 'range' || p.why.length) ? `<div class="dai"><button type="button" class="ai-btn" data-dayai="${esc(p.market)}">${SPARK}Breakdown of today’s bias</button><div class="dai-out"></div></div>` : ''}
     ${p.capped ? `<p class="pl-cap">${esc(p.capped)}${scLink()}</p>` : ''}
   </div>`; }).join('')}<p class="dp-note">From today’s news, price and the Live read, for the session you trade. A lean, not a promise, and not financial advice.</p></li>`;
 }
@@ -1191,7 +1191,7 @@ function loadRecap(el, rc, inst) {
       <p class="rc-s">${esc(r.summary.join(' '))}</p>
       <p class="dp-k">Your plan, replayed</p>
       ${r.plans.map(x => `<div class="rc-p ${x.result || ''}"><b>${esc(x.name)}</b>${x.plan ? `<p class="rc-plan"><span>Your plan said:</span> ${esc(x.strategy === 'ict' ? ictWords(x.plan, el.dataset.mk) : x.plan)}</p>` : ''}<p><span class="rc-what">What the rules would have done:</span> ${esc(x.strategy === 'ict' ? ictWords(x.text, el.dataset.mk) : x.text)}</p></div>`).join('')}
-      ${r.ai ? `<p class="rc-ai"><span class="pl-ai">AI review</span>${esc(r.ai)}</p>` : ''}
+      ${r.ai ? `<p class="rc-ai"><span class="pl-ai">Review</span>${esc(r.ai)}</p>` : ''}
       <p class="dp-tfoot">Each plan is replayed with the same levels it named before the session: entries where the plan says, stops past the extreme plus a buffer, walked forward candle by candle to the plan’s target, its exit rule or the session end. From 5-minute prices that can lag up to 15 minutes. For learning, not a promise about the next session.</p>`;
     rc.querySelectorAll('[data-rci]').forEach(b => b.onclick = () => loadRecap(el, rc, b.dataset.rci));
   }).catch(() => { rc.innerHTML = ''; rc.hidden = true; });
@@ -1246,7 +1246,8 @@ function bottomLine(list, hasPlan = false) {
       x.w += w; if (e.risk === 'low') x.low = (x.low || 0) + 1; x.score += e.dir === 'up' ? w : e.dir === 'down' ? -w : 0; x[e.dir === 'up' ? 'up' : e.dir === 'down' ? 'down' : 'mixed']++;
     });
   });
-  const rows = Object.values(m).sort((a, b) => b.w - a.w).slice(0, 4);
+  // Dec 12 (Alex: one lean, never "no direction"): a market the headlines don't push either way isn't listed
+  const rows = Object.values(m).filter(x => x.score).sort((a, b) => b.w - a.w).slice(0, 4);
   if (!rows.length) return '';
   // With the Your day call above, this box only says what the headlines alone point to (the main call uses news AND price)
   const call = x => { const r = x.score / x.w; return hasPlan ? (r > 0 ? ['up', '↗ Headlines lean up', r >= 0.2 && x.low ? 'low' : 'high'] : r < 0 ? ['down', '↘ Headlines lean down', r <= -0.2 && x.low ? 'low' : 'high'] : ['', '↕ Headlines are evenly split']) : r >= 0.5 ? ['up', '↑ Most likely up'] : r >= 0.2 ? ['up', '↗ Leaning up'] : r <= -0.5 ? ['down', '↓ Most likely down'] : r <= -0.2 ? ['down', '↘ Leaning down'] : ['', '↕ No clear direction']; };
@@ -1272,7 +1273,8 @@ function briefingHTML(d, { empty = 'No major stories for this market right now.'
   if (!list.length) return `<li class="empty">${esc(empty)}</li>`;
   const showWhy = isBeginner() || depth() === 'deep';
   const seenWhy = new Set();
-  const group = effs => { const g = []; (effs || []).forEach(e => { const k = e.dir + '|' + e.reason + '|' + (e.risk || ''); const f = g.find(x => x.k === k); if (f) f.label += ' · ' + e.label; else g.push({ ...e, k }); }); return g; };
+  // only markets a story pushes one way get a lean (no "No direction" pills)
+  const group = effs => { const g = []; (effs || []).filter(e => e.dir === 'up' || e.dir === 'down').forEach(e => { const k = e.dir + '|' + e.reason + '|' + (e.risk || ''); const f = g.find(x => x.k === k); if (f) f.label += ' · ' + e.label; else g.push({ ...e, k }); }); return g; };
   return dayPlanHTML(d.dayplan) + bottomLine(list, !!(d.dayplan && d.dayplan.length)) + list.map((b, i) => { const dupWhy = b.why && seenWhy.has(b.why); if (b.why) seenWhy.add(b.why); const raw = b.effects; b = { ...b, why: dupWhy ? '' : b.why, effects: group(b.effects) };
     const isNew = fresh && fresh.has(b.id || b.link);
     return `<li class="bc${isNew ? ' bc-new' : ''}">
@@ -1281,7 +1283,7 @@ function briefingHTML(d, { empty = 'No major stories for this market right now.'
       <a class="bh" href="${esc(safeUrl(b.link))}" target="_blank" rel="noopener">${isNew ? '<span class="newtag">New</span>' : ''}${esc(b.headline)}</a>
       <p class="bm">${srcLine(b)}${b.time ? ' · ' + ago(b.time) : ''}${b.topic ? ' · ' + esc(b.topic) : ''}${b.since ? ` · <span class="bm-moved">${reactTxt(b.since)}</span>` : ''}${svBtn({ link: b.link, title: b.headline, source: b.source, time: b.time })}</p>
       ${showWhy && b.why ? `<p class="bwhy">${esc(b.why)}</p>` : ''}
-      <div class="bfx" data-airh="${esc(b.headline)}">${b.effects && b.effects.length ? b.effects.map(e => `<div class="beff">${dirPill(e.label, e.dir, false, e.risk)}${qcBtn(e.label)}${b.when && e === b.effects[0] ? `<span class="pill when">⏱ ${esc(whenPill(b.when))}</span>` : ''}${e.by === 'ai' ? `<span class="pill by-ai" title="Read by AI because the headline alone doesn’t say">AI read${e.conf === 'high' ? ' · high confidence' : ''}</span>` : e.by === 'market' ? '<span class="pill by-mk" title="Based on how price has actually moved since the story">Market reaction</span>' : ''}<span class="br">${esc(e.reason)}</span></div>`).join('') : `<div class="beff">${b.when ? `<span class="pill when">⏱ ${esc(whenPill(b.when))}</span>` : ''}<span class="br">Little direct effect on your markets.</span></div>`}</div>
+      <div class="bfx" data-airh="${esc(b.headline)}">${b.effects && b.effects.length ? b.effects.map(e => `<div class="beff">${dirPill(e.label, e.dir, false, e.risk)}${qcBtn(e.label)}${b.when && e === b.effects[0] ? `<span class="pill when">⏱ ${esc(whenPill(b.when))}</span>` : ''}${e.by === 'ai' ? `<span class="pill by-ai" title="Read from the full story because the headline alone doesn’t say">Read from the full story${e.conf === 'high' ? ' · high confidence' : ''}</span>` : e.by === 'market' ? '<span class="pill by-mk" title="Based on how price has actually moved since the story">Market reaction</span>' : ''}<span class="br">${esc(e.reason)}</span></div>`).join('') : `<div class="beff">${b.when ? `<span class="pill when">⏱ ${esc(whenPill(b.when))}</span>` : ''}<span class="br">Little direct effect on your markets.</span></div>`}</div>
       ${(() => { const e = (b.effects || []).find(x => lensMarket(x.label)); return e ? lensHTML(e.label, !e.paused && (e.dir === 'up' || e.dir === 'down') ? e.dir : null, { compact: true, head: (b.effects || []).length > 1 }) : ''; })()}
       ${airBtn(b.headline)}
       ${recLine(raw, rec)}
@@ -1307,7 +1309,8 @@ function playbookHTML(d) {
       <ol>${p.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>
     </article>`).join('')}</div><p class="disclaim">How traders using each strategy usually approach news like today’s. It’s education, not financial advice. Your own rules come first.</p>`;
 }
-function marketBriefing(id, focus, label) {
+// opts.alsoAsk: another written read on the same page that the one button also writes (Dec 12: one button per page)
+function marketBriefing(id, focus, label, opts = {}) {
   const shut = !showWeekendNews() && marketShut(focus);
   const nextP = `<div class="tab-links"><a class="more" href="/calendar">Full calendar</a></div><div id="${id}Next"></div>`;
   if (shut) {
@@ -1320,7 +1323,8 @@ function marketBriefing(id, focus, label) {
   const play = `<div class="tab-links"><button class="linkbtn" type="button" data-edit>Change strategies</button></div><div id="${id}Play"></div>`;
   return { closed: false, brief, next: nextP, play, html: brief,
     load: () => {
-      const { first: p, ask } = twoStep('desk?' + profileQuery() + '&focus=' + focus, 5 * 60e3);
+      const { first: p, ask: ask1 } = twoStep('desk?' + profileQuery() + '&focus=' + focus, 5 * 60e3);
+      const ask = ask1 && opts.alsoAsk ? () => { try { opts.alsoAsk(); } catch {} return ask1(); } : ask1;
       const callsP = api('calls', 5 * 60e3).catch(() => null);
       fill(id, 'the briefing', Promise.all([p, callsP]), ([d, c]) => (ask && d.source !== 'ai' ? aiAskHTML() : '') + briefingHTML(d, { rec: c }))
         .then(() => bindAiAsk(document.getElementById(id), 'briefing', ask, async d => {
@@ -1633,7 +1637,7 @@ function pulseCard(r) {
     <p class="pl-why">${esc(why)}</p>
     ${r.closed ? '' : lensHTML(r.name, r.lean === 'up' || r.lean === 'down' ? r.lean : null, { compact: true, head: false })}
     ${r.capped ? `<p class="pl-cap">${esc(r.capped)}${scLink()}</p>` : ''}
-    ${r.note ? `<p class="pl-note"><span class="pl-ai">AI check</span>${esc(r.note)}</p>` : ''}
+    ${r.note ? `<p class="pl-note"><span class="pl-ai">Second check</span>${esc(r.note)}</p>` : ''}
     ${(r.reasons || []).length ? `<ul class="pl-rs">${r.reasons.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
   </article>`;
 }
@@ -2071,7 +2075,7 @@ PAGES.news = () => {
     <div class="chips" role="group" aria-label="Market"><span class="chips-label">Market</span>${[['all', 'Everything'], ['futures', 'Stocks and futures'], ['forex', 'Forex'], ['crypto', 'Crypto'], ['memes', 'Memecoins']].map(([k, l]) => `<button class="chip" data-mk="${k}" aria-pressed="${f.market === k}">${l}</button>`).join('')}</div>
     <div class="chips" role="group" aria-label="Topic"><span class="chips-label">Topic</span><button class="chip" data-tp="" aria-pressed="${!f.topic}">All topics</button>${Object.entries(SECTION_NAMES).map(([k, l]) => `<button class="chip" data-tp="${k}" aria-pressed="${f.topic === k}">${l}</button>`).join('')}</div>
     <div class="chips" role="group" aria-label="Show"><span class="chips-label">Show</span>${[['matters', 'Market-moving'], ['high', 'Big stories only'], ['all', 'Everything']].map(([k, l]) => `<button class="chip" data-im="${k}" aria-pressed="${f.impact === k}">${l}</button>`).join('')}<button class="chip" id="mineFirst" aria-pressed="${f.mine}">My markets first</button><button class="chip sv-chip" id="savedChip" aria-pressed="${!!f.saved}">${SV_ICON}Saved<span class="sv-n" id="svN">${SAVED.list.length || ''}</span></button></div>
-    ${shellHTML({ noChart: true, left: '<a class="tn-slim" id="tradeNews" href="/calendar" hidden></a><section class="sec-ai"><button type="button" class="ai-btn" data-secai="news" aria-expanded="false">' + SPARK + 'AI read on today’s news</button><div class="sec-ai-out"></div></section><div class="newbar" id="newBar" hidden></div><div class="newsroom" id="wireList"></div><p class="stale-note" id="staleNote" hidden></p><section class="th-strip th-below" id="thStrip" hidden></section><section class="mv-strip" id="mvStrip" hidden></section><section class="sp-sec" id="spSec" hidden></section>' })}`);
+    ${shellHTML({ noChart: true, left: '<a class="tn-slim" id="tradeNews" href="/calendar" hidden></a><section class="sec-ai"><button type="button" class="ai-btn" data-secai="news" aria-expanded="false">' + SPARK + 'Breakdown of today’s news</button><div class="sec-ai-out"></div></section><div class="newbar" id="newBar" hidden></div><div class="newsroom" id="wireList"></div><p class="stale-note" id="staleNote" hidden></p><section class="th-strip th-below" id="thStrip" hidden></section><section class="mv-strip" id="mvStrip" hidden></section><section class="sp-sec" id="spSec" hidden></section>' })}`);
   startNow();
   mountTradeSlim('tradeNews');
   const rer = () => { store.set('newsFilter', f); refreshing = false; PAGES.news(); };
@@ -2118,10 +2122,12 @@ PAGES.news = () => {
 
 // ---------- Markets ----------
 function giantsHTML(g, limit = 12) {
+  if (!g || !g.length) return '<p class="empty">The biggest companies’ moves show here once US stocks are trading.</p>';
   const rows = g.slice(0, limit), mx = Math.max(1, ...rows.map(x => Math.abs(x.nqPts || 0)));
   return `<div class="gbar">${rows.map(x => { const w = Math.abs(x.nqPts || 0) / mx * 50, up = (x.nqPts || 0) >= 0; return `<div class="gb qc-row" data-qc="${esc(STOCK_TV[x.sym] || 'NASDAQ:' + x.sym)}" data-qct="${esc(x.name)}" role="button" tabindex="0" title="Open ${esc(x.name)} chart"><span><b>${esc(x.name)}</b><small>${chg(x.pct)}</small></span><span class="bar"><i class="${up ? 'up' : 'down'}" style="${up ? `left:50%;width:${w}%` : `left:${50 - w}%;width:${w}%`}"></i></span><span class="v ${up ? 'up' : 'down'}">${up ? '+' : '−'}${Math.abs(x.nqPts || 0).toFixed(1)} pts</span></div>`; }).join('')}</div>`;
 }
 function sectorsHTML(s) {
+  if (!s || !s.length) return '<p class="empty">Sector moves show here once US stocks are trading.</p>';
   const mx = Math.max(0.2, ...s.map(x => Math.abs(x.pct)));
   return `<div class="gbar">${s.map(x => { const w = Math.abs(x.pct) / mx * 50, up = x.pct >= 0; return `<div class="gb${x.sym ? ' qc-row' : ''}"${x.sym ? ` data-qc="AMEX:${esc(x.sym)}" data-qct="${esc(x.name)} (${esc(x.sym)})" role="button" tabindex="0" title="Open the ${esc(x.name)} fund chart"` : ''}><span>${esc(x.name)}</span><span class="bar"><i class="${up ? 'up' : 'down'}" style="${up ? `left:50%;width:${w}%` : `left:${50 - w}%;width:${w}%`}"></i></span><span class="v ${up ? 'up' : 'down'}">${up ? '+' : '−'}${Math.abs(x.pct).toFixed(2)}%</span></div>`; }).join('')}</div>`;
 }
@@ -2408,7 +2414,7 @@ function tokenCard(t, news, mine, aiThesis) {
       <div>${t.url ? `<a href="${esc(safeUrl(t.url))}" target="_blank" rel="noopener">${esc(t.name)}</a>` : `<b>${esc(t.name)}</b>`}<small>${esc(t.symbol)}${t.chain ? ' · ' + esc(t.chain) : ''}</small></div>
       <div class="r"><span class="pr">${usd(t.price)}</span>${chg(t.ch24)}</div></div>
     <div class="tok-acts">${t.url && /dexscreener\.com/.test(t.url) ? `<button type="button" class="mini-b" data-qcu="${esc(t.url)}" data-qct="${esc(t.name)} (${esc(t.symbol)})">Chart</button>` : `<button type="button" class="mini-b" data-qc="CRYPTO:${esc(String(t.symbol || '').toUpperCase())}USD" data-qct="${esc(t.name)}">Chart</button>`}${t.address ? `<button type="button" class="mini-b" data-copy="${esc(t.address)}" data-copyname="address">Copy address</button>` : ''}</div>
-    ${th ? `<p class="th-head">${esc(th.headline)}</p><div class="th-tags"><span class="pill ${RISK_CLASS[th.risk] || ''}">Risk: ${esc(th.risk)}</span>${th.stage ? `<span class="pill">${esc(th.stage)}</span>` : ''}${th.source === 'ai' ? '<span class="pill acc">Written by AI</span>' : ''}</div>` : ''}
+    ${th ? `<p class="th-head">${esc(th.headline)}</p><div class="th-tags"><span class="pill ${RISK_CLASS[th.risk] || ''}">Risk: ${esc(th.risk)}</span>${th.stage ? `<span class="pill">${esc(th.stage)}</span>` : ''}${th.source === 'ai' ? '<span class="pill acc">Written for you</span>' : ''}</div>` : ''}
     <div class="stats"><span>Value<b>${big(t.mcap)}</b></span>${t.liq != null ? `<span>Liquidity<b>${big(t.liq)}</b></span><span>Volume<b>${big(t.vol24)}</b></span>` : `<span>7 days<b>${t.ch7 != null ? (t.ch7 > 0 ? '+' : '') + t.ch7.toFixed(1) + '%' : '—'}</b></span>`}</div>
     ${th ? `<details class="th-wrap"${open ? ' open' : ''}><summary>Full thesis</summary>${thesisHTML(th, news)}</details>` : ''}
     ${t.notes && t.notes.length ? `<div class="flags">${t.notes.map(n => `<span class="flag ${n.tone}">${esc(n.text)}</span>`).join('')}</div>` : ''}
@@ -2416,7 +2422,8 @@ function tokenCard(t, news, mine, aiThesis) {
   </article>`;
 }
 PAGES.memes = () => {
-  const fb = marketBriefing('mBrief', 'memes', 'memecoins');
+  // the briefing's one button also writes the memecoin read (mood, notes and theses), so there's a single button on the page
+  const fb = marketBriefing('mBrief', 'memes', 'memecoins', { alsoAsk: () => { if (mdAskOnce) aiMeme(mdAskOnce()); } });
   if (layout(`<div class="today-head"><h1 class="page-h">Memecoins</h1>
     <p class="page-intro">What each coin is about, the news moving memecoins, and what it means for the market you trade. Most new tokens go to zero, so read the warnings on each card.</p></div>
     <div class="mood" id="mMood"></div>
@@ -2432,8 +2439,7 @@ PAGES.memes = () => {
   const tg = $('#thToggle'); if (tg) { tg.textContent = store.get('thesisOpen', true) ? 'Collapse all theses' : 'Expand all theses'; tg.onclick = () => { const v = !store.get('thesisOpen', true); store.set('thesisOpen', v); main.querySelectorAll('.th-wrap').forEach(x => x.open = v); tg.textContent = v ? 'Collapse all theses' : 'Expand all theses'; }; }
   const d = api('memes');
   const { first: md, ask: mdAsk } = twoStep('memedesk?' + profileQuery(), 3 * 60e3);
-  fill('mMood', 'the memecoin mood', md, x => `<span class="gauge ${esc(x.mood.word)}">${esc(x.mood.word)}</span><div><p>${esc(x.mood.text)}</p>${x.summary ? `<p>${esc(x.summary)}</p>` : ''}</div>` + (mdAsk && x.source !== 'ai' ? `<ul class="ai-ask-wrap">${aiAskHTML('memecoin read')}</ul>` : ''))
-    .then(() => bindAiAsk($('#mMood'), 'memecoin read', mdAskOnce, () => { if (main.dataset.page === 'memes') aiMeme(mdAskP); }));
+  fill('mMood', 'the memecoin mood', md, x => `<span class="gauge ${esc(x.mood.word)}">${esc(x.mood.word)}</span><div><p>${esc(x.mood.text)}</p>${x.summary ? `<p>${esc(x.summary)}</p>` : ''}</div>`);
   let mdAskP = null; const mdAskOnce = mdAsk ? () => (mdAskP = mdAsk()) : null;
   fb.load();
   startNow();
@@ -2463,7 +2469,7 @@ PAGES.options = () => {
   startNow();
   const d = api('markets?section=options');
   fill('oIntro', 'summary', d, x => esc([...(x.structure || []), ...x.macro].join(' ')));
-  fill('oEM', 'expected move', d, x => x.expectedMove.length ? `<div class="em">${x.expectedMove.map(e => `<div class="em-c"><h3 class="sec" style="border:none;padding:0;margin:0">${esc(e.name)}</h3><p class="rng">± ${num(e.move, 0)} points</p><p class="muted">About ${(e.move / e.price * 100).toFixed(2)}% either way: ${num(e.price - e.move, 0)} to ${num(e.price + e.move, 0)}.</p></div>`).join('')}</div><p class="muted small">Roughly two days in three stay inside this range. Days that break well past it are unusual, and that’s often when trends start.</p>` : '<p class="empty">Not available.</p>');
+  fill('oEM', 'expected move', d, x => (x.expectedMove = (x.expectedMove || []).filter(e => Number.isFinite(+e.move) && +e.move > 0 && Number.isFinite(+e.pct) && +e.price > 0)).length ? `<div class="em">${x.expectedMove.map(e => `<div class="em-c"><h3 class="sec" style="border:none;padding:0;margin:0">${esc(e.name)}</h3><p class="rng">± ${num(e.move, 0)} points</p><p class="muted">About ${(e.move / e.price * 100).toFixed(2)}% either way: ${num(e.price - e.move, 0)} to ${num(e.price + e.move, 0)}.</p></div>`).join('')}</div><p class="muted small">Roughly two days in three stay inside this range. Days that break well past it are unusual, and that’s often when trends start.</p>` : '<p class="empty">Not available.</p>');
   fill('oVol', 'fear gauges', d, x => x.quotes.filter(q => /VIX|VXN/.test(q.short)).map(q => qcell({ ...q, pct: q.changePct }, q.short)).join('') + '<p class="small faint" style="grid-column:1/-1">Higher means traders are paying more for protection. Under 15 is calm, over 25 is nervous.</p>');
   fill('oOpex', 'expiration dates', d, x => { const o = x.opex; if (!o) return ''; const lab = dt => new Date(dt + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' });
     return `<p class="callout"><b>${o.daysTo === 0 ? 'Today is' : 'Next is'} monthly expiration${o.next.quarterly ? ', a big quarterly one' : ''}:</b> ${lab(o.next.date)}${o.daysTo > 0 ? `, ${o.daysTo} day${o.daysTo > 1 ? 's' : ''} away` : ''}. ${o.next.quarterly ? 'Quarterly expirations bring heavy volume at the open and close.' : 'Prices often get pulled toward big round-number strikes around expiration.'}</p>
@@ -2814,7 +2820,7 @@ PAGES.privacy = () => {
       <li><b>Your account:</b> your email address and the username you choose. If you sign in with Google, Google shares your name, email address and profile picture with us. We never see your Google password.</li>
       <li><b>Your setup:</b> the answers you give when you set up your briefing (markets, sessions, strategy, alerts), so the site can show what matters to you.</li>
       <li><b>Your profile:</b> the display name, bio and photo you add, and the badges you choose to show.</li>
-      <li><b>Usage for badges and limits:</b> which days you visit and the earliest time you visit each day, and how many AI reads you use each day.</li>
+      <li><b>Usage for badges and limits:</b> which days you visit and the earliest time you visit each day, and how many breakdowns you use each day.</li>
       <li><b>Your plan:</b> which plan you have and whether it came from a lifetime code or a subscription.</li>
       <li><b>Reports you send:</b> if you use “Report a mistake”, the message you write and the headline it’s about.</li>
     </ul>
@@ -2830,7 +2836,7 @@ PAGES.privacy = () => {
       <li><b>Vercel</b> hosts the website.</li>
       <li><b>Google</b> handles “Continue with Google” sign-in.</li>
       <li><b>Stripe</b> handles payments and billing.</li>
-      <li><b>Anthropic</b> powers AI reads. Only headlines and market names are sent to it, never your account details.</li>
+      <li><b>Anthropic</b> powers the breakdowns and written briefings. Only headlines and market names are sent to it, never your account details.</li>
       <li>Market prices, charts and the calendar come from public sources (Yahoo Finance, CoinGecko, DexScreener, TradingView, ForexFactory). Your browser may load content from them.</li>
     </ul>
     <h2 class="sec">On your device</h2>
@@ -2847,7 +2853,7 @@ PAGES.terms = () => {
     <h1 class="page-h">Terms of use</h1>
     <p class="page-intro">Last updated ${LEGAL_UPDATED}. By using The Open One you agree to these terms.</p>
     <h2 class="sec">News and context, not advice</h2>
-    <p>Everything on The Open One, including briefings, “Leans higher / lower” reads, the live read, AI reads and the calendar, is general information and education. It isn’t financial, investment or trading advice, and it isn’t a recommendation to buy or sell anything. Trading is risky and you can lose money. Make your own decisions.</p>
+    <p>Everything on The Open One, including briefings, “Leans higher / lower” reads, the live read, breakdowns and the calendar, is general information and education. It isn’t financial, investment or trading advice, and it isn’t a recommendation to buy or sell anything. Trading is risky and you can lose money. Make your own decisions.</p>
     <h2 class="sec">Accuracy</h2>
     <p>Prices can be delayed, and reads can be wrong. Every call is checked afterwards, and anything right less than 60% of the time stops showing. Headlines belong to their publishers and link to them.</p>
     <h2 class="sec">Your account</h2>
@@ -2968,13 +2974,13 @@ const AIR_KEYS = { futures: 'NQ', stocks: 'ES', options: 'ES', crypto: 'BTC', me
 const airMarkets = () => { const k = [...new Set(myMarkets().map(m => AIR_KEYS[m]).filter(Boolean))]; return (k.length ? k : ['NQ']).slice(0, 3); };
 const SPARK = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M8 0l1.6 5.1L15 6.6l-4.4 2.9L11.9 15 8 11.6 4.1 15l1.3-5.5L1 6.6l5.4-1.5z"/></svg>';
 function airBtn(headline, inline = false) {
-  return `${inline ? '' : '<div class="air-row">'}<button type="button" class="ai-btn" data-air="${esc(headline)}" aria-expanded="false">${SPARK}AI read</button>${inline ? '' : '</div>'}`;
+  return `${inline ? '' : '<div class="air-row">'}<button type="button" class="ai-btn" data-air="${esc(headline)}" aria-expanded="false">${SPARK}Breakdown</button>${inline ? '' : '</div>'}`;
 }
 const PLAN_NAME = { free: 'Free', plus: 'Plus', pro: 'Pro' };
 // Flip to true when Plus and Pro go on sale (the server checks this too)
 const PAYMENTS_OPEN = false;
 function upsellHTML(why, msg) {
-  if (why === 'signin') return `<p class="air-up">Sign in to use AI reads. Everyone gets 3 free a day. <a href="/plans">See plans</a></p>`;
+  if (why === 'signin') return `<p class="air-up">Sign in to use breakdowns. Everyone gets 3 free a day. <a href="/plans">See plans</a></p>`;
   if (why === 'limit') return `<p class="air-up">${esc(msg)} ${plan.tier === 'pro' || !PAYMENTS_OPEN ? '' : `<a href="/plans">Upgrade for more</a>`}</p>`;
   if (why === 'tier') return `<p class="air-up">${esc(msg)} <a href="/plans">See plans</a></p>`;
   return `<p class="air-up">${esc(msg || 'Something went wrong. Try again in a minute.')}</p>`;
@@ -3059,7 +3065,7 @@ function sectionAIHTML(x) {
   const items = x.kind === 'news'
     ? (x.top || []).map(t => `<li><b>${esc(t.headline)}</b><span>${esc(t.why)}</span></li>`).join('')
     : (x.stories || []).map(t => `<li><b>${esc(t.title)}${t.stage ? ` <small class="faint">· ${esc(STAGE_TXT[t.stage] || t.stage)}</small>` : ''}</b><span>${esc(t.why)}</span></li>`).join('');
-  return `<div class="air-head">${SPARK}<b>AI read</b><span>${x.tier === 'admin' ? 'Admin' : `${x.used} of ${x.limit} used today`}</span></div>
+  return `<div class="air-head">${SPARK}<b>Breakdown</b><span>${x.tier === 'admin' ? 'Admin' : `${x.used} of ${x.limit} used today`}</span></div>
     ${x.summary ? `<p class="sai-now">${esc(x.summary)}</p>` : ''}
     ${items ? `<p class="hist-cap">${x.kind === 'news' ? 'What matters most' : 'The stories'}</p><ul class="sec-ai-l">${items}</ul>` : ''}
     ${x.ignore ? `<p class="sai-stage"><b>Probably safe to ignore:</b> ${esc(x.ignore)}</p>` : ''}
@@ -3073,7 +3079,7 @@ document.addEventListener('click', async e => {
   if (out.classList.contains('air-box')) { out.className = 'sec-ai-out'; out.innerHTML = ''; b.setAttribute('aria-expanded', 'false'); return; }
   out.className = 'sec-ai-out air-box'; b.setAttribute('aria-expanded', 'true');
   if (!signedIn()) { out.innerHTML = upsellHTML('signin'); return; }
-  out.innerHTML = `<div class="air-head">${SPARK}<b>AI read</b><span>Reading ${b.dataset.secai === 'news' ? 'today’s news' : 'the stories'}…</span></div>${skel(3)}`;
+  out.innerHTML = `<div class="air-head">${SPARK}<b>Breakdown</b><span>Reading ${b.dataset.secai === 'news' ? 'today’s news' : 'the stories'}…</span></div>${skel(3)}`;
   b.disabled = true;
   try { const x = await postAI('sectionai', { kind: b.dataset.secai, q: profileQuery() }); if (x.tier !== 'admin') plan.used = x.used; out.innerHTML = sectionAIHTML(x); }
   catch (err) { out.innerHTML = upsellHTML(err.why, err.message); }
@@ -3089,7 +3095,7 @@ function srcHTML(list) {
 function airResultHTML(x, headline) {
   const rows = x.reads.map(r => `<div class="air-r"><span class="pill ${r.dir === 'up' ? 'up' : r.dir === 'down' ? 'down' : ''}"><b>${esc(r.label)}</b> ${DIR_TXT[r.dir] || '↕ No direction'}${r.dir === 'up' || r.dir === 'down' ? riskTag(r.conf === 'high' ? 'low' : 'high') : ''}</span><p>${esc(r.why)}</p></div>`).join('');
   const deep = plan.tier === 'pro' ? `<button type="button" class="linkbtn air-deep" data-deep="${esc(headline)}">Deep dive</button>` : `<a class="linkbtn air-deep-up" href="/plans">Deep dive is part of Pro${PAYMENTS_OPEN ? '' : ' (coming soon)'}</a>`;
-  return `<div class="air-head">${SPARK}<b>AI read</b><span>${x.used} of ${x.limit} used today</span></div>${x.what ? `<p class="hist-cap">What’s going on</p><p class="sai-now">${esc(x.what)}</p><p class="hist-cap">What it means for your markets</p>` : ''}${rows}${x.take ? `<p class="air-take">${esc(x.take)}</p>` : ''}${srcHTML(x.sources)}<p class="hist-cap">Ask a follow-up</p>${chatHTML('h:' + headline.slice(0, 120), 'headline', { headline })}<div class="air-foot">${deep}<span>A lean, not a promise. Not financial advice.</span></div><div class="air-deepbox" hidden></div>`;
+  return `<div class="air-head">${SPARK}<b>Breakdown</b><span>${x.used} of ${x.limit} used today</span></div>${x.what ? `<p class="hist-cap">What’s going on</p><p class="sai-now">${esc(x.what)}</p><p class="hist-cap">What it means for your markets</p>` : ''}${rows}${x.take ? `<p class="air-take">${esc(x.take)}</p>` : ''}${srcHTML(x.sources)}<p class="hist-cap">Ask a follow-up</p>${chatHTML('h:' + headline.slice(0, 120), 'headline', { headline })}<div class="air-foot">${deep}<span>A lean, not a promise. Not financial advice.</span></div><div class="air-deepbox" hidden></div>`;
 }
 document.addEventListener('click', async e => {
   const b = e.target.closest && e.target.closest('[data-air]');
@@ -3100,7 +3106,7 @@ document.addEventListener('click', async e => {
     if (box) { box.remove(); b.setAttribute('aria-expanded', 'false'); return; }
     box = document.createElement('div'); box.className = 'air-box'; host.after(box); b.setAttribute('aria-expanded', 'true');
     if (!signedIn()) { box.innerHTML = upsellHTML('signin'); return; }
-    box.innerHTML = `<div class="air-head">${SPARK}<b>AI read</b><span>Reading the story…</span></div>${skel(2)}`;
+    box.innerHTML = `<div class="air-head">${SPARK}<b>Breakdown</b><span>Reading the story…</span></div>${skel(2)}`;
     try { const x = await postAI('airead', { headline: b.dataset.air, markets: airMarkets() }); plan.used = x.used; box.innerHTML = airResultHTML(x, b.dataset.air); }
     catch (err) { box.innerHTML = upsellHTML(err.why, err.message); }
     return;
@@ -3118,14 +3124,14 @@ document.addEventListener('click', async e => {
 });
 
 const TIERS = [
-  { id: 'free', name: 'Free', price: '$0', per: '', tag: 'Everything you use today', feats: ['All news, the Calendar, earnings and “Trade the news?”', 'Briefing calls from the site’s own rules, plus market reactions', 'Live read every minute', '3 AI reads a day when you’re signed in'] },
-  { id: 'plus', name: 'Plus', price: '$10', per: '/ month', tag: 'AI on the stories that matter', feats: ['Everything in Free', 'AI read on any story: 40 a day', 'Your briefing’s “Unclear” calls filled in by AI automatically', 'AI-written morning brief and “Explain this” on every story'] },
-  { id: 'pro', name: 'Pro', price: '$30', per: '/ month', tag: 'The full AI desk', feats: ['Everything in Plus', '250 AI reads a day', 'Deep dive on any story: both scenarios, what would flip it, what to watch, how it fits your strategies', 'AI-written “What’s next” outlook and game plan for your strategies', 'AI theses on memecoins'] }
+  { id: 'free', name: 'Free', price: '$0', per: '', tag: 'Everything you use today', feats: ['All news, the Calendar, earnings and “Trade the news?”', 'Briefing calls from the site’s own rules, plus market reactions', 'Live read every minute', '3 breakdowns a day when you’re signed in'] },
+  { id: 'plus', name: 'Plus', price: '$10', per: '/ month', tag: 'Breakdowns on the stories that matter', feats: ['Everything in Free', 'A breakdown of any story: 40 a day', 'Your briefing’s “Unclear” calls filled in automatically', 'A written morning brief and “Explain this” on every story'] },
+  { id: 'pro', name: 'Pro', price: '$30', per: '/ month', tag: 'The full desk', feats: ['Everything in Plus', '250 breakdowns a day', 'Deep dive on any story: both scenarios, what would flip it, what to watch, how it fits your strategies', 'A written “What’s next” outlook and game plan for your strategies', 'Full theses on memecoins'] }
 ];
 PAGES.plans = () => {
   const paid = new URLSearchParams(location.search).get('paid');
   layout(`<div class="today-head"><h1 class="page-h">Plans</h1>
-    <p class="page-intro">The news, calendar and rule-based reads stay free. Plus and Pro add AI that reads each story and tells you how your markets most likely react.${PAYMENTS_OPEN ? '' : ' Plus and Pro open soon. If you have a code, enter it below.'}</p></div>
+    <p class="page-intro">The news, calendar and rule-based reads stay free. Plus and Pro add a breakdown of each story that tells you how your markets most likely react.${PAYMENTS_OPEN ? '' : ' Plus and Pro open soon. If you have a code, enter it below.'}</p></div>
     ${!PAYMENTS_OPEN && plan.admin ? '<p class="callout plans-ok">Sales are closed to the public. Only admins see the buy buttons, and payments are in Stripe test mode (fake cards only).</p>' : ''}
     ${paid ? '<p class="callout plans-ok">Thanks! Your payment went through. Your plan updates within a minute.</p>' : ''}
     <div id="plansNow"></div>
@@ -3138,10 +3144,10 @@ PAGES.plans = () => {
     <section class="plan-code"><h2 class="sec">Have a code?</h2><p class="small faint">Lifetime codes give Pro for good. Each code works once.</p>
       <form id="codeForm" class="code-f"><input id="codeIn" class="search" placeholder="OPEN-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" aria-label="Your code"><button class="btn-ghost" type="submit">Redeem</button></form><p class="small" id="codeMsg" role="status"></p></section>
     <section class="plan-admin" id="planAdmin" hidden></section>
-    <p class="disclaim">Prices in US dollars. Cancel anytime from “Manage billing”; you keep your plan until the end of the period you paid for. AI reads are a lean, not a promise, and not financial advice.</p>`);
+    <p class="disclaim">Prices in US dollars. Cancel anytime from “Manage billing”; you keep your plan until the end of the period you paid for. Breakdowns are a lean, not a promise, and not financial advice.</p>`);
   const draw = () => {
     const now = $('#plansNow');
-    if (now) now.innerHTML = signedIn() ? `<p class="plans-now">You’re on <b class="plan-badge ${plan.tier}">${PLAN_NAME[plan.tier]}${plan.lifetime ? ' · lifetime' : ''}</b>${plan.period_end && !plan.lifetime ? ` · renews ${new Date(plan.period_end).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''} · ${plan.used || 0} of ${plan.limit || 3} AI reads used today${plan.has_billing ? ' · <button class="linkbtn" id="billBtn" type="button">Manage billing</button>' : ''}</p>` : '<p class="plans-now">Sign in to pick a plan or use a code.</p>';
+    if (now) now.innerHTML = signedIn() ? `<p class="plans-now">You’re on <b class="plan-badge ${plan.tier}">${PLAN_NAME[plan.tier]}${plan.lifetime ? ' · lifetime' : ''}</b>${plan.period_end && !plan.lifetime ? ` · renews ${new Date(plan.period_end).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''} · ${plan.used || 0} of ${plan.limit || 3} breakdowns used today${plan.has_billing ? ' · <button class="linkbtn" id="billBtn" type="button">Manage billing</button>' : ''}</p>` : '<p class="plans-now">Sign in to pick a plan or use a code.</p>';
     main.querySelectorAll('[data-cta]').forEach(el => { const t = el.dataset.cta;
       el.innerHTML = plan.tier === t ? '<span class="plan-cur">Your plan</span>' : t === 'free' ? '' : plan.lifetime ? '<span class="plan-cur">Included in your lifetime plan</span>' : !PAYMENTS_OPEN && !plan.admin ? '<span class="plan-cur">Coming soon</span>' : `<button class="${t === 'pro' ? 'btn-primary' : 'btn-ghost'}" type="button" data-buy="${t}">${TIER_RANK_C[t] > TIER_RANK_C[plan.tier] ? 'Get ' + PLAN_NAME[t] : 'Switch to ' + PLAN_NAME[t]}</button>`; });
     main.querySelectorAll('.plan-c').forEach(c => c.classList.toggle('cur', c.dataset.tier === plan.tier));
@@ -3230,9 +3236,9 @@ const BADGES = [
   { id: 'early', name: 'Early member', ico: 'star', how: 'Joined in 2026, before the crowd', test: s => s.joined && Date.parse(s.joined) < Date.parse('2027-01-01') },
   { id: 'setup', name: 'All set up', ico: 'check', how: 'Picked markets and strategy in setup', test: () => hasProfile() },
   { id: 'alerts', name: 'Never miss it', ico: 'bell', how: 'Turned on alerts and notifications', test: () => { try { return 'Notification' in window && Notification.permission === 'granted'; } catch { return false; } } },
-  { id: 'ai1', name: 'First AI read', ico: 'bolt', how: 'Use the AI read once', goal: 1, val: s => s.ai_reads },
-  { id: 'ai25', name: 'AI regular', ico: 'bolt', how: 'Use 25 AI reads', goal: 25, val: s => s.ai_reads },
-  { id: 'ai100', name: 'AI power user', ico: 'bolt', how: 'Use 100 AI reads', goal: 100, val: s => s.ai_reads },
+  { id: 'ai1', name: 'First breakdown', ico: 'bolt', how: 'Use a breakdown once', goal: 1, val: s => s.ai_reads },
+  { id: 'ai25', name: 'Breakdown regular', ico: 'bolt', how: 'Use 25 breakdowns', goal: 25, val: s => s.ai_reads },
+  { id: 'ai100', name: 'Power reader', ico: 'bolt', how: 'Use 100 breakdowns', goal: 100, val: s => s.ai_reads },
   { id: 'streak3', name: 'On a roll', ico: 'flame', how: 'Open the site 3 days in a row', goal: 3, val: s => s.best_streak },
   { id: 'streak7', name: 'Full week', ico: 'flame', how: '7 days in a row', goal: 7, val: s => s.best_streak },
   { id: 'streak30', name: 'Every session', ico: 'flame', how: '30 days in a row', goal: 30, val: s => s.best_streak },
@@ -3310,7 +3316,7 @@ PAGES.profile = () => {
       <button type="button" class="btn-ghost" id="profEditBtn">Edit profile</button>`;
     $('#profEditBtn').onclick = openEdit;
     const since = st.joined ? new Date(st.joined).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '—';
-    $('#profStats').innerHTML = [['Day streak', st.streak || 0], ['Best streak', st.best_streak || 0], ['Days active', st.days_active || 0], ['AI reads', st.ai_reads || 0], ['Member since', since]].map(([l, v]) => `<div><small>${l}</small><b>${esc(String(v))}</b></div>`).join('');
+    $('#profStats').innerHTML = [['Day streak', st.streak || 0], ['Best streak', st.best_streak || 0], ['Days active', st.days_active || 0], ['Breakdowns', st.ai_reads || 0], ['Member since', since]].map(([l, v]) => `<div><small>${l}</small><b>${esc(String(v))}</b></div>`).join('');
     const pick = new Set(prof.showcase || []);
     const list = [...personalBadges(), ...BADGES].filter(b => !['plus', 'pro', 'founder', 'lifetime'].includes(b.id) || earned(b, st));
     const on = list.filter(b => earned(b, st)), off = list.filter(b => !earned(b, st));
@@ -3850,7 +3856,7 @@ function renderThreadStrip() {
   const list = TH.list.slice(0, shownPage === 'news' ? 8 : 6);
   if (!list.length) { el.hidden = true; return; }
   const open = el.querySelector('.sec-ai-out.air-box');
-  el.innerHTML = `<div class="sec-row th-head"><h2 class="sec">Developing stories</h2><button type="button" class="ai-btn sm" data-secai="stories" aria-expanded="false">${SPARK}<span>AI read<span class="th-ai-x"> on all of them</span></span></button></div>
+  el.innerHTML = `<div class="sec-row th-head"><h2 class="sec">Developing stories</h2><button type="button" class="ai-btn sm" data-secai="stories" aria-expanded="false">${SPARK}<span>Breakdown<span class="th-ai-x"> of all of them</span></span></button></div>
     <div class="sec-ai-out"></div>
     <div class="th-list">${list.map(t => `<button type="button" class="th-item ${esc(t.status)}" data-th="${esc(t.id)}" aria-label="Open the story: ${esc(t.title)}">
       <i class="th-dot" aria-hidden="true"></i>
@@ -3886,7 +3892,7 @@ async function openThread(id) {
       <div class="th-head"><h2 class="lsr-h">${esc(d.title)}</h2><button type="button" class="btn-ghost sm th-fol${on ? ' on' : ''}" data-thf="${esc(id)}" aria-pressed="${on}">${on ? '★ Following' : '☆ Follow'}</button></div>
       <p class="th-sum">${esc(d.summary)}</p>
       ${thLeanHTML(d)}
-      <div class="th-ai"><button type="button" class="ai-btn" id="thAiBtn">${SPARK}AI read on this story</button><div id="thAiOut"></div></div>
+      <div class="th-ai"><button type="button" class="ai-btn" id="thAiBtn">${SPARK}Breakdown of this story</button><div id="thAiOut"></div></div>
       ${thChart(d)}
       <p class="hist-cap">Timeline</p>
       <ol class="th-tl">${d.items.map((x, ii) => `<li id="tht${ii}"><span class="th-when">${new Date(x.t).toLocaleDateString('en-US', { timeZone: TZ, month: 'short', day: 'numeric' })}<small>${fmtTime(x.t)}</small></span><span class="th-it">${x.link ? `<a href="${esc(safeUrl(x.link))}" target="_blank" rel="noopener">${esc(x.title)}</a>` : esc(x.title)}<small>${esc(x.source || '')}</small></span><span class="th-mv ${x.next ? (x.next.way === 'up' ? 'up' : x.next.way === 'down' ? 'down' : '') : ''}">${x.next ? esc(rhymeMove(x.next.move, x.next.unit)) : x.closed ? '<small class="faint">Market closed</small>' : ''}</span></li>`).join('')}</ol>
@@ -3894,7 +3900,7 @@ async function openThread(id) {
     const ab = $('#thAiBtn'); if (ab) ab.onclick = async () => {
       const out = $('#thAiOut'); ab.disabled = true; out.innerHTML = skel(2);
       try { const x = await postAI('threadai', { id, markets: airMarkets() }); plan.used = x.used; x.id = id; out.innerHTML = x.v === 2 ? storyAIHTML(x, d.title) : airResultHTML(x, d.title); ab.hidden = true; }
-      catch (e) { out.innerHTML = upsellHTML(e.why, /switched on/.test(e.message) ? 'AI reads aren’t switched on yet. The story read above is from the site’s rules.' : e.message); }
+      catch (e) { out.innerHTML = upsellHTML(e.why, /switched on/.test(e.message) ? 'Breakdowns aren’t switched on yet. The story read above is from the site’s rules.' : e.message); }
       ab.disabled = false;
     };
     // remember that the reader has seen the latest chapter
@@ -3911,7 +3917,7 @@ function storyAIHTML(x, title) {
       <p>${esc(r.why)}</p>
       ${r.up_if || r.down_if ? `<ul class="sai-if">${r.up_if ? `<li class="up"><b>↑ Higher if</b> ${esc(r.up_if.replace(/^(it |if )/i, ''))}</li>` : ''}${r.down_if ? `<li class="down"><b>↓ Lower if</b> ${esc(r.down_if.replace(/^(it |if )/i, ''))}</li>` : ''}</ul>` : ''}
     </div>`).join('');
-  return `<div class="air-head">${SPARK}<b>AI read</b><span>${x.used} of ${x.limit} used today</span></div>
+  return `<div class="air-head">${SPARK}<b>Breakdown</b><span>${x.used} of ${x.limit} used today</span></div>
     ${x.now ? `<p class="hist-cap">What’s going on</p><p class="sai-now">${esc(x.now)}</p><p class="hist-cap">What it means for your markets</p>` : ''}
     ${reads}
     ${x.stage ? `<p class="sai-stage"><b>Where the story is: ${esc(SAI_STAGE[x.stage] || x.stage)}.</b> ${esc(x.stage_why || '')}</p>` : ''}
@@ -3925,7 +3931,7 @@ function thLeanHTML(d) {
     const head = x.dir === 'up' ? `${nm}: headlines point higher` : x.dir === 'down' ? `${nm}: headlines point lower` : `${nm}: headlines are mixed`;
     const rest = x.n - x.up - x.down;
     return `<div class="th-lean-r"><span class="pill ${x.dir || ''}"><b>${esc(head)}</b></span><span class="br">Of the last ${x.n} headlines, ${x.up} point to ${esc(nm)} going up, ${x.down} to it going down${rest > 0 ? `, and ${rest} don’t point either way` : ''}.</span></div>`; }).join('');
-  return rows ? `<div class="th-lean"><p class="hist-cap">What the headlines say</p>${rows}<p class="rh-foot">The site’s headline reader counts which way each headline points, newest counting most. For the full picture, tap AI read.</p></div>` : '';
+  return rows ? `<div class="th-lean"><p class="hist-cap">What the headlines say</p>${rows}<p class="rh-foot">The site’s headline reader counts which way each headline points, newest counting most. For the full picture, tap Breakdown.</p></div>` : '';
 }
 // The story chart: price through the story, a dot for each headline. Point at it to read the price and the
 // headline at that moment; tap a dot to jump to that headline in the timeline below.
@@ -4170,7 +4176,7 @@ async function usageHTML() {
   const nameOf = f => USAGE_NAME[f] || (f.startsWith('page-') ? ((QS_PAGES.find(([, h]) => h.slice(1) === f.slice(5) || (h === '/' && f === 'page-today')) || [])[0] || f.slice(5).replace(/-/g, ' ').replace(/^./, c => c.toUpperCase())) + ' page' : f);
   return `<div class="us-list">${rows.map(([f, n]) => `<div class="us-row"><span>${esc(nameOf(f))}</span><span class="us-bar"><i style="width:${(n / mx * 100).toFixed(1)}%"></i></span><b>${n.toLocaleString()}</b><small>${(tdy[f] || 0).toLocaleString()} today</small></div>`).join('')}</div><p class="sc-fine">Last 7 days. Each feature counts at most once every 8 seconds per visitor, and nothing about who used it is stored.</p>`;
 }
-const USAGE_NAME = { 'quick-chart': 'Chart pop-up (any)', 'btn-chart-story': 'Chart button on a story', 'btn-chart-lead': 'Main story market chip', 'btn-chart-stock': 'Stock or sector chart (Markets)', 'btn-chart-coin': 'Coin chart (Crypto)', 'btn-chart-dex': 'Memecoin chart', 'btn-chart-other': 'Other chart button', 'btn-strong-weak': 'Strongest vs weakest pair', 'btn-copy-address': 'Copied a memecoin address', 'btn-copy-level': 'Copied a level', 'btn-remind': 'Release reminder', 'btn-gcal': 'Add to Google Calendar', 'btn-hours': 'Session Hours toggle', 'btn-coming-up': 'Coming up release', 'btn-random-term': 'Random term', 'glossary-quiz': 'Glossary quiz', 'btn-top': 'Back to top', 'btn-heatmap-try': 'Heatmap Try it', 'btn-sector-heatmap': 'Sectors to heatmap link', 'btn-pair-chart': 'Pair price to chart', 'key-help': 'Keyboard shortcut list', 'key-number': 'Number key to switch section', 'since-chart': 'Price chart behind a headline', save: 'Saved a story', unsave: 'Removed a saved story', 'saved-view': 'Opened saved stories', 'what-if': 'What-if switch', term: 'Market term opened', 'world-row': 'World market row opened', search: 'Quick search opened', 'search-go': 'Quick search result picked', 'timing-slot': 'Timing chart slot picked', 'story-chart': 'Developing story chart dot', 'ai-read': 'AI read', ask: 'Ask the market', replay: 'Release replay opened' };
+const USAGE_NAME = { 'quick-chart': 'Chart pop-up (any)', 'btn-chart-story': 'Chart button on a story', 'btn-chart-lead': 'Main story market chip', 'btn-chart-stock': 'Stock or sector chart (Markets)', 'btn-chart-coin': 'Coin chart (Crypto)', 'btn-chart-dex': 'Memecoin chart', 'btn-chart-other': 'Other chart button', 'btn-strong-weak': 'Strongest vs weakest pair', 'btn-copy-address': 'Copied a memecoin address', 'btn-copy-level': 'Copied a level', 'btn-remind': 'Release reminder', 'btn-gcal': 'Add to Google Calendar', 'btn-hours': 'Session Hours toggle', 'btn-coming-up': 'Coming up release', 'btn-random-term': 'Random term', 'glossary-quiz': 'Glossary quiz', 'btn-top': 'Back to top', 'btn-heatmap-try': 'Heatmap Try it', 'btn-sector-heatmap': 'Sectors to heatmap link', 'btn-pair-chart': 'Pair price to chart', 'key-help': 'Keyboard shortcut list', 'key-number': 'Number key to switch section', 'since-chart': 'Price chart behind a headline', save: 'Saved a story', unsave: 'Removed a saved story', 'saved-view': 'Opened saved stories', 'what-if': 'What-if switch', term: 'Market term opened', 'world-row': 'World market row opened', search: 'Quick search opened', 'search-go': 'Quick search result picked', 'timing-slot': 'Timing chart slot picked', 'story-chart': 'Developing story chart dot', 'ai-read': 'Breakdown', ask: 'Ask the market', replay: 'Release replay opened' };
 
 // ---------- Release replay: how markets moved the last several times this release came out (history, never a call) ----------
 const REPLAY_RE = [/\bcore pce\b|\bpce\b|personal (income|spending)/i, /\bcore cpi\b|\bcpi\b|consumer price/i, /\bcore ppi\b|\bppi\b|producer price/i, /non-?farm|payroll|unemployment rate|average hourly earnings|employment change/i, /unemployment claims|jobless claims|initial claims/i, /\bretail sales\b/i, /\bgdp\b|gross domestic/i, /jolts|job openings/i, /federal funds rate|fomc statement|fed interest rate|rate decision/i];

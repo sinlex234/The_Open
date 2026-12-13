@@ -1111,7 +1111,7 @@ async function build7Fresh(selected = ["futures"], q = {}) {
         body: JSON.stringify({
           model: process.env.ANTHROPIC_MODEL || "claude-haiku-5-5",
           max_tokens: 700,
-          system: 'You write the morning brief for a trading news site. Plain everyday English, short sentences, no jargon, no hype, no advice to buy or sell. Quietly reflect price-action thinking (stops resting above/below obvious highs and lows, first moves after news often fake out, the session times, cheap vs expensive half of a range) using everyday words, never trading jargon such as liquidity, sweep, FVG, order block, premium or discount. Use only the facts given. Return JSON: {"headline": string under 70 chars, "paragraphs": [3-5 short paragraphs]}.',
+          system: NO_SELF.trim() + ' You write the morning brief for a trading news site. Plain everyday English, short sentences, no jargon, no hype, no advice to buy or sell. Quietly reflect price-action thinking (stops resting above/below obvious highs and lows, first moves after news often fake out, the session times, cheap vs expensive half of a range) using everyday words, never trading jargon such as liquidity, sweep, FVG, order block, premium or discount. Use only the facts given. Return JSON: {"headline": string under 70 chars, "paragraphs": [3-5 short paragraphs]}.',
           messages: [{ role: "user", content: `Today is ${dayName(now)}, ${n.date}, ${fmtTime(now)} New York time. Markets the reader trades: ${[...want].join(", ")}.
 Facts:
 ${JSON.stringify(facts)}
@@ -1700,6 +1700,8 @@ function vetAI(obj, factsText) {
 }
 // One call to Claude. web: true lets it search the web (up to 3 searches) to find out what a story is actually about.
 // Returns the text, the pages it used, and the exact passages it quoted, so the fact-check can accept numbers from them.
+// Dec 12 (Alex): the site never mentions AI, so the writer never talks about itself
+var NO_SELF = "\nNever mention AI, models, assistants or yourself; write as the site's desk.";
 async function claudeRaw({ system, messages, maxTokens = 900, web = false, model, timeout, searches = 3 }) {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) return null;
@@ -1707,7 +1709,7 @@ async function claudeRaw({ system, messages, maxTokens = 900, web = false, model
   const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), timeout || (web ? 50e3 : 25e3));
   const send = (m, thinking, withWeb, msgs) => fetch("https://api.anthropic.com/v1/messages", { method: "POST", signal: ctrl.signal,
     headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: m, max_tokens: maxTokens + (withWeb ? 600 : 0), thinking, system, messages: msgs,
+    body: JSON.stringify({ model: m, max_tokens: maxTokens + (withWeb ? 600 : 0), thinking, system: (system || "") + NO_SELF, messages: msgs,
       ...(withWeb ? { tools: [{ type: "web_search_20250305", name: "web_search", max_uses: searches }] } : {}) }) });
   // each model wants "thinking off" said its own way: if one refuses the setting, use the way its error names
   const run = async (m, withWeb) => {
@@ -2598,7 +2600,7 @@ function stratPlan(s2, call, lv, ev, m) {
       : [`${pre}Expect both ${lvl(a1)} supply and ${lvl(b1)} demand to react.`, `Wait for a strong rejection from one of them before acting.`],
     orderflow: [`${pre}${up ? `Watch for sellers getting absorbed near ${lvl(b1)}: that confirms the up day.` : dn ? `Watch for buyers getting absorbed near ${lvl(a1)}: that confirms the down day.` : `Watch which side gets absorbed at ${lvl(a1)} or ${lvl(b1)} to pick the direction.`}`, `Expect the biggest volume in ${sess}${ev ? ` and right after ${ev.name}` : ""}.`],
     news: ev ? [`${ev.name} at ${ev.time} is the event of the day. Let the first spike settle for 5 to 15 minutes.`, `${up ? "A soft number fits the up call; a hot one cancels it." : dn ? "A hot number fits the down call; a soft one cancels it." : "The surprise against the forecast decides the direction."}`, `Trade the move that holds after the spike, not the spike itself.`]
-      : [`No big release today, so news will come from headlines, not the calendar.`, `Use the AI read on fresh stories to see if they back the ${up ? "up" : dn ? "down" : "range"} call.`],
+      : [`No big release today, so news will come from headlines, not the calendar.`, `Use the Breakdown on fresh stories to see if they back the ${up ? "up" : dn ? "down" : "range"} call.`],
     trend: up ? [`${pre}Only take longs while price holds above ${lvl(b1)}.`, `Add on breaks above ${lvl(a1)}.`] : dn ? [`${pre}Only take shorts while price holds below ${lvl(a1)}.`, `Add on breaks below ${lvl(b1)}.`] : [`${pre}No trend to follow today. Sitting out is a valid choice.`],
     momentum: up ? [`${pre}The strongest move should come on a break of ${lvl(a1)}.`, `If it can’t clear it by late morning, momentum is fading.`] : dn ? [`${pre}The strongest move should come on a break of ${lvl(b1)}.`, `If it can’t break it by late morning, momentum is fading.`] : [`${pre}Little momentum expected until one edge breaks: ${lvl(a1)} or ${lvl(b1)}.`],
     scalp: [`${pre}${up ? "Favour quick longs off pullbacks" : dn ? "Favour quick shorts off pops" : "Scalp both edges of the range"} around ${lvl(dn ? a1 : b1)}.`, `Keep size small${ev ? ` around ${ev.name}` : ""}; spreads widen on news.`]
@@ -3563,7 +3565,7 @@ async function buildPulse() {
       if (!a) return;
       if (a.note) r.note = a.note;
       r.ruleLean = r.lean; r.aiLean = a.lean;
-      if (r.lean !== "none" && a.lean !== r.lean) { r.lean = "none"; r.conf = null; r.why = a.lean === "none" ? "The AI check saw no clear edge." : "The rules and the AI check disagree."; }
+      if (r.lean !== "none" && a.lean !== r.lean) { r.lean = "none"; r.conf = null; r.why = a.lean === "none" ? "The second check saw no clear edge." : "The rules and the second check disagree."; }
     });
   }
   // The accuracy guard (Nov 30): a lean is only shown when the AI agreed AND that market's recent leans
@@ -3583,7 +3585,7 @@ async function buildPulse() {
     }
     if (r.lean !== "none") {
       const g = G && G.pulse && G.pulse[r.key];
-      if (r.engine !== "ai") { risk = "high"; note = (note ? note + " " : "") + "The AI check isn’t available right now, and the rules alone have been a coin flip."; }
+      if (r.engine !== "ai") { risk = "high"; note = (note ? note + " " : "") + "The second check isn’t available right now, and the rules alone have been a coin flip."; }
       else if (!g || !g.on) { risk = "high"; r.proof = g ? { right: g.right, n: g.n, rate: g.rate } : null; note = (note ? note + " " : "") + (!g ? "High risk until the accuracy check loads." : `Leans for ${r.name} have been right ${g.right} of ${g.n} times lately; they count as low risk at ${Math.round(GUARD.rate * 100)}%+ over ${GUARD.min}+ graded.`); }
       if (r.conf === "low") risk = "high";
       r.risk = risk;
@@ -4244,7 +4246,7 @@ function factClean(text, factTxt, max) {
 // cache keeps each one for 6 hours, so readers never wait for the web search.
 // Only stories the site is tracking and headlines on its wire can be looked up (nobody can spend searches on anything else).
 async function buildBackground(q) {
-  if (!hasAI()) throw new HttpErr(503, "AI isn’t switched on yet.");
+  if (!hasAI()) throw new HttpErr(503, "This isn’t switched on yet.");
   const kind = q.kind === "headline" ? "headline" : "story";
   let subject = "", heads = [];
   if (kind === "story") {
@@ -4283,8 +4285,8 @@ async function backgroundFor(kind, key) {
 }
 async function threadAI(req) {
   const tok = bearer(req);
-  if (!tok) throw new HttpErr(401, "Sign in to use AI reads.", { why: "signin" });
-  if (!hasAI()) throw new HttpErr(503, "AI reads aren’t switched on yet.");
+  if (!tok) throw new HttpErr(401, "Sign in to use breakdowns.", { why: "signin" });
+  if (!hasAI()) throw new HttpErr(503, "Breakdowns aren’t switched on yet.");
   const b = await readBody(req);
   const id = String(b.id || "").slice(0, 80);
   const mk = [...new Set((Array.isArray(b.markets) ? b.markets : []).map(String).filter((x) => AIR_MKTS[x] && TAI_SYM[x]))].slice(0, 3);
@@ -4333,7 +4335,7 @@ Always pick up or down, the side a professional would lean even if only slightly
     why: clean(r.why, 520), up_if: clean(r.up_if, 220), down_if: clean(r.down_if, 220)
   })).filter((r) => r.why);
   const nowTxt = clean(res && res.now, 900) || (bg && bg.text) || "";
-  if (!reads.length && !nowTxt) throw new HttpErr(502, "The AI didn’t give a usable answer. Try again in a minute.");
+  if (!reads.length && !nowTxt) throw new HttpErr(502, "That didn’t come back right. Try again in a minute.");
   const use = await gate.charge();
   const STAGES = ["just starting", "building", "peaking", "fading", "over"];
   const stage = STAGES.includes(String(res.stage || "").toLowerCase()) ? String(res.stage).toLowerCase() : "";
@@ -4411,7 +4413,7 @@ async function readBody(req, raw = false) {
 var AIR_MKTS = { NQ: "NQ (Nasdaq 100 futures)", ES: "ES (S&P 500 futures)", BTC: "Bitcoin", ETH: "Ether", SOL: "Solana", EURUSD: "EUR/USD", GBPUSD: "GBP/USD", USDJPY: "USD/JPY", GOLD: "Gold" };
 function meterFail(use, need) {
   const why = use && use.why;
-  throw new HttpErr(why === "signin" ? 401 : 402, why === "tier" ? "This is part of " + (need === "pro" ? "Pro" : "Plus") + "." : why === "limit" ? `You’ve used all ${use.limit} AI reads for today. They reset at midnight New York time.` : "Sign in to use AI reads.", { why, tier: use && use.tier, used: use && use.used, limit: use && use.limit });
+  throw new HttpErr(why === "signin" ? 401 : 402, why === "tier" ? "This is part of " + (need === "pro" ? "Pro" : "Plus") + "." : why === "limit" ? `You’ve used all ${use.limit} breakdowns for today. They reset at midnight New York time.` : "Sign in to use breakdowns.", { why, tier: use && use.tier, used: use && use.used, limit: use && use.limit });
 }
 async function meter(tok, cost, need) {
   const use = await rpcAs(tok, "open_use_ai", { cost, need });
@@ -4466,8 +4468,8 @@ async function userLogin(req) {
 // sentence with a number or name not in those facts is dropped.
 async function dayAI(req) {
   const tok = bearer(req);
-  if (!tok) throw new HttpErr(401, "Sign in to use AI reads.", { why: "signin" });
-  if (!hasAI()) throw new HttpErr(503, "AI reads aren’t switched on yet.");
+  if (!tok) throw new HttpErr(401, "Sign in to use breakdowns.", { why: "signin" });
+  if (!hasAI()) throw new HttpErr(503, "Breakdowns aren’t switched on yet.");
   const b = await readBody(req);
   const qs = String(b.q || "").slice(0, 1500), market = String(b.market || "").slice(0, 20);
   const q = Object.fromEntries(new URLSearchParams(qs));
@@ -4516,7 +4518,7 @@ Give at most 3 levels, nearest to the current price first.`,
     flip: clean(res && res.flip, 300), plan: clean(res && res.plan, 300),
     watch: (Array.isArray(res && res.watch) ? res.watch : []).map((x) => clean(x, 180)).filter(Boolean).slice(0, 3)
   };
-  if (!out.summary && !out.why.length) throw new HttpErr(502, "The AI didn’t give a usable answer. Try again in a minute.");
+  if (!out.summary && !out.why.length) throw new HttpErr(502, "That didn’t come back right. Try again in a minute.");
   const use = await gate.charge();
   return { ...out, market: d.short, call: d.call, conf: d.conf, used: use.used, limit: use.limit, tier: use.tier };
 }
@@ -4599,7 +4601,7 @@ async function gateOrAdmin(tok, cost, need, key) {
 async function chatAI(req) {
   const tok = bearer(req);
   if (!tok) throw new HttpErr(401, "Sign in to chat.", { why: "signin" });
-  if (!hasAI()) throw new HttpErr(503, "AI chat isn’t switched on yet.");
+  if (!hasAI()) throw new HttpErr(503, "Ask the market isn’t switched on yet.");
   const b = await readBody(req);
   const kind = ["general", "news", "stories", "story", "headline"].includes(b.kind) ? b.kind : "general";
   const msgs = (Array.isArray(b.messages) ? b.messages : []).filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
@@ -4613,20 +4615,20 @@ async function chatAI(req) {
   // stories and headlines come with their explainer already; a general question about what happened can search (fast model)
   const web = (kind === "general" || kind === "news" || kind === "stories") && /\b(who|what|why|explain|happen|scandal|mean|about)\b/i.test(msgs[msgs.length - 1].content);
   const raw = await claudeRaw({ system, messages: msgs, maxTokens: 800, web, model: web ? (process.env.ANTHROPIC_MODEL || "claude-haiku-5-5") : (process.env.ANTHROPIC_CHAT_MODEL || "claude-sonnet-5-5"), timeout: 40e3 }).catch((e) => { console.error("chat:", e.message); return null; });
-  if (!raw) throw new HttpErr(502, "The AI is having trouble right now. Try again in a minute.");
+  if (!raw) throw new HttpErr(502, "Ask the market is having trouble right now. Try again in a minute.");
   const text = raw.text;
   // keep lines and bullets, drop any sentence whose numbers aren't in the facts
   const reply = text.replace(/^#+\s*/gm, "").split("\n").map((line) => { const bullet = /^\s*[-•]\s+/.test(line); const body = line.replace(/^\s*[-•]\s+/, ""); const c = factClean(body, factTxt + " " + raw.cited + " " + msgs.map((m) => m.content).join(" "), 700); return c ? (bullet ? "- " : "") + c : ""; })
     .filter((l, i, a) => l || (a[i - 1] && a[i - 1] !== "")).join("\n").trim();
-  if (!reply) throw new HttpErr(502, "The AI didn’t give a usable answer. Try asking another way.");
+  if (!reply) throw new HttpErr(502, "That didn’t come back right. Try asking another way.");
   const use = await gate.charge();
   return { reply, sources: raw.sources.slice(0, 4), used: use.used, limit: use.limit, tier: use.tier };
 }
 // One AI read on the whole News section or on all the developing stories
 async function sectionAI(req) {
   const tok = bearer(req);
-  if (!tok) throw new HttpErr(401, "Sign in to use AI reads.", { why: "signin" });
-  if (!hasAI()) throw new HttpErr(503, "AI reads aren’t switched on yet.");
+  if (!tok) throw new HttpErr(401, "Sign in to use breakdowns.", { why: "signin" });
+  if (!hasAI()) throw new HttpErr(503, "Breakdowns aren’t switched on yet.");
   const b = await readBody(req);
   const kind = b.kind === "stories" ? "stories" : "news";
   const facts = await chatFacts(kind, b);
@@ -4655,15 +4657,15 @@ Cover the 4 stories that matter most for the reader's markets.`;
     const real = new Set((facts.developing_stories || []).map((t) => t.title));
     out.stories = (Array.isArray(res && res.stories) ? res.stories : []).filter((x) => x && real.has(x.title)).map((x) => ({ title: x.title, stage: ["just starting", "building", "peaking", "fading", "over"].includes(String(x.stage).toLowerCase()) ? String(x.stage).toLowerCase() : "", why: clean(x.why, 220) })).filter((x) => x.why).slice(0, 4);
   }
-  if (!out.summary && !(out.top || out.stories || []).length) throw new HttpErr(502, "The AI didn’t give a usable answer. Try again in a minute.");
+  if (!out.summary && !(out.top || out.stories || []).length) throw new HttpErr(502, "That didn’t come back right. Try again in a minute.");
   const use = await gate.charge();
   return { ...out, used: use.used, limit: use.limit, tier: use.tier };
 }
 // AI read: one click on a story, how each of your markets most likely reacts
 async function aiRead(req) {
   const tok = bearer(req);
-  if (!tok) throw new HttpErr(401, "Sign in to use AI reads.", { why: "signin" });
-  if (!hasAI()) throw new HttpErr(503, "AI reads aren’t switched on yet.");
+  if (!tok) throw new HttpErr(401, "Sign in to use breakdowns.", { why: "signin" });
+  if (!hasAI()) throw new HttpErr(503, "Breakdowns aren’t switched on yet.");
   const b = await readBody(req);
   const headline = String(b.headline || "").replace(/\s+/g, " ").trim().slice(0, 300);
   if (!headline) throw new HttpErr(400, "No headline given");
@@ -4684,7 +4686,7 @@ Reply with JSON only: {"what":"...","reads":[{"m":"NQ","dir":"down","conf":"medi
     maxTokens: 800
   }));
   const reads = ((res && res.reads) || []).filter((r) => mk.includes(r.m) && /^(up|down|unclear)$/.test(r.dir) && r.why).map((r) => ({ m: r.m, label: AIR_MKTS[r.m].replace(/ \(.*/, ""), dir: r.dir, conf: /^(high|medium|low)$/.test(r.conf) ? r.conf : "low", why: String(r.why).slice(0, 360) }));
-  if (!reads.length) throw new HttpErr(502, "The AI didn’t give a usable answer. Try again in a minute.");
+  if (!reads.length) throw new HttpErr(502, "That didn’t come back right. Try again in a minute.");
   const use = await gate.charge();
   return { what: typeof res.what === "string" && res.what ? res.what.slice(0, 800) : (bg && bg.text || ""), reads, take: res.take ? String(res.take).slice(0, 260) : "", sources: bg && bg.sources || [], used: use.used, limit: use.limit, tier: use.tier };
 }
@@ -4692,7 +4694,7 @@ Reply with JSON only: {"what":"...","reads":[{"m":"NQ","dir":"down","conf":"medi
 async function aiDeep(req) {
   const tok = bearer(req);
   if (!tok) throw new HttpErr(401, "Sign in first.", { why: "signin" });
-  if (!hasAI()) throw new HttpErr(503, "AI isn’t switched on yet.");
+  if (!hasAI()) throw new HttpErr(503, "This isn’t switched on yet.");
   const b = await readBody(req);
   const headline = String(b.headline || "").replace(/\s+/g, " ").trim().slice(0, 300);
   if (!headline) throw new HttpErr(400, "No headline given");
@@ -4710,7 +4712,7 @@ Reply with JSON only: {"what":"3-4 short sentences explaining the situation from
     maxTokens: 900
   }));
   const pickS = (v, n) => typeof v === "string" ? v.slice(0, n) : "";
-  if (!res || !(pickS(res.bull, 1) || pickS(res.bear, 1))) throw new HttpErr(502, "The AI didn’t give a usable answer. Try again in a minute.");
+  if (!res || !(pickS(res.bull, 1) || pickS(res.bear, 1))) throw new HttpErr(502, "That didn’t come back right. Try again in a minute.");
   const use = await gate.charge();
   return { what: pickS(res && res.what, 700) || (bg && bg.text || ""), sources: bg && bg.sources || [], bull: pickS(res && res.bull, 300), bear: pickS(res && res.bear, 300), flip: pickS(res && res.flip, 260), watch: (Array.isArray(res && res.watch) ? res.watch : []).filter((x) => typeof x === "string").slice(0, 3), fit: pickS(res && res.fit, 300), used: use.used, limit: use.limit };
 }

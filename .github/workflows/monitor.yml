@@ -1,0 +1,51 @@
+# Site monitor (Dec 12, Alex: "a 24/7 scanning bot"). Every hour it loads the live site's code with today's real data
+# on phones, tablets, laptops, big monitors, Safari, phones sideways, zoomed browsers and larger text, and checks the
+# live pages and data feeds. It looks for glitches, cut-off or overlapping things, uneven or empty boxes, buttons stuck
+# to boxes, duplicate or useless buttons, the word "AI", error boxes and broken values. Problems go into one GitHub
+# issue ("Site monitor: problems found"), which Claude reads, fixes and reports to Alex; a clean scan closes it.
+name: site monitor
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [no-ai]  # TEMP: one trial run before publishing; removed when merged
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: site-monitor
+  cancel-in-progress: false
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      LIVE_DATA: https://the-open-one.vercel.app
+      SITE: https://the-open-one.vercel.app
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the browsers (Chrome's and Safari's engines)
+        run: npm i --no-save playwright@1.56.0 && npx playwright install --with-deps chromium webkit
+      - name: Live site and data feeds
+        continue-on-error: true
+        run: node tests/live.health.mjs > health.txt 2>&1; cat health.txt
+      - name: Every page with today's live data (phones to big monitors)
+        continue-on-error: true
+        run: node tests/layout.check.mjs > main.txt 2>&1; cat main.txt
+      - name: Phones sideways, zoomed browsers, larger text
+        continue-on-error: true
+        env:
+          LAYOUT_SET: extra
+        run: node tests/layout.check.mjs > extra.txt 2>&1; cat extra.txt
+      - name: Safari on iPhone, iPad and Mac
+        continue-on-error: true
+        env:
+          LAYOUT_SET: safari
+        run: node tests/layout.check.mjs > safari.txt 2>&1; cat safari.txt
+      - name: Report (open, update or close the monitor issue)
+        run: node tests/monitor.report.mjs health.txt main.txt extra.txt safari.txt

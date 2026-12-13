@@ -147,6 +147,41 @@ const AUDIT = ({ SCROLLERS }) => {
           while ((n = tw.nextNode())) { if (!n.textContent.trim()) continue; const pe = n.parentElement; if (!vis(pe) || pe.closest(".risk,.pill,.badge,kbd,.cnt,.count,.nr-chip")) continue; const c = getComputedStyle(pe); st.add(c.fontWeight + " " + c.fontSize); }
           if (st.size > 1) out.push(`button "${name(b)}" mixes text styles (${[...st].join(" / ")})`);
         });
+        // Dec 12: a title, button or label sitting right on the edge of the box below it (the Developing stories button touched its box)
+        document.querySelectorAll("body *").forEach((b) => {
+          if (!vis(b) || b.closest(SCROLLERS) || b.closest("[hidden],#toastStack,#boot")) return;
+          const s = getComputedStyle(b); if (/(absolute|fixed)/.test(s.position)) return;
+          if (!["Top", "Right", "Bottom", "Left"].every((k) => parseFloat(s["border" + k + "Width"]) > 0 && !/rgba\(0, 0, 0, 0\)/.test(s["border" + k + "Color"]))) return;
+          const B = b.getBoundingClientRect(); if (B.height < 40) return;
+          let p = b.previousElementSibling; while (p && !vis(p)) p = p.previousElementSibling;
+          if (!p || /(absolute|fixed)/.test(getComputedStyle(p).position)) return;
+          const P = p.getBoundingClientRect();
+          if (P.right <= B.left || P.left >= B.right || P.height < 8) return;
+          const gap = B.top - P.bottom;
+          if (gap >= 0 && gap < 6) out.push(`"${name(p)}" sits right on top of the box below it (${Math.round(gap)}px)`);
+        });
+        // Dec 12 (Alex): the site never says "AI" in its own buttons, titles, tabs, labels or notes (market topics like "AI and chips" are fine)
+        const AI_OK = /AI (and|&) chips|Chips (and|&) AI|Tech and AI|AI coins|AI[- ]themed|AI theme|AI trade|AI stocks|AI agent|AI spending|AI hype|AI chip/gi;
+        document.querySelectorAll("button, [role=tab], h1, h2, h3, .sec, .page-intro, .pill, .ai-ask-note, .air-head, .tag, label, .plan-feat, .mast, .ms-row").forEach((e) => {
+          if (!vis(e)) return; const t = (e.innerText || "").replace(AI_OK, "");
+          if (/\bAI\b/.test(t)) out.push(`says "AI": "${name(e)}"`);
+        });
+        // Dec 12 monitor: broken pieces a visitor would see (an error box, "undefined", "NaN", an empty price)
+        document.querySelectorAll(".err").forEach((e) => { if (vis(e)) out.push(`error box showing: "${name(e)}"`); });
+        { const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n;
+          while ((n = tw.nextNode())) { const t = n.textContent; if (!/\bundefined\b|\bNaN\b|\[object Object\]|\$NaN|Infinity%/.test(t)) continue; const pe = n.parentElement; if (!pe || !vis(pe) || pe.closest("script,style,code,.gl,dd")) continue; out.push(`broken value showing: "${t.trim().slice(0, 60)}"`); } }
+        // two buttons with the same words side by side in one place: one of them is useless
+        document.querySelectorAll("body *").forEach((p) => {
+          const bs = [...p.children].filter((c) => c.matches("button,a.btn-ghost,a.btn-primary,.linkbtn") && vis(c)).map((c) => (c.innerText || "").trim().toLowerCase()).filter(Boolean);
+          const dup = bs.find((t, i) => bs.indexOf(t) !== i && !/^[0-9]{1,2}$/.test(t)); // (calendar day numbers repeat across months) if (dup) out.push(`two "${dup}" buttons side by side`);
+        });
+        // Dec 11-12 (Alex): every lean is one direction with a risk tag, never "no direction", "mixed" or "paused"
+        document.querySelectorAll(".pill, .lens, .bsum-r, .pl-lean, .lsr-call, .rel-call, .dp-h, .air-dir, .sai-top").forEach((e) => {
+          if (vis(e) && /No (clear )?direction|No lean|Lean paused|Headlines are (mixed|evenly split)|\bmixed\b/i.test(e.innerText || "")) out.push(`lean without a direction: "${name(e)}"`);
+        });
+        // one "Write my …" button per screen
+        const asks = [...document.querySelectorAll(".ai-go")].filter(vis);
+        if (asks.length > 1) out.push(`${asks.length} "Write my…" buttons showing at once`);
         return [...new Set(out)].slice(0, 12);
       };
 // Empty gaps (Dec 6): a card left alone with a big empty stretch beside it, a box much narrower than the column it
