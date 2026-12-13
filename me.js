@@ -653,6 +653,28 @@ async function sha256hex(t) { const b = await crypto.subtle.digest('SHA-256', ne
 // Dec 11 (Alex): phones and tablets use the same-tab redirect instead. Google's button opens a new tab there, and when
 // it closes the phone can land on some other old tab (Alex ended up on ad redirects), not back on this site.
 const TOUCH_ONLY = () => { try { return matchMedia('(hover: none) and (pointer: coarse)').matches; } catch { return false; } };
+// Dec 13 (Alex: Google's screen said "continue to …supabase.co" on his phone): phones go to Google and come straight
+// back to this site's own address, then the database is signed into with Google's ID card (the same way the computer
+// button works). So Google's screen names The Open One, and it's still one tab, no pop-ups.
+const G_BACK = '/auth/google';
+let gReturnErr = '';
+const hex16 = () => [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join('');
+async function googleRedirect() {
+  const raw = hex16(), state = hex16();
+  try { sessionStorage.setItem('gAuth', JSON.stringify({ raw, state, back: location.pathname === G_BACK ? '/' : location.pathname + location.search })); } catch {}
+  const q = new URLSearchParams({ client_id: GOOGLE_CLIENT_ID, redirect_uri: location.origin + G_BACK, response_type: 'id_token', scope: 'openid email profile', nonce: await sha256hex(raw), state, prompt: 'select_account' });
+  location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + q);
+}
+// Back from Google: take the ID card out of the address (so it's never left in the history), check it's the reply to our own request
+function takeGoogleReturn() {
+  if (location.pathname !== G_BACK) return null;
+  const h = new URLSearchParams(location.hash.slice(1));
+  let saved = null; try { saved = JSON.parse(sessionStorage.getItem('gAuth')); sessionStorage.removeItem('gAuth'); } catch {}
+  history.replaceState(null, '', saved && saved.back || '/');
+  if (h.get('error')) return { error: h.get('error') === 'access_denied' ? 'Google sign-in was cancelled.' : 'Google couldn’t sign you in. Try again.' };
+  if (!saved || !h.get('id_token') || h.get('state') !== saved.state) return { error: 'That sign-in didn’t finish. Tap Continue with Google again.' };
+  return { token: h.get('id_token'), raw: saved.raw };
+}
 async function mountGoogleButton() {
   if (!GOOGLE_CLIENT_ID || !sb || TOUCH_ONLY()) return;
   try {
@@ -691,7 +713,11 @@ function showGate(reset = false) {
   $('#aForgot').onclick = () => setMode('forgot');
   $('#aSubmit').onclick = submit;
   ['aEmail', 'aUser', 'aId', 'aPass'].forEach(id => $('#' + id).addEventListener('keydown', e => { if (e.key === 'Enter') submit(); }));
-  $('#gGoogle').onclick = async () => { const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: redirectURL() } }); if (error) msg('aMsg', friendly(error)); };
+  $('#gGoogle').onclick = async () => {
+    if (GOOGLE_CLIENT_ID && TOUCH_ONLY()) { msg('aMsg', 'Opening Google…', true); return googleRedirect(); }
+    const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: redirectURL() } }); if (error) msg('aMsg', friendly(error));
+  };
+  if (gReturnErr) { const t = gReturnErr; setTimeout(() => msg('aMsg', t), 0); setTimeout(() => { gReturnErr = ''; }, 8000); }
   mountGoogleButton();
   $('#rSubmit').onclick = async () => {
     const p = $('#aNew').value; if (p.length < 8) return msg('rMsg', 'Use at least 8 characters.');
@@ -957,14 +983,21 @@ export async function initMe(onReady) {
     startWizardIfNeeded();
     return;
   }
+  const gr = takeGoogleReturn(); // before the database client looks at the address
   sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
-  let handled = null;
+  let handled = null, gPending = false;
+  if (gr && gr.token) {
+    gPending = true;
+    if (window.bootStep) window.bootStep('Signing you in');
+    sb.auth.signInWithIdToken({ provider: 'google', token: gr.token, nonce: gr.raw }).then(({ error }) => { gPending = false; if (error) { gReturnErr = friendly(error); showGate(); } }, () => { gPending = false; gReturnErr = 'Google sign-in didn’t go through. Try again.'; showGate(); });
+  } else if (gr && gr.error) gReturnErr = gr.error;
   sb.auth.onAuthStateChange((event, session) => {
     if (event === 'PASSWORD_RECOVERY') { me.user = session && session.user; setTimeout(() => showGate(true), 0); return; }
     if (session && session.user) {
       if (handled === session.user.id) return; handled = session.user.id;
       setTimeout(() => afterSignIn(session.user), 0);
     } else if (event === 'INITIAL_SESSION' || event === 'SIGNED_OUT') {
+      if (event === 'INITIAL_SESSION' && gPending) return; // Google's ID card is being checked: no sign-in screen flash
       handled = null; me.user = null; me.answers = null; loadPlan(); window.dispatchEvent(new Event('open:user'));
       if (event === 'SIGNED_OUT') { readyFired = false; if (location.pathname !== '/') { history.pushState(null, '', '/'); dispatchEvent(new PopStateEvent('popstate')); } }
       showGate();
