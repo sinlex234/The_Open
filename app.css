@@ -2826,3 +2826,5 @@ html.entering .foot{animation:enFade .8s .5s ease both}
 /* wide rows and cards sink less, so they don't look like they shrink */
 :is(.th-item,.qcell[role=button],.ff-row>summary,.linkbtn):not(:disabled):active{scale:.985}
 @media (prefers-reduced-motion:reduce){main,main.pg-out{transition:none;transform:none}:is(button,.btn-primary,.btn-ghost,.chip,.nav a,.icon-btn,.ai-btn,.acct-btn,.more,.tn-day,.wz-opt,[role=button],.rx-btn,.th-item):active{scale:none}.tabp.on,.fill-in,html.entering *,main.pg-in>*,main.pg-in .front3>div>*{animation:none!important}}
+/* phones: the surprise tag sits on its own line under the event name, so bigger text never pushes it out of the column */
+@media (max-width:760px){.ff-e .smt-chip{display:table;margin:0.25rem 0 0.5rem;max-width:100%}}
