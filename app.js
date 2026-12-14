@@ -1691,6 +1691,8 @@ function mountComingUp() {
   api('calendar', 10 * 60e3).then(cal => {
     if (!box.isConnected) return;
     const list = tnUpcoming(cal.events || [], 8), now = Date.now();
+    // nothing to show: no hole beside a long Live read, the two boxes stack instead (Dec 14 scan)
+    box.classList.toggle('cu-none', !list.length);
     if (!list.length) { box.hidden = true; return; }
     const day = t => dayIn(t) === dayIn(now) ? 'Today' : new Date(t).toLocaleDateString('en-US', { timeZone: TZ, weekday: 'short' });
     box.innerHTML = `<div class="cu-h"><span>Coming up</span><a href="/calendar">Calendar</a></div><ol class="cu-list">${list.map(e => `<li><a href="/calendar" data-cu-date="${nyParts(e.time).date}" title="Open ${esc(day(e.time))} on the calendar">
@@ -1704,7 +1706,7 @@ function mountComingUp() {
     const beside = () => pulse && !pulse.hidden && sess && Math.abs(pulse.getBoundingClientRect().top - sess.getBoundingClientRect().top) < 4;
     keepFitted('cu', () => { if (!beside()) { items().forEach((x, i) => { x.hidden = i >= 3; }); box.hidden = false; return; } box.hidden = false; fitTo(items(), pulse, 0); box.hidden = !items().some(x => !x.hidden); }, pulse);
     box.querySelectorAll('[data-cu-date]').forEach(a => a.onclick = ev => { ev.preventDefault(); CAL.sel = a.dataset.cuDate; CAL.month = monthKey(a.dataset.cuDate); go('/calendar'); });
-  }).catch(() => { box.hidden = true; });
+  }).catch(() => { box.hidden = true; box.classList.add('cu-none'); });
 }
 function mountSessions() {
   mountComingUp();
