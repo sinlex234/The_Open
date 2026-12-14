@@ -832,6 +832,43 @@ function reactTxt(r) {
 const SECTION_NAMES = { economy: 'Economy', centralbanks: 'Central banks', world: 'World and politics', companies: 'Companies', tech: 'Tech and AI', commodities: 'Energy and commodities', currencies: 'Currencies', crypto: 'Crypto', markets: 'Markets' };
 const rankStories = items => [...items].sort((a, b) => relevance(b) - relevance(a));
 // note: 'all' shows every relevant note, a number caps how many notes one list shows, 0 shows none
+// ---------- Dec 14 (Alex): a headline opens the story here on the site; the outlet's name under it is the link out ----------
+const STORY = new Map();
+function stOpen(i, cls) { STORY.set(String(i.id), i); return `<button type="button" class="${cls} st-open" data-story="${esc(i.id)}" aria-haspopup="dialog">${esc(i.title)}</button>`; }
+const srcLink = i => i.link ? `<a class="src-l" href="${esc(safeUrl(i.link))}" target="_blank" rel="noopener" title="Read it on ${esc(i.source)}">${esc(i.source)}<span aria-hidden="true">↗</span></a>` : esc(i.source);
+function storySheetHTML(i) {
+  const fy = forYouHeadline(i), d = i.dirs || {}, r = i.reaction, n = i.outlets || i.count || 1;
+  const others = [...new Set((i.sources || []).filter(x => x && x !== i.source))].slice(0, 6);
+  const sum = i.summary && i.summary.length > 40 && !i.summary.toLowerCase().startsWith(i.title.toLowerCase().slice(0, 40)) ? i.summary : '';
+  const mks = nrShown().filter(k => d[k]);
+  return `<p class="th-kick">${[SECTION_NAMES[i.section] || i.themeLabel || 'News', i.impact === 'high' ? 'Big story' : i.impact === 'medium' ? 'Notable' : '', ago(i.time)].filter(Boolean).map(esc).join(' · ')}</p>
+    <h2 class="lsr-h st-h">${esc(i.title)}</h2>
+    ${sum ? `<p class="hist-cap">What happened</p><p class="st-p">${esc(sum)}</p>` : ''}
+    ${i.why ? `<p class="hist-cap">Why it matters</p><p class="st-p">${esc(i.why)}</p>` : ''}
+    ${fy ? `<p class="st-p st-fy"><b>For you</b> ${esc(fy)}</p>` : ''}
+    <div class="rel-nums nr-stats st-stats">${mks.map(k => { const v = d[k]; return `<div><small>${esc(NR_MK[k])}</small><b class="${v > 0 ? 'up' : 'down'}">${v > 0 ? '↑' : '↓'} ${nrWord(v)}</b>${riskTag(STORY_ON[k] ? 'low' : 'high')}</div>`; }).join('')}
+      <div><small>Price since</small><b class="${r ? (r.change > 0 ? 'up' : r.change < 0 ? 'down' : '') : 'flat'}">${r ? esc(`${r.label} ${r.change > 0 ? '+' : r.change < 0 ? '−' : ''}${Math.abs(r.change).toLocaleString('en-US', { maximumFractionDigits: 1 })}${r.unit === '$' ? '' : ' ' + r.unit}`) : '—'}</b></div>
+      <div><small>Reported by</small><b>${n} ${n === 1 ? 'outlet' : 'outlets'}</b></div></div>
+    <div class="st-src">
+      <p class="hist-cap">Source</p>
+      ${i.link ? `<a class="btn-primary st-read" href="${esc(safeUrl(i.link))}" target="_blank" rel="noopener">Read the full story on ${esc(i.source)}<span aria-hidden="true">↗</span></a>` : `<p class="st-p">${esc(i.source)}</p>`}
+      ${others.length ? `<p class="st-also">Also reported by ${others.map(esc).join(', ')}.</p>` : i.confirmed === false && i.impact === 'high' ? '<p class="st-also">Only one outlet has this so far.</p>' : ''}
+    </div>`;
+}
+function openStory(id) {
+  const i = STORY.get(String(id)); if (!i) return;
+  let o = $('#stModal');
+  if (!o) { o = document.createElement('div'); o.id = 'stModal'; o.className = 'lsr'; document.body.appendChild(o); }
+  const from = document.activeElement;
+  o.hidden = false; document.body.classList.add('room-open');
+  o.innerHTML = `<div class="lsr-in th-box st-box" role="dialog" aria-modal="true" aria-label="${esc(i.title)}"><div class="lsr-top"><p class="lsr-k">Story</p><button type="button" class="lsr-x st-x" aria-label="Close">×</button></div>${storySheetHTML(i)}</div>`;
+  const close = () => { o.hidden = true; o.innerHTML = ''; document.body.classList.remove('room-open'); if (from && from.focus) from.focus({ preventScroll: true }); };
+  o.querySelector('.st-x').onclick = close; o.onclick = ev => { if (ev.target === o) close(); };
+  o.closeSheet = close; o.querySelector('.st-x').focus({ preventScroll: true });
+  track('story-open');
+}
+document.addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('[data-story]'); if (b) { ev.preventDefault(); openStory(b.dataset.story); } });
+document.addEventListener('keydown', ev => { const o = $('#stModal'); if (ev.key === 'Escape' && o && !o.hidden && o.closeSheet) o.closeSheet(); });
 function storyList(items, opts = {}) {
   let left = opts.notes === 'all' ? Infinity : opts.notes ?? 3;
   const seenWhy = new Set();
@@ -842,10 +879,10 @@ function storyItem(i, { why = true, explain = false, fy: showFy = true, mark = n
   const isMine = mark ?? !!fy;
   const showWhy = why && i.why && (depth() !== 'quick' || !fy);
   return `<li class="${isMine ? 'mine' : ''}" data-id="${esc(i.id)}">
-    <a class="t" href="${esc(safeUrl(i.link))}" target="_blank" rel="noopener">${esc(i.title)}</a>
+    ${stOpen(i, 't')}
     ${showWhy ? `<div class="why">${esc(i.why)}</div>` : ''}
     ${fy ? `<div class="fy"><b>For you</b>${esc(fy)}</div>` : ''}
-    <div class="meta">${i.breaking ? '<span class="brk">Breaking</span>' : ''}<span class="imp ${esc(i.impact || 'low')}">${i.impact === 'high' ? 'Big story' : i.impact === 'medium' ? 'Notable' : 'Minor'}</span><span>${esc(SECTION_NAMES[i.section] || i.themeLabel || '')}</span><span>${esc(i.source)}${(i.outlets || i.count) > 1 ? ` and ${(i.outlets || i.count) - 1} more` : i.impact === 'high' && i.confirmed === false ? ' only <span class="unconf" title="Only one outlet has this so far">not yet confirmed</span>' : ''}</span><span>${ago(i.time)}</span>${reactTxt(i.reaction)}
+    <div class="meta">${i.breaking ? '<span class="brk">Breaking</span>' : ''}<span class="imp ${esc(i.impact || 'low')}">${i.impact === 'high' ? 'Big story' : i.impact === 'medium' ? 'Notable' : 'Minor'}</span><span>${esc(SECTION_NAMES[i.section] || i.themeLabel || '')}</span><span>${srcLink(i)}${(i.outlets || i.count) > 1 ? ` and ${(i.outlets || i.count) - 1} more` : i.impact === 'high' && i.confirmed === false ? ' only <span class="unconf" title="Only one outlet has this so far">not yet confirmed</span>' : ''}</span><span>${ago(i.time)}</span>${reactTxt(i.reaction)}
       ${explain ? `<button class="linkbtn wi-x" data-x="${esc(i.id)}" aria-expanded="false">Explain this</button>` : ''}${rhymeBtn(i)}</div>
     ${explain ? `<div class="wi-explain" id="x-${esc(i.id)}" hidden></div>` : ''}${rhymeBox(i)}</li>`;
 }
@@ -1907,7 +1944,7 @@ function nrChips(i) { const d = i.dirs || {}; return nrShown().filter(k => d[k])
 // ---------- News: a newsroom front page ----------
 // Top stories first (one lead, two beside it), then everything else by time. Each row: time, headline, one quiet line.
 function nrMeta(i, explain) {
-  const src = `${esc(i.source)}${(i.outlets || i.count) > 1 ? ` +${(i.outlets || i.count) - 1}` : i.confirmed === false && i.impact === 'high' ? ' only' : ''}`;
+  const src = `${srcLink(i)}${(i.outlets || i.count) > 1 ? ` +${(i.outlets || i.count) - 1}` : i.confirmed === false && i.impact === 'high' ? ' only' : ''}`;
   return `<p class="nr-meta">${i.breaking ? '<span class="nr-brk">Breaking</span>' : ''}${nrChips(i)}<span>${src}</span><span>${esc(SECTION_NAMES[i.section] || i.themeLabel || '')}</span>${reactTxt(i.reaction)}${explain ? `<button class="linkbtn wi-x" data-x="${esc(i.id)}" aria-expanded="false">Explain this</button>` : ''}${rhymeBtn(i)}${airBtn(i.title, true)}${i.noSave ? '' : svBtn({ link: i.link, title: i.title, source: i.source, time: i.time })}</p>${explain ? `<div class="wi-explain" id="x-${esc(i.id)}" hidden></div>` : ''}${rhymeBox(i)}`;
 }
 function newsroomHTML(items, ranked, mineFirst = true, cap = 10) {
@@ -1934,7 +1971,7 @@ function newsroomHTML(items, ranked, mineFirst = true, cap = 10) {
   const fy = lead ? forYouHeadline(lead) : null;
   const leadHTML = lead ? `<article class="nr-lead${mine(lead) ? ' mine' : ''}">
       <p class="nr-eye nr-eye-sv"><span>${mineFirst && mine(lead) ? 'Top story for your markets' : 'Most influential right now'} · ${ago(lead.time)}</span>${svBtn({ link: lead.link, title: lead.title, source: lead.source, time: lead.time })}</p>
-      <a class="nr-h1" href="${esc(safeUrl(lead.link))}" target="_blank" rel="noopener">${esc(lead.title)}</a>
+      ${stOpen(lead, 'nr-h1')}
       ${why(lead) ? `<p class="nr-why">${esc(lead.why)}</p>` : ''}
       ${fy ? `<p class="nr-fy"><b>For you</b> ${esc(fy)}</p>` : ''}
       <div class="rel-nums nr-stats">${nrShown().filter(k => (lead.dirs || {})[k]).map(k => { const d = (lead.dirs || {})[k] || 0; return `<div><small>${esc(NR_MK[k])}</small><b class="${d > 0 ? 'up' : d < 0 ? 'down' : 'flat'}">${d > 0 ? '↑' : d < 0 ? '↓' : '↕'} ${nrWord(d)}</b>${d ? riskTag(STORY_ON[k] ? 'low' : 'high') : ''}</div>`; }).join('')}
@@ -1943,7 +1980,7 @@ function newsroomHTML(items, ranked, mineFirst = true, cap = 10) {
       </div>
       ${nrMeta({ ...lead, reaction: null, dirs: {}, noSave: true }, true)}
     </article>` : '';
-  const sideHTML = side.map(i => `<article class="nr-side${mine(i) ? ' mine' : ''}"><p class="nr-eye nr-eye-sv"><span>${ago(i.time)}</span>${svBtn({ link: i.link, title: i.title, source: i.source, time: i.time })}</p><a class="nr-h2" href="${esc(safeUrl(i.link))}" target="_blank" rel="noopener">${esc(i.title)}</a>${why(i) ? `<p class="nr-why sm">${esc(i.why)}</p>` : ''}${nrMeta({ ...i, noSave: true }, true)}</article>`).join('');
+  const sideHTML = side.map(i => `<article class="nr-side${mine(i) ? ' mine' : ''}"><p class="nr-eye nr-eye-sv"><span>${ago(i.time)}</span>${svBtn({ link: i.link, title: i.title, source: i.source, time: i.time })}</p>${stOpen(i, 'nr-h2')}${why(i) ? `<p class="nr-why sm">${esc(i.why)}</p>` : ''}${nrMeta({ ...i, noSave: true }, true)}</article>`).join('');
   // At most 10 stories in all: the 3 up top plus the 7 most important of the rest, shown newest first
   const restAll = items.filter(i => !topIds.has(i.id));
   const rest = (cap ? [...restAll].sort((a, b) => rank(b) - rank(a)).slice(0, Math.max(cap - top.length, 0)) : restAll).sort((a, b) => (b.time || 0) - (a.time || 0));
@@ -1953,7 +1990,7 @@ function newsroomHTML(items, ranked, mineFirst = true, cap = 10) {
   const feed = groups.map(([name, test]) => {
     const g = rest.filter(i => !used.has(i.id) && i.time && test(i)); g.forEach(i => used.add(i.id));
     if (!g.length) return '';
-    return `<section class="nr-group"><h3 class="nr-gh">${name}</h3><ol class="nr-list">${g.map(i => { const w = i.impact === 'high' ? why(i) : ''; return `<li class="nr-row${mine(i) ? ' mine' : ''}" data-id="${esc(i.id)}"><time>${fmtTime(i.time)}</time><div><a class="nr-t" href="${esc(safeUrl(i.link))}" target="_blank" rel="noopener">${esc(i.title)}</a>${w ? `<p class="nr-why sm">${w}</p>` : ''}${nrMeta(i, true)}</div></li>`; }).join('')}</ol></section>`;
+    return `<section class="nr-group"><h3 class="nr-gh">${name}</h3><ol class="nr-list">${g.map(i => { const w = i.impact === 'high' ? why(i) : ''; return `<li class="nr-row${mine(i) ? ' mine' : ''}" data-id="${esc(i.id)}"><time>${fmtTime(i.time)}</time><div>${stOpen(i, 'nr-t')}${w ? `<p class="nr-why sm">${w}</p>` : ''}${nrMeta(i, true)}</div></li>`; }).join('')}</ol></section>`;
   }).join('');
   return `<div class="nr-top">${leadHTML}<div class="nr-sides">${sideHTML}</div></div>${feed}`;
 }
@@ -4291,7 +4328,7 @@ async function usageHTML() {
   const nameOf = f => USAGE_NAME[f] || (f.startsWith('page-') ? ((QS_PAGES.find(([, h]) => h.slice(1) === f.slice(5) || (h === '/' && f === 'page-today')) || [])[0] || f.slice(5).replace(/-/g, ' ').replace(/^./, c => c.toUpperCase())) + ' page' : f);
   return `<div class="us-list">${rows.map(([f, n]) => `<div class="us-row"><span>${esc(nameOf(f))}</span><span class="us-bar"><i style="width:${(n / mx * 100).toFixed(1)}%"></i></span><b>${n.toLocaleString()}</b><small>${(tdy[f] || 0).toLocaleString()} today</small></div>`).join('')}</div><p class="sc-fine">Last 7 days. Each feature counts at most once every 8 seconds per visitor, and nothing about who used it is stored.</p>`;
 }
-const USAGE_NAME = { 'quick-chart': 'Chart pop-up (any)', 'btn-chart-story': 'Chart button on a story', 'btn-chart-lead': 'Main story market chip', 'btn-chart-stock': 'Stock or sector chart (Markets)', 'btn-chart-coin': 'Coin chart (Crypto)', 'btn-chart-dex': 'Memecoin chart', 'btn-chart-other': 'Other chart button', 'btn-strong-weak': 'Strongest vs weakest pair', 'btn-copy-address': 'Copied a memecoin address', 'btn-copy-level': 'Copied a level', 'btn-remind': 'Release reminder', 'btn-gcal': 'Add to Google Calendar', 'btn-hours': 'Session Hours toggle', 'btn-coming-up': 'Coming up release', 'btn-random-term': 'Random term', 'glossary-quiz': 'Glossary quiz', 'btn-top': 'Back to top', 'btn-heatmap-try': 'Heatmap Try it', 'btn-sector-heatmap': 'Sectors to heatmap link', 'btn-pair-chart': 'Pair price to chart', 'key-help': 'Keyboard shortcut list', 'key-number': 'Number key to switch section', 'since-chart': 'Price chart behind a headline', save: 'Saved a story', unsave: 'Removed a saved story', 'saved-view': 'Opened saved stories', 'what-if': 'What-if switch', term: 'Market term opened', 'world-row': 'World market row opened', search: 'Quick search opened', 'search-go': 'Quick search result picked', 'timing-slot': 'Timing chart slot picked', 'story-chart': 'Developing story chart dot', 'ai-read': 'Breakdown', ask: 'Ask the market', replay: 'Release replay opened' };
+const USAGE_NAME = { 'story-open': 'Story opened on the site', 'quick-chart': 'Chart pop-up (any)', 'btn-chart-story': 'Chart button on a story', 'btn-chart-lead': 'Main story market chip', 'btn-chart-stock': 'Stock or sector chart (Markets)', 'btn-chart-coin': 'Coin chart (Crypto)', 'btn-chart-dex': 'Memecoin chart', 'btn-chart-other': 'Other chart button', 'btn-strong-weak': 'Strongest vs weakest pair', 'btn-copy-address': 'Copied a memecoin address', 'btn-copy-level': 'Copied a level', 'btn-remind': 'Release reminder', 'btn-gcal': 'Add to Google Calendar', 'btn-hours': 'Session Hours toggle', 'btn-coming-up': 'Coming up release', 'btn-random-term': 'Random term', 'glossary-quiz': 'Glossary quiz', 'btn-top': 'Back to top', 'btn-heatmap-try': 'Heatmap Try it', 'btn-sector-heatmap': 'Sectors to heatmap link', 'btn-pair-chart': 'Pair price to chart', 'key-help': 'Keyboard shortcut list', 'key-number': 'Number key to switch section', 'since-chart': 'Price chart behind a headline', save: 'Saved a story', unsave: 'Removed a saved story', 'saved-view': 'Opened saved stories', 'what-if': 'What-if switch', term: 'Market term opened', 'world-row': 'World market row opened', search: 'Quick search opened', 'search-go': 'Quick search result picked', 'timing-slot': 'Timing chart slot picked', 'story-chart': 'Developing story chart dot', 'ai-read': 'Breakdown', ask: 'Ask the market', replay: 'Release replay opened' };
 
 // ---------- Release replay: how markets moved the last several times this release came out (history, never a call) ----------
 const REPLAY_RE = [/\bcore pce\b|\bpce\b|personal (income|spending)/i, /\bcore cpi\b|\bcpi\b|consumer price/i, /\bcore ppi\b|\bppi\b|producer price/i, /non-?farm|payroll|unemployment rate|average hourly earnings|employment change/i, /unemployment claims|jobless claims|initial claims/i, /\bretail sales\b/i, /\bgdp\b|gross domestic/i, /jolts|job openings/i, /federal funds rate|fomc statement|fed interest rate|rate decision/i];
