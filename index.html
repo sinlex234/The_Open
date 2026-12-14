@@ -52,7 +52,7 @@ var spin=setInterval(function(){if(k<msgs.length-1)m.textContent=msgs[++k]},2600
 window.bootProgress=function(p){if(!done)i.style.transform='scaleX('+Math.max(.06,Math.min(1,p))+')'};
 window.bootStep=function(t){if(!done){clearInterval(spin);m.textContent=t}};
 var t0=Date.now(),MIN=matchMedia('(prefers-reduced-motion: reduce)').matches?0:1700;
-window.bootDone=function(){if(done)return;done=true;clearInterval(spin);i.style.transform='scaleX(1)';setTimeout(function(){var h=document.documentElement;h.classList.add('entering');b.classList.add('out');setTimeout(function(){b.remove()},650);setTimeout(function(){h.classList.remove('entering')},1900)},Math.max(260,MIN-(Date.now()-t0)))};
+window.bootDone=function(){if(done)return;done=true;clearInterval(spin);i.style.transform='scaleX(1)';var ric=window.requestIdleCallback||function(f){return setTimeout(f,60)};setTimeout(function(){ric(function(){var h=document.documentElement;h.classList.add('entering');b.classList.add('out');setTimeout(function(){b.remove()},650);setTimeout(function(){h.classList.remove('entering')},1900)},{timeout:450})},Math.max(260,MIN-(Date.now()-t0)))};
 setTimeout(window.bootDone,20000)})();</script>
 <a class="skip" href="#main">Skip to content</a>
 <header class="mast">

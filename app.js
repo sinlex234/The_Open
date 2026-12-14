@@ -225,7 +225,7 @@ function setHTML(el, html) {
 }
 // boxes inside that fill themselves (session timeline, recaps) are filled right away, from what they showed last time
 function afterDraw(el) { if (el.querySelector('.dp-when[data-tk]:not([data-done])')) fillDayWhen(); }
-function fadeIn(el) { if (matchMedia('(prefers-reduced-motion: reduce)').matches) return; el.classList.remove('fill-in'); void el.offsetWidth; el.classList.add('fill-in'); setTimeout(() => el.classList.remove('fill-in'), 450); }
+function fadeIn(el) { if (matchMedia('(prefers-reduced-motion: reduce)').matches || !el.animate) return; el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, easing: 'cubic-bezier(.22,1,.36,1)' }); }
 const stamp = d => `<p class="stamp">Updated ${fmtTime(d.updated || Date.now())}</p>`;
 // The Scorecard is for admins only (Dec 1): links to it only show for them
 const scLink = (label = 'Scorecard', hash = '') => plan.admin ? ` <a href="/scorecard${hash}">${label}</a>` : '';
@@ -317,8 +317,10 @@ function renderTape() {
     const cTxt = ch == null ? '' : `${ch > 0 ? '+' : ch < 0 ? '−' : ''}${num(Math.abs(ch), t.dp)} (${pct > 0 ? '+' : pct < 0 ? '−' : ''}${Math.abs(pct).toFixed(2)}%)`;
     document.querySelectorAll(`#strip .tk[data-k="${CSS.escape(t.k)}"]`).forEach(n => {
       const pe = n.querySelector('.tk-p'), ce = n.querySelector('.tk-c');
-      if (pe.textContent !== pTxt) { pe.textContent = pTxt; if (flash) { pe.classList.remove('fl-up', 'fl-down'); void pe.offsetWidth; pe.classList.add(flash); } }
-      ce.textContent = cTxt; ce.className = 'tk-c ' + dir;
+      // Dec 14: no forced re-layout per price (it froze slower computers for up to half a second during page changes)
+      if (pe.textContent !== pTxt) { pe.textContent = pTxt; if (flash) { pe.classList.remove(flash === 'fl-up' ? 'fl-down' : 'fl-up'); pe.classList.add(flash); } }
+      if (ce.textContent !== cTxt) ce.textContent = cTxt;
+      const cc = 'tk-c ' + dir; if (ce.className !== cc) ce.className = cc;
     });
   });
 }
@@ -3579,9 +3581,15 @@ let leaveT = 0;
 function leavePage(next, same) {
   clearTimeout(leaveT);
   if (same || matchMedia('(prefers-reduced-motion: reduce)').matches) { main.classList.remove('pg-out'); next(); return; }
-  main.classList.remove('pg-in'); main.classList.add('pg-out');
-  leaveT = setTimeout(() => { main.classList.remove('pg-out'); next(); }, 190);
+  main.classList.remove('pg-in'); main.classList.add('pg-out'); clearTimeout(pageIn.t);
+  const my = ++leavePage.n;
+  leaveT = setTimeout(async () => {
+    pageIn.wait = false; next(); await settle();
+    if (my !== leavePage.n) return; // another tab was picked meanwhile
+    main.classList.remove('pg-out'); if (pageIn.wait) { pageIn.wait = false; riseIn(); }
+  }, 190);
 }
+leavePage.n = 0;
 document.addEventListener('click', e => {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   const a = e.target.closest && e.target.closest('a[href^="/"]');
@@ -4169,9 +4177,19 @@ function prefetchAll(force) {
 // a short fade when switching pages
 function pageIn() {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  main.classList.remove('pg-in'); void main.offsetWidth; main.classList.add('pg-in');
+  // mid page change (the old page has faded out): the rise starts once the new page has finished drawing, see leavePage
+  if (main.classList.contains('pg-out')) { pageIn.wait = true; return; }
+  riseIn();
+}
+function riseIn() {
+  if (main.classList.contains('pg-in')) { main.classList.remove('pg-in'); void main.offsetWidth; } // only a restart needs a re-layout
+  main.classList.add('pg-in');
   clearTimeout(pageIn.t); pageIn.t = setTimeout(() => main.classList.remove('pg-in'), 1300);
 }
+// Dec 14 (Alex: transitions weren't smooth on his computer, perfect on his iPhone): building a page takes a slower computer
+// a few hundred milliseconds. The new page is built while the screen is faded out, and only rises in once the computer is
+// free, so the rise itself never stutters.
+const settle = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => (window.requestIdleCallback ? requestIdleCallback(() => r(), { timeout: 180 }) : setTimeout(r, 60)))));
 
 // ---------- Feature use counts: how often each interactive piece is used (a count per feature per day, nothing about who) ----------
 const trackLast = new Map();
