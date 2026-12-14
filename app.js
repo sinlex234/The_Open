@@ -849,6 +849,8 @@ function storySheetHTML(i) {
     <div class="rel-nums nr-stats st-stats">${mks.map(k => { const v = d[k]; return `<div><small>${esc(NR_MK[k])}</small><b class="${v > 0 ? 'up' : 'down'}">${v > 0 ? '↑' : '↓'} ${nrWord(v)}</b>${riskTag(STORY_ON[k] ? 'low' : 'high')}</div>`; }).join('')}
       <div><small>Price since</small><b class="${r ? (r.change > 0 ? 'up' : r.change < 0 ? 'down' : '') : 'flat'}">${r ? esc(`${r.label} ${r.change > 0 ? '+' : r.change < 0 ? '−' : ''}${Math.abs(r.change).toLocaleString('en-US', { maximumFractionDigits: 1 })}${r.unit === '$' ? '' : ' ' + r.unit}`) : '—'}</b></div>
       <div><small>Reported by</small><b>${n} ${n === 1 ? 'outlet' : 'outlets'}</b></div></div>
+    <p class="nr-meta st-acts"><button class="linkbtn wi-x" data-x="${esc(i.id)}" aria-expanded="false">Explain this</button>${rhymeOk(i) ? `<button class="linkbtn rh-x" data-rh="${esc(i.id)}" data-rhbox="strh-${esc(i.id)}" data-h="${esc(i.title)}" aria-expanded="false">What happened last time</button>` : ''}${airBtn(i.title, true)}${svBtn({ link: i.link, title: i.title, source: i.source, time: i.time })}</p>
+    <div class="wi-explain" id="x-${esc(i.id)}" hidden></div>${rhymeOk(i) ? `<div class="rh-box" id="strh-${esc(i.id)}" hidden></div>` : ''}
     <div class="st-src">
       <p class="hist-cap">Source</p>
       ${i.link ? `<a class="btn-primary st-read" href="${esc(safeUrl(i.link))}" target="_blank" rel="noopener">Read the full story on ${esc(i.source)}<span aria-hidden="true">↗</span></a>` : `<p class="st-p">${esc(i.source)}</p>`}
@@ -861,13 +863,21 @@ function openStory(id) {
   if (!o) { o = document.createElement('div'); o.id = 'stModal'; o.className = 'lsr'; document.body.appendChild(o); }
   const from = document.activeElement;
   o.hidden = false; document.body.classList.add('room-open');
-  o.innerHTML = `<div class="lsr-in th-box st-box" role="dialog" aria-modal="true" aria-label="${esc(i.title)}"><div class="lsr-top"><p class="lsr-k">Story</p><button type="button" class="lsr-x st-x" aria-label="Close">×</button></div>${storySheetHTML(i)}</div>`;
+  o.innerHTML = `<div class="lsr-in th-box st-box" role="dialog" aria-modal="true" aria-label="${esc(i.title)}"><div class="lsr-top"><p class="lsr-k"><span class="ls-dot st-dot"></span>${i.breaking ? 'Breaking story' : 'Story'}</p><button type="button" class="lsr-x st-x" aria-label="Close">×</button></div>${storySheetHTML(i)}</div>`;
+  bindExplain(o.querySelector('.st-box'), [i]);
   const close = () => { o.hidden = true; o.innerHTML = ''; document.body.classList.remove('room-open'); if (from && from.focus) from.focus({ preventScroll: true }); };
   o.querySelector('.st-x').onclick = close; o.onclick = ev => { if (ev.target === o) close(); };
   o.closeSheet = close; o.querySelector('.st-x').focus({ preventScroll: true });
   track('story-open');
 }
-document.addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('[data-story]'); if (b) { ev.preventDefault(); openStory(b.dataset.story); } });
+document.addEventListener('click', ev => {
+  const t = ev.target; if (!t.closest) return;
+  const b = t.closest('[data-story]'); if (b) { ev.preventDefault(); openStory(b.dataset.story); return; }
+  // anywhere on a story's card or row opens it, except its own links, buttons and opened boxes
+  const c = t.closest('.st-card[data-sid]'); if (!c || t.closest('a, button, input, select, textarea, summary, label, [role=button], .wi-explain, .rh-box, .air-box, .sec-ai-out')) return;
+  if (getSelection && String(getSelection()).length > 2) return; // selecting text isn't a click
+  openStory(c.dataset.sid);
+});
 document.addEventListener('keydown', ev => { const o = $('#stModal'); if (ev.key === 'Escape' && o && !o.hidden && o.closeSheet) o.closeSheet(); });
 function storyList(items, opts = {}) {
   let left = opts.notes === 'all' ? Infinity : opts.notes ?? 3;
@@ -878,7 +888,7 @@ function storyItem(i, { why = true, explain = false, fy: showFy = true, mark = n
   const fy = showFy ? forYouHeadline(i) : null;
   const isMine = mark ?? !!fy;
   const showWhy = why && i.why && (depth() !== 'quick' || !fy);
-  return `<li class="${isMine ? 'mine' : ''}" data-id="${esc(i.id)}">
+  return `<li class="st-card${isMine ? ' mine' : ''}" data-id="${esc(i.id)}" data-sid="${esc(i.id)}">
     ${stOpen(i, 't')}
     ${showWhy ? `<div class="why">${esc(i.why)}</div>` : ''}
     ${fy ? `<div class="fy"><b>For you</b>${esc(fy)}</div>` : ''}
@@ -926,7 +936,7 @@ function rhymeHTML(d) {
 document.addEventListener('click', ev => {
   const b = ev.target.closest('.rh-x'); if (!b) return;
   ev.preventDefault();
-  const box = document.getElementById('rh-' + b.dataset.rh); if (!box) return;
+  const box = document.getElementById(b.dataset.rhbox || 'rh-' + b.dataset.rh); if (!box) return;
   if (!box.hidden) { box.hidden = true; b.textContent = 'What happened last time'; b.setAttribute('aria-expanded', 'false'); return; }
   box.hidden = false; b.textContent = 'Hide'; b.setAttribute('aria-expanded', 'true');
   box.innerHTML = skel(2, 'Finding the last times…');
@@ -1969,7 +1979,7 @@ function newsroomHTML(items, ranked, mineFirst = true, cap = 10) {
   const why = i => { if (!i.why || seenWhy.has(i.why)) return ''; seenWhy.add(i.why); return esc(i.why); };
   const [lead, ...side] = top;
   const fy = lead ? forYouHeadline(lead) : null;
-  const leadHTML = lead ? `<article class="nr-lead${mine(lead) ? ' mine' : ''}">
+  const leadHTML = lead ? `<article class="nr-lead st-card${mine(lead) ? ' mine' : ''}" data-sid="${esc(lead.id)}">
       <p class="nr-eye nr-eye-sv"><span>${mineFirst && mine(lead) ? 'Top story for your markets' : 'Most influential right now'} · ${ago(lead.time)}</span>${svBtn({ link: lead.link, title: lead.title, source: lead.source, time: lead.time })}</p>
       ${stOpen(lead, 'nr-h1')}
       ${why(lead) ? `<p class="nr-why">${esc(lead.why)}</p>` : ''}
@@ -1980,7 +1990,7 @@ function newsroomHTML(items, ranked, mineFirst = true, cap = 10) {
       </div>
       ${nrMeta({ ...lead, reaction: null, dirs: {}, noSave: true }, true)}
     </article>` : '';
-  const sideHTML = side.map(i => `<article class="nr-side${mine(i) ? ' mine' : ''}"><p class="nr-eye nr-eye-sv"><span>${ago(i.time)}</span>${svBtn({ link: i.link, title: i.title, source: i.source, time: i.time })}</p>${stOpen(i, 'nr-h2')}${why(i) ? `<p class="nr-why sm">${esc(i.why)}</p>` : ''}${nrMeta({ ...i, noSave: true }, true)}</article>`).join('');
+  const sideHTML = side.map(i => `<article class="nr-side st-card${mine(i) ? ' mine' : ''}" data-sid="${esc(i.id)}"><p class="nr-eye nr-eye-sv"><span>${ago(i.time)}</span>${svBtn({ link: i.link, title: i.title, source: i.source, time: i.time })}</p>${stOpen(i, 'nr-h2')}${why(i) ? `<p class="nr-why sm">${esc(i.why)}</p>` : ''}${nrMeta({ ...i, noSave: true }, true)}</article>`).join('');
   // At most 10 stories in all: the 3 up top plus the 7 most important of the rest, shown newest first
   const restAll = items.filter(i => !topIds.has(i.id));
   const rest = (cap ? [...restAll].sort((a, b) => rank(b) - rank(a)).slice(0, Math.max(cap - top.length, 0)) : restAll).sort((a, b) => (b.time || 0) - (a.time || 0));
@@ -1990,7 +2000,8 @@ function newsroomHTML(items, ranked, mineFirst = true, cap = 10) {
   const feed = groups.map(([name, test]) => {
     const g = rest.filter(i => !used.has(i.id) && i.time && test(i)); g.forEach(i => used.add(i.id));
     if (!g.length) return '';
-    return `<section class="nr-group"><h3 class="nr-gh">${name}</h3><ol class="nr-list">${g.map(i => { const w = i.impact === 'high' ? why(i) : ''; return `<li class="nr-row${mine(i) ? ' mine' : ''}" data-id="${esc(i.id)}"><time>${fmtTime(i.time)}</time><div>${stOpen(i, 'nr-t')}${w ? `<p class="nr-why sm">${w}</p>` : ''}${nrMeta(i, true)}</div></li>`; }).join('')}</ol></section>`;
+    // Dec 14 (Alex): these rows show just the headline and its source; everything else is in the story panel
+    return `<section class="nr-group"><h3 class="nr-gh">${name}</h3><ol class="nr-list">${g.map(i => `<li class="nr-row st-card${mine(i) ? ' mine' : ''}" data-id="${esc(i.id)}" data-sid="${esc(i.id)}"><time>${fmtTime(i.time)}</time><div>${stOpen(i, 'nr-t')}<p class="nr-meta nr-src-only"><span>${srcLink(i)}${(i.outlets || i.count) > 1 ? ` +${(i.outlets || i.count) - 1}` : ''}</span></p></div></li>`).join('')}</ol></section>`;
   }).join('');
   return `<div class="nr-top">${leadHTML}<div class="nr-sides">${sideHTML}</div></div>${feed}`;
 }
