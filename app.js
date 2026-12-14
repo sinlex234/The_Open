@@ -225,7 +225,7 @@ function setHTML(el, html) {
 }
 // boxes inside that fill themselves (session timeline, recaps) are filled right away, from what they showed last time
 function afterDraw(el) { if (el.querySelector('.dp-when[data-tk]:not([data-done])')) fillDayWhen(); }
-function fadeIn(el) { if (matchMedia('(prefers-reduced-motion: reduce)').matches || !el.animate) return; el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, easing: 'cubic-bezier(.22,1,.36,1)' }); }
+function fadeIn(el) { if (!el.animate) return; el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, easing: 'cubic-bezier(.22,1,.36,1)' }); } // a fade only, so it's kept for "reduce motion" too
 const stamp = d => `<p class="stamp">Updated ${fmtTime(d.updated || Date.now())}</p>`;
 // The Scorecard is for admins only (Dec 1): links to it only show for them
 const scLink = (label = 'Scorecard', hash = '') => plan.admin ? ` <a href="/scorecard${hash}">${label}</a>` : '';
@@ -3580,7 +3580,8 @@ function go(path) {
 let leaveT = 0;
 function leavePage(next, same) {
   clearTimeout(leaveT);
-  if (same || matchMedia('(prefers-reduced-motion: reduce)').matches) { main.classList.remove('pg-out'); next(); return; }
+  // "reduce motion" (e.g. Windows with Animation effects off) still gets this: the CSS makes it a plain fade, nothing moves
+  if (same) { main.classList.remove('pg-out'); next(); return; }
   main.classList.remove('pg-in'); main.classList.add('pg-out'); clearTimeout(pageIn.t);
   const my = ++leavePage.n;
   leaveT = setTimeout(async () => {
@@ -4176,7 +4177,6 @@ function prefetchAll(force) {
 }
 // a short fade when switching pages
 function pageIn() {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   // mid page change (the old page has faded out): the rise starts once the new page has finished drawing, see leavePage
   if (main.classList.contains('pg-out')) { pageIn.wait = true; return; }
   riseIn();

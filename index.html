@@ -42,7 +42,7 @@
 .boot-bar::after{content:"";position:absolute;top:0;bottom:0;left:-30%;width:30%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.35),transparent);animation:bootSheen 1.4s ease-in-out infinite}
 @keyframes bootSheen{to{left:100%}}
 .boot-msg{margin:0;font:400 .8125rem/1.4 var(--sans,system-ui,sans-serif);color:var(--ink-3,#71717a);min-height:1.2em;text-align:center}
-@media (prefers-reduced-motion:reduce){.boot,.boot-in,.boot-bar i{transition:none}.boot::before,.boot-bar::after,.boot-name,.boot-bar,.boot-msg,.boot-logo *{animation:none!important}.boot-logo .ln{display:none}.boot-logo .fl{opacity:1}}
+@media (prefers-reduced-motion:reduce){.boot{transition:opacity .45s ease}.boot.out .boot-in{transform:none}.boot-in,.boot-bar i{transition:none}.boot::before,.boot-bar::after,.boot-name,.boot-bar,.boot-msg,.boot-logo *{animation:none!important}.boot-logo .ln{display:none}.boot-logo .fl{opacity:1}}
 </style>
 </head>
 <body>

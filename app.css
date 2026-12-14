@@ -2830,3 +2830,16 @@ html.entering .foot{animation:enFade .8s .5s ease both}
 @media (prefers-reduced-motion:reduce){main,main.pg-out{transition:none;transform:none}:is(button,.btn-primary,.btn-ghost,.chip,.nav a,.icon-btn,.ai-btn,.acct-btn,.more,.tn-day,.wz-opt,[role=button],.rx-btn,.th-item):active{scale:none}.tabp.on,.fill-in,html.entering *,main.pg-in>*,main.pg-in .front3>div>*{animation:none!important}}
 /* phones: the surprise tag sits on its own line under the event name, so bigger text never pushes it out of the column */
 @media (max-width:760px){.ff-e .smt-chip{display:table;margin:0.25rem 0 0.5rem;max-width:100%}}
+
+/* Dec 14: "reduce motion" (Windows with Animation effects off, iPhone Reduce Motion) still gets gentle fades between pages
+   and as content arrives: nothing slides, rises or shrinks, it only fades */
+@keyframes fadeOnly{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){
+  html body main{transition:opacity .22s ease!important}
+  html body main.pg-out{opacity:0;transform:none!important}
+  html.entering body main>*,html body main.pg-in>*,html.entering body main .front3>div>*,html body main.pg-in .front3>div>*{animation:fadeOnly .45s ease both!important}
+  html.entering body main .front3,html body main.pg-in .front3{animation:none!important}
+  html body main .tabp.on{animation:fadeOnly .3s ease both!important}
+  html.entering body .mast,html.entering body .strip,html.entering body .mstatus,html.entering body .foot{animation:fadeOnly .5s ease both!important}
+  html body :is(.nav a,.chip,.btn-ghost,.btn-primary,.icon-btn,.ai-btn,.linkbtn,.th-item,.pill,.more,.acct-btn,.bc){transition:background-color .2s ease,border-color .2s ease,color .2s ease!important}
+}
