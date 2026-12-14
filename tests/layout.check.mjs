@@ -170,6 +170,11 @@ const AUDIT = ({ SCROLLERS }) => {
           const t = (e.innerText || "").replace(AI_OK, ""); if (t.length > 80) return;
           if (/\bAI\b/.test(t)) out.push(`says "AI": "${name(e)}"`);
         });
+        // Dec 14 (Alex: an underline under a "High risk" tag): tags, pills, chips and buttons are never underlined
+        document.querySelectorAll(".pill, .risk, .chip, .tag, .badge, [class*='-chip'], [class*='-pill'], button, .btn-primary, .btn-ghost, .more").forEach((e) => {
+          if (!vis(e) || e.matches(".gl-t")) return; // glossary words inside sentences are meant to be dotted-underlined
+          for (let x = e; x && x !== document.body; x = x.parentElement) { if (getComputedStyle(x).textDecorationLine.includes("underline")) { out.push(`underlined tag or button: "${name(e)}"`); return; } if (x.matches("p, li, article, section, main")) return; }
+        });
         // Dec 12 monitor: broken pieces a visitor would see (an error box, "undefined", "NaN", an empty price)
         document.querySelectorAll(".err").forEach((e) => { if (vis(e)) out.push(`error box showing: "${name(e)}"`); });
         { const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n;

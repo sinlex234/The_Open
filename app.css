@@ -2873,3 +2873,5 @@ html.entering .foot{animation:enFade .8s .5s ease both}
 .st-dot{background:var(--acc)}
 /* inside the story panel these open flat (no box inside the panel's box) */
 html body .st-box :is(.wi-explain,.rh-box,.air-box){border:0;background:none;padding:0;border-radius:0;box-shadow:none}
+/* Dec 14 (Alex): a tag or pill that is also a link is never underlined */
+a.pill,a.pill:hover,a .risk,.risk,a.chip,a.tag,a.more,a.btn-primary,a.btn-ghost{text-decoration:none}
