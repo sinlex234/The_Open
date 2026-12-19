@@ -2896,6 +2896,6 @@ a.pill,a.pill:hover,a .risk,.risk,a.chip,a.tag,a.more,a.btn-primary,a.btn-ghost{
 /* "When price moves" list: a long release name drops under its time instead of running out of the box */
 .tm-list li{display:flex;flex-wrap:wrap;gap:0.25rem 0.75rem}
 .tm-list .tm-when{flex:0 0 5.75rem}
-.tm-list .tm-when+span{flex:1 1 11rem;min-width:0;overflow-wrap:break-word}
+.tm-list .tm-when+span{flex:1 1 8rem;min-width:0;overflow-wrap:break-word}
 /* memecoin thesis: a long bull case next to a short bear case (or the reverse) stacks, so no tall hole is left beside it */
 .th-cases.th-stack{grid-template-columns:minmax(0,1fr)}
