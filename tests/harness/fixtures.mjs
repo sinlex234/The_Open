@@ -39,6 +39,7 @@ function calendar() {
     { title: 'PPI m/m', country: 'USD', date: new Date(Math.floor((Date.now() + 4 * 60e3) / 60e3) * 60e3).toISOString(), impact: 'High', forecast: '0.2%', previous: '0.3%' },
     { title: 'Fed Chair Powell Speaks', country: 'USD', date: new Date(Math.floor((Date.now() + 7 * 60e3) / 60e3) * 60e3).toISOString(), impact: 'High', forecast: '', previous: '' },
     { title: 'Retail Sales m/m', country: 'USD', date: new Date(Math.floor((Date.now() - 10 * 60e3) / 60e3) * 60e3).toISOString(), impact: 'High', forecast: '0.4%', previous: '0.6%' },
+    { title: 'Unemployment Rate', country: 'USD', date: new Date(Math.floor((Date.now() - 10 * 60e3) / 60e3) * 60e3).toISOString(), impact: 'High', forecast: '4.4%', previous: '4.4%' },
     { title: 'Unemployment Claims', country: 'USD', date: at(1, '08:30'), impact: 'High', forecast: '225K', previous: '218K' },
     { title: 'Existing Home Sales', country: 'USD', date: at(1, '10:00'), impact: 'Medium', forecast: '4.06M', previous: '4.00M' },
     { title: 'Flash Manufacturing PMI', country: 'USD', date: at(2, '09:45'), impact: 'Medium', forecast: '52.0', previous: '52.0' },

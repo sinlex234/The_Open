@@ -2875,3 +2875,27 @@ html.entering .foot{animation:enFade .8s .5s ease both}
 html body .st-box :is(.wi-explain,.rh-box,.air-box){border:0;background:none;padding:0;border-radius:0;box-shadow:none}
 /* Dec 14 (Alex): a tag or pill that is also a link is never underlined */
 a.pill,a.pill:hover,a .risk,.risk,a.chip,a.tag,a.more,a.btn-primary,a.btn-ghost{text-decoration:none}
+/* ---------- Dec 19 scan: tight spots that only show with a "Big surprise" tag, a long release name or a lopsided memecoin thesis ---------- */
+/* calendar table: between a phone and a wide laptop the three number columns give their spare room to the release's name */
+.ff-table{container-type:inline-size}
+@media (min-width:761px){
+  @container (max-width:44rem){
+    .ff-head,.ff-row>summary{grid-template-columns:4.25rem 2.5rem 2rem minmax(0,1fr) 4.375rem 4.375rem 4.375rem;gap:0 0.5rem}
+    .ff-head{letter-spacing:0}
+    .ff-body{padding-left:calc(1rem + 4.25rem + 2.5rem + 2rem + 1.5rem)}
+  }
+}
+/* phones with larger text: the time, currency and impact sit on one line, the release gets the full width under them */
+@container (max-width:18rem){
+  .ff-row>summary{grid-template-columns:auto auto minmax(0,1fr)}
+  .ff-row>summary>:is(.ff-t,.ff-c,.ff-i){padding-top:0.625rem}
+  .ff-row>summary>.ff-t:empty{display:none}
+  .ff-row>summary>:is(.ff-e,.ff-vals){grid-column:1/-1}
+  .ff-row>summary>.ff-e{padding-top:0.25rem}
+}
+/* "When price moves" list: a long release name drops under its time instead of running out of the box */
+.tm-list li{display:flex;flex-wrap:wrap;gap:0.25rem 0.75rem}
+.tm-list .tm-when{flex:0 0 5.75rem}
+.tm-list .tm-when+span{flex:1 1 11rem;min-width:0;overflow-wrap:break-word}
+/* memecoin thesis: a long bull case next to a short bear case (or the reverse) stacks, so no tall hole is left beside it */
+.th-cases.th-stack{grid-template-columns:minmax(0,1fr)}

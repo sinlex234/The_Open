@@ -2517,12 +2517,14 @@ const RISK_CLASS = { Extreme: 'down', 'Very high': 'warn', High: '' };
 function thesisHTML(th, news) {
   if (!th) return '';
   const list = (arr, cls) => (arr || []).length ? `<ul class="${cls}">${arr.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+  // one case much longer than the other: stack them instead of leaving a hole beside the short one
+  const chars = arr => (arr || []).join(' ').length, lop = Math.abs(chars(th.bull) - chars(th.bear)) > 220;
   return `<div class="thesis">
     <div class="th-sec"><h4>What it is</h4><p>${esc(th.what)}</p></div>
     <div class="th-sec"><h4>The story it rides</h4><p>${esc(th.narrative)}</p></div>
     <div class="th-sec"><h4>How it’s doing</h4><p>${esc(th.doing)}</p></div>
     ${news && news.length ? `<div class="th-sec"><h4>Latest news</h4><ul class="tnews">${news.slice(0, 3).map(n => `<li><a href="${esc(safeUrl(n.link))}" target="_blank" rel="noopener">${esc(n.title)}</a><small>${esc(n.source)}, ${ago(n.time)}</small></li>`).join('')}</ul></div>` : ''}
-    <div class="th-cases"><div class="th-sec bull"><h4>Bull case</h4>${list(th.bull, 'mt-list')}</div><div class="th-sec bear"><h4>Bear case</h4>${list(th.bear, 'mt-list')}</div></div>
+    <div class="th-cases${lop ? ' th-stack' : ''}"><div class="th-sec bull"><h4>Bull case</h4>${list(th.bull, 'mt-list')}</div><div class="th-sec bear"><h4>Bear case</h4>${list(th.bear, 'mt-list')}</div></div>
     <div class="th-sec"><h4>What to watch</h4><p>${esc(th.watch)}</p></div>
   </div>`;
 }

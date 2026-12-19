@@ -5,6 +5,16 @@ await import('./fixtures.mjs');
 const root = path.resolve(process.argv[2]); const port = +process.argv[3] || 3400;
 const handler = createRequire(import.meta.url)(path.join(root, 'data.js'));
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json' };
+// Dec 19: the hourly scan kept finding glitches only real data showed. The sample data now has the same tight spots:
+// a "Big surprise" tag on a release, a long release name in "When price moves", and a memecoin with a long bull case and a short bear case
+function tight(fn, b) {
+  if (!['results', 'timing', 'memes'].includes(fn)) return b;
+  let j; try { j = JSON.parse(b); } catch { return b; }
+  if (fn === 'results') (j.events || []).filter(e => e.title === 'Unemployment Rate').forEach(e => { e.actual = '4.7%'; e.released = true; e.ccyDir = 'bad'; e.meter = { s: { sized: true, band: 'big', word: 'Big surprise', miss: 0.3, missTxt: '+0.3%', usualTxt: '0.1%', base: 'change' }, r: {}, v: {}, names: {} }; });
+  if (fn === 'timing' && j.slots) { const x = j.slots.find(x => x.events.length) || j.slots[0]; x.events.push({ name: 'Consumer mood, Revised UoM Inflation Expectations', impact: 'Medium', country: 'USD', time: x.time }); }
+  if (fn === 'memes' && j.hot && j.hot[0] && j.hot[0].thesis) Object.assign(j.hot[0].thesis, { bull: ['Momentum is on its side right now, and memecoins often keep running while attention grows.', 'Heavy trading means people are watching it, and attention is the fuel for any memecoin.', 'A deep pool for its size makes it easier for bigger buyers to get in.', 'It has an X account, a Telegram group, a website, so there is a community that can keep promoting it.', 'Someone is paying to promote it on DexScreener, which puts it in front of more buyers.', 'The wider memecoin market is in a good mood today.'], bear: ['Most new tokens go to zero.'] });
+  return JSON.stringify(j);
+}
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   // LIVE_DATA=https://site: the site's own code (this folder) with today's real data from the live site, so the monitor sees what visitors see
@@ -22,7 +32,7 @@ http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ threads, updated: Date.now() }));
   }
   if (url.pathname === '/api/data') {
-    const shim = { statusCode: 200, headers: {}, setHeader(k, v) { this.headers[k] = v; }, status(c) { this.statusCode = c; return this; }, send(b) { res.writeHead(this.statusCode, this.headers); res.end(b); } };
+    const shim = { statusCode: 200, headers: {}, setHeader(k, v) { this.headers[k] = v; }, status(c) { this.statusCode = c; return this; }, send(b) { res.writeHead(this.statusCode, this.headers); res.end(tight(url.searchParams.get('fn'), b)); } };
     try { await handler(Object.assign(req, { query: Object.fromEntries(url.searchParams) }), shim); } catch (e) { res.writeHead(500); res.end(JSON.stringify({ error: String(e) })); }
     return;
   }
