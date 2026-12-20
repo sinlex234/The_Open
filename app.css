@@ -2899,3 +2899,5 @@ a.pill,a.pill:hover,a .risk,.risk,a.chip,a.tag,a.more,a.btn-primary,a.btn-ghost{
 .tm-list .tm-when+span{flex:1 1 8rem;min-width:0;overflow-wrap:break-word}
 /* memecoin thesis: a long bull case next to a short bear case (or the reverse) stacks, so no tall hole is left beside it */
 .th-cases.th-stack{grid-template-columns:minmax(0,1fr)}
+/* Dec 20 (monitor): on phones with bigger text a developing story's status ("Cooling: nothing new since Fri") wraps instead of spilling */
+@media (max-width:760px){.th-item .th-side{white-space:normal}.th-item .th-side .th-st{min-width:0;overflow-wrap:anywhere}}
