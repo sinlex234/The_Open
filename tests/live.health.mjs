@@ -35,5 +35,18 @@ for (const [q, what] of FEEDS) {
   else if (r.ms > SLOW_FEED) problems.push(`${what} feed took ${(r.ms / 1000).toFixed(1)} s`);
   else if (/\bundefined\b|\bNaN\b|\[object Object\]/.test(r.text.replace(/"[a-z_]+":null/gi, ""))) problems.push(`${what} feed contains a broken value (undefined / NaN)`);
 }
+// Dec 20 (the Anthropic key went bad and nothing noticed): the Live read asks Claude every few minutes, so its status
+// says whether the site's AI works at all (briefings, Explain this, Breakdowns, Ask the market, web lookups)
+{
+  const r = await get(`${SITE}/api/data?fn=pulse&x=${Date.now()}`);
+  let j = null; try { j = JSON.parse(r.text); } catch {}
+  const st = String(j && j.aiStatus || "");
+  if (j && st && st !== "ok") {
+    const fix = /x-api-key|authentication|invalid api key/i.test(st) ? " The Anthropic API key is no longer valid: Alex needs to make a new key at console.anthropic.com and put it in Vercel (ANTHROPIC_API_KEY, then Redeploy) and Railway."
+      : /credit|balance|billing/i.test(st) ? " The Anthropic account is out of credits: Alex needs to top up at console.anthropic.com."
+      : st === "no key" ? " There is no Anthropic API key set in Vercel." : "";
+    problems.push(`the site's AI isn't working (Live read says: ${st.slice(0, 120)}).${fix}`);
+  }
+}
 if (problems.length) { console.log(`Live site problems (${problems.length}):`); problems.forEach((p) => console.log("- " + p)); process.exit(1); }
 console.log(`Live site OK: ${PAGES.length} pages and ${FEEDS.length} feeds answered.`);
