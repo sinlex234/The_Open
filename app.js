@@ -1704,7 +1704,16 @@ function mountComingUp() {
     const pulse = document.getElementById('pulseBlock'), sess = document.getElementById('sessBlock');
     const items = () => [...box.querySelectorAll('.cu-list li')];
     const beside = () => pulse && !pulse.hidden && sess && Math.abs(pulse.getBoundingClientRect().top - sess.getBoundingClientRect().top) < 4;
-    keepFitted('cu', () => { if (!beside()) { items().forEach((x, i) => { x.hidden = i >= 3; }); box.hidden = false; return; } box.hidden = false; fitTo(items(), pulse, 0); box.hidden = !items().some(x => !x.hidden); }, pulse);
+    const firstThree = () => { items().forEach((x, i) => { x.hidden = i >= 3; }); box.hidden = false; };
+    keepFitted('cu', () => {
+      box.classList.remove('cu-short'); // measure side by side first
+      if (!beside()) return firstThree();
+      box.hidden = false; fitTo(items(), pulse, 0);
+      // every release already shows and the Live read still runs far below: stack the two boxes instead of leaving a tall hole (Dec 21 scan)
+      const shown = items().filter(x => !x.hidden), last = shown[shown.length - 1];
+      if (shown.length === items().length && last && pulse.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom >= 280) { box.classList.add('cu-short'); return firstThree(); }
+      box.hidden = !shown.length;
+    }, pulse);
     box.querySelectorAll('[data-cu-date]').forEach(a => a.onclick = ev => { ev.preventDefault(); CAL.sel = a.dataset.cuDate; CAL.month = monthKey(a.dataset.cuDate); go('/calendar'); });
   }).catch(() => { box.hidden = true; box.classList.add('cu-none'); });
 }
