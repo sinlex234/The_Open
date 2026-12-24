@@ -44,6 +44,7 @@ for (const [q, what] of FEEDS) {
   if (j && st && st !== "ok") {
     const fix = /x-api-key|authentication|invalid api key/i.test(st) ? " The Anthropic API key is no longer valid: Alex needs to make a new key at console.anthropic.com and put it in Vercel (ANTHROPIC_API_KEY, then Redeploy) and Railway."
       : /credit|balance|billing/i.test(st) ? " The Anthropic account is out of credits: Alex needs to top up at console.anthropic.com."
+      : /usage limit|spend(ing)? limit/i.test(st) ? ` The Anthropic account hit the monthly spending limit Alex set${(st.match(/regain access on (\S+)/i) || [])[1] ? ` (it comes back by itself on ${st.match(/regain access on (\S+)/i)[1]})` : ""}: to bring it back sooner, Alex needs to raise the limit at console.anthropic.com (Settings, Limits).`
       : st === "no key" ? " There is no Anthropic API key set in Vercel." : "";
     problems.push(`the site's AI isn't working (Live read says: ${st.slice(0, 120)}).${fix}`);
   }
