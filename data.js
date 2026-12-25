@@ -2649,7 +2649,11 @@ async function dayPlanFor(prof, states, events, now) {
     const pulseS = pr && pr.lean === "up" ? (pr.conf === "high" ? 0.8 : 0.5) : pr && pr.lean === "down" ? -(pr.conf === "high" ? 0.8 : 0.5) : 0;
     const score = newsS + trendS + pulseS;
     // Always lean one way for the session: overall score first, then the Live read, the trend, the news, then today's move
-    const tie = Math.sign(score) || Math.sign(pulseS) || Math.sign(trendS) || Math.sign(newsS) || Math.sign(st.tp || 0);
+    // Dec 25 (holiday, no news, no Live read): everything came out zero and the card said "No lean yet". Last resorts so
+    // the lean always shows a direction: the chart's own move from yesterday's close, then price against yesterday's middle
+    const lvTie = L ? Math.sign(L.changePct || 0) || Math.sign(L.prevDay ? L.price - L.prevDay.mid : 0) : 0;
+    const early = Math.sign(score) || Math.sign(pulseS) || Math.sign(trendS) || Math.sign(newsS) || Math.sign(st.tp || 0);
+    const tie = early || lvTie;
     const call = tie > 0 ? "up" : tie < 0 ? "down" : "range";
     const agree = [newsS, trendS, pulseS].filter((x) => Math.sign(x) === Math.sign(score) && x !== 0).length;
     const conf = call === "range" || Math.abs(score) < 0.9 ? "low" : Math.abs(score) >= 1.8 && agree >= 3 ? "high" : agree >= 2 ? "medium" : "low";
@@ -2661,10 +2665,11 @@ async function dayPlanFor(prof, states, events, now) {
     if (newsS) why.push(`Today’s top stories lean ${st.bias}.`); else why.push("Today’s top stories don’t point one way.");
     if (trendS) why.push(`${c.short} is already moving ${st.trend}${st.tp != null ? ` (${st.tp > 0 ? "+" : ""}${st.tp.toFixed(2)}% today)` : ""}.`);
     if (pulseS) why.push(`The latest Live read leans ${pr.lean} (${pr.conf} confidence).`);
+    if (!early && lvTie) why.push(`With little else to go on today, this follows ${c.short} trading ${call === "up" ? "above" : "below"} yesterday’s prices, so it’s only a slight lean.`);
     if (ev) why.push(`${ev.name} at ${ev.time} can override all of this.`);
     const word = call === "up" ? "Leans higher" : call === "down" ? "Leans lower" : "No lean yet";
     const head = word;
-    if (Math.abs(score) < 0.9 && call !== "range") why.push("The signals are mixed, so this is only a slight lean.");
+    if (Math.abs(score) < 0.9 && call !== "range" && early) why.push("The signals are mixed, so this is only a slight lean.");
     const { A: fA, B: fB } = farLevels(lv);
     const sweep = call === "up" ? fB[0] : fA[0], beyond = call === "up" ? fB[1] : fA[1];
     const strats = ((prof.find((x) => x.m === m) || {}).strats || []).slice(0, 2);
