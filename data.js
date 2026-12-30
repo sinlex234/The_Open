@@ -132,7 +132,24 @@ function memo(key, ttlMs, fn) {
 }
 function yahooChart(symbol, opts = {}) {
   const { interval = "15m", range = "10d" } = opts;
-  return memo(`yc:${symbol}:${interval}:${range}`, 6e4, () => yahooChartRaw(symbol, { interval, range }));
+  return memo(`yc:${symbol}:${interval}:${range}`, 6e4, () => yahooChartRaw(symbol, { interval, range }).then((c) => c.bars.length ? c : shortRangeFallback(symbol, interval, range, c)));
+}
+// Dec 30: Yahoo stopped sending short ranges (1d, 2d, 5d, 10d) for CME futures (NQ, ES, Gold): the answer is empty and
+// only 1mo and longer are listed as valid. Fetch the next range that works and keep only the trading days asked for.
+var SHORT_DAYS = { "1d": 1, "2d": 2, "5d": 5, "7d": 7, "10d": 10 };
+async function shortRangeFallback(symbol, interval, range, empty) {
+  const want = SHORT_DAYS[range];
+  if (!want) return empty;
+  const wide = interval === "1m" ? (range === "7d" ? null : "7d") : "1mo";
+  if (!wide) return empty;
+  const c = await yahooChart(symbol, { interval, range: wide }).catch(() => null);
+  if (!c || !c.bars.length) return empty;
+  const futures = (c.meta || {}).instrumentType === "FUTURE";
+  const days = tradingDays(c.bars, futures ? 18 : 0).slice(-want);
+  const bars = days.flatMap((d) => d.bars.map(({ n, ...b }) => b));
+  const before = c.bars.filter((b) => b.t < (bars[0] ? bars[0].t : 0));
+  const meta = { ...c.meta, range, chartPreviousClose: range === "1d" ? c.meta.previousClose ?? (before.length ? before[before.length - 1].c : c.meta.chartPreviousClose) : before.length ? before[before.length - 1].c : c.meta.chartPreviousClose };
+  return { meta, bars };
 }
 async function yahooChartRaw(symbol, { interval = "15m", range = "10d" } = {}) {
   const path = `/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${interval}&range=${range}&includePrePost=true`;
