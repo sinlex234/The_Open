@@ -573,3 +573,4 @@ html body :is(.chart-h,.ph)>h2{flex:none}
 html body .front3 .t-chart{overflow:visible}
 html body .ph .pn:has(a){overflow:visible;flex:none}
 @media (max-width:760px){:root{--pad:0.8125rem}}
+html body .ff-body .smt{max-width:none}

@@ -1898,9 +1898,11 @@ function bindTabs() {
 const KPI_TV = { 'NQ=F': 'OANDA:NAS100USD', 'ES=F': 'OANDA:SPX500USD', 'YM=F': 'OANDA:US30USD', 'GC=F': 'OANDA:XAUUSD', 'SI=F': 'OANDA:XAGUSD', 'CL=F': 'TVC:USOIL', 'EURUSD=X': 'FX:EURUSD', 'GBPUSD=X': 'FX:GBPUSD', 'USDJPY=X': 'FX:USDJPY', 'BTC-USD': 'BINANCE:BTCUSDT', 'ETH-USD': 'BINANCE:ETHUSDT', 'SOL-USD': 'BINANCE:SOLUSDT', '^VIX': 'TVC:VIX', '^TNX': 'TVC:US10Y', 'DX-Y.NYB': 'TVC:DXY', '^GSPC': 'OANDA:SPX500USD' };
 const KPI_NAME = { 'NQ=F': 'NQ · Nasdaq 100', 'ES=F': 'ES · S&P 500', 'YM=F': 'YM · Dow', 'GC=F': 'Gold', 'SI=F': 'Silver', 'CL=F': 'Crude oil', 'EURUSD=X': 'EUR/USD', 'GBPUSD=X': 'GBP/USD', 'USDJPY=X': 'USD/JPY', 'BTC-USD': 'Bitcoin', 'ETH-USD': 'Ethereum', 'SOL-USD': 'Solana', '^VIX': 'VIX · fear gauge', '^TNX': '10-year yield', 'DX-Y.NYB': 'Dollar index', '^GSPC': 'S&P 500' };
 function kpiSyms() {
-  const m = myMarkets(), out = [];
+  const m = myMarkets(), out = [], ids = myAssets().map(a => a.id);
   if (m.includes('futures') || m.includes('options') || m.includes('stocks') || !m.length) out.push('NQ=F', 'ES=F');
-  if (m.includes('futures')) out.push('GC=F', 'CL=F');
+  // Jan 2, 2027 (Alex): only the markets the reader trades; gold and oil only when they picked them (or picked no assets)
+  if (m.includes('futures') && (!ids.length || ids.includes('GC'))) out.push('GC=F');
+  if (m.includes('futures') && (!ids.length || ids.includes('CL'))) out.push('CL=F');
   if (m.includes('forex')) out.push('EURUSD=X', 'USDJPY=X');
   if (m.includes('crypto') || m.includes('memes')) out.push('BTC-USD', 'ETH-USD');
   out.push('^VIX', '^TNX', 'DX-Y.NYB');
@@ -4007,6 +4009,9 @@ function orderTabs() {
   const mine = links.filter(a => a.dataset.m && a.dataset.m.split(' ').some(m => mk.includes(m)));
   const rest = links.filter(a => !fixed.includes(a) && !mine.includes(a));
   links.forEach(a => a.classList.toggle('mine', mine.includes(a)));
+  // Jan 2, 2027 (Alex): a market page only shows for readers who trade that market. Someone who trades only Nasdaq futures
+  // sees Stocks & futures, not Forex, Crypto, Memecoins or Options. Readers who haven't picked their markets see them all.
+  links.forEach(a => { if (a.dataset.m) a.hidden = !!mk.length && !mine.includes(a); });
   links.forEach(a => { if (a.hasAttribute('data-admin')) a.hidden = !plan.admin; });
   [...fixed, ...mine, ...rest].forEach(a => nav.appendChild(a));
 }
@@ -4950,7 +4955,8 @@ function qsClose() { if (!qsEl || qsEl.hidden) return; qsEl.hidden = true; docum
 function qsDraw() {
   const q = qsEl.querySelector('#qsQ').value.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean);
   const hit = s => words.every(w => s.toLowerCase().includes(w));
-  const pages = QS_PAGES.filter(([n, , d]) => !q || hit(n + ' ' + d)).map(([n, h, d]) => ({ kind: 'Pages', title: n, sub: d, go: () => go(h) }));
+  const shown = h => { const a = [...document.querySelectorAll('#tabs a')].find(x => x.getAttribute('href') === h); return !a || !a.hidden; };
+  const pages = QS_PAGES.filter(([n, h, d]) => shown(h) && (!q || hit(n + ' ' + d))).map(([n, h, d]) => ({ kind: 'Pages', title: n, sub: d, go: () => go(h) }));
   const terms = [];
   if (q) Object.values(GLOSSARY).forEach(list => list.forEach(([t, d]) => { if (terms.length < 6 && hit(t)) terms.push({ kind: 'Market terms', title: t, sub: d, go: () => go('/glossary#t-' + t.toLowerCase().replace(/[^a-z0-9]+/g, '-')) }); }));
   // then terms whose meaning mentions it, the ones that mention it first ranked higher
