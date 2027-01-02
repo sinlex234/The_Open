@@ -1,0 +1,27 @@
+# Load speed with today's real data (Jan 2): how long each page takes to show and to fill, and which data was slow.
+name: speed
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix-speed-underline]
+jobs:
+  speed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      LIVE_DATA: https://the-open-one.vercel.app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm i --no-save playwright@1.56.0 && npx playwright install --with-deps chromium
+      - name: Load speed, normal computer
+        continue-on-error: true
+        run: node tests/speed.mjs
+      - name: Load speed, slow computer (4x)
+        continue-on-error: true
+        env:
+          SPEED_CPU: "4"
+          SPEED_PAGES: /,/futures
+        run: node tests/speed.mjs

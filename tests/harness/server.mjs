@@ -22,7 +22,7 @@ http.createServer(async (req, res) => {
     try {
       const r = await realFetch(process.env.LIVE_DATA.replace(/\/$/, '') + '/api/data' + url.search, { headers: { 'user-agent': 'open-one-monitor' } });
       const body = Buffer.from(await r.arrayBuffer());
-      res.writeHead(r.status, { 'Content-Type': r.headers.get('content-type') || 'application/json' }); return res.end(body);
+      res.writeHead(r.status, { 'Content-Type': r.headers.get('content-type') || 'application/json', 'x-vercel-cache': r.headers.get('x-vercel-cache') || '' }); return res.end(body);
     } catch (e) { res.writeHead(502); return res.end(JSON.stringify({ error: 'live data: ' + e.message })); }
   }
   // sample developing stories (the sample news is too thin to build any), so the checks see that box on every screen
