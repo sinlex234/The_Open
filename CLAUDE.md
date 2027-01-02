@@ -62,3 +62,4 @@ with thin row lines, monospace figures, blue accent, no boxes inside windows.
 - 2027-01-02: the command center went live behind /?terminal=1; tests/names.test.js catches a name declared twice (breaks the page but passes node --check).
 - 2027-01-02: look, speed and cold-build tools added; underlines removed site-wide; cramped labels fixed; loading screen
   no longer waits for every section; last visit's data kept on the device; functions reuse the cached wire and calendar.
+- 2027-01-02: every page moved into windows: market pages get their own tile rows; the live chart fills its window (the chart sits in a .chart-shell wrapper, which must flex too); closed briefings show the last session recap; Markets, Heatmaps, Calendar and Glossary are windows; Markets price tables stretch to equal heights; Levels lists go two columns on wide screens; even rows for tiles (even counts), releases and cards.
