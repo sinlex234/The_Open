@@ -400,3 +400,89 @@ html body :is(.ph,.chart-h) .chips{-webkit-mask-image:linear-gradient(90deg,#000
 }
 /* Stocks & futures › Movers and calendar: the week's news list is long, so the two stack instead of leaving a hole beside the movers */
 html body .tabset[data-set="fut"] [data-panel="movers"] .grid2{grid-template-columns:minmax(0,1fr)}
+
+/* =====================================================================================================
+   Spacing and alignment (Jan 2, 2027, Alex: "everything is too together, it should be spaced out, everything should
+   be aligned perfectly, every dot, every line"). One inset for everything inside a window: the title, the rows, the
+   tables and the numbers all start and end on the same two lines. More room between windows and between rows.
+   ===================================================================================================== */
+:root{--gap:0.75rem;--pad:1rem;--ph:2.375rem}
+html body{font-size:0.875rem;line-height:1.5}
+html body main{padding-top:0.875rem;padding-bottom:2rem}
+html body .wrap{padding-left:0.875rem;padding-right:0.875rem}
+@media (max-width:760px){html body .wrap{padding-left:1rem;padding-right:1rem}}
+/* window title bars: same height everywhere, title on the window's inset */
+.ph{min-height:var(--ph);padding:0 var(--pad);gap:1rem}
+.ph h2{font-size:0.75rem;gap:0.625rem}
+.ph .pn{font-size:0.6875rem}
+.pb{padding:0.875rem var(--pad) var(--pad)}
+html body .desk>:is(.th-strip,.t-expect,.mv-strip,.more-tabs,.p-wide){padding:var(--pad)}
+html body .desk .p-th .th-head,html body .front3 :is(.t-news,#pulseBlock,#sessBlock,.t-prices)>.sec-row:first-child,html body .front3 .t-chart>.chart-h,html body .front3 .t-prices>h2.sec:first-child{min-height:var(--ph);padding:0 var(--pad);margin-left:calc(-1 * var(--pad));margin-right:calc(-1 * var(--pad));margin-bottom:0.875rem}
+html body .front3 :is(.t-news,.t-chart,#pulseBlock,#sessBlock,.t-prices,.t-more){padding:0 var(--pad) var(--pad)}
+html body .front3 .t-more{padding-top:var(--pad)}
+html body .desk .p-th .th-list{padding:0 var(--pad)}
+html body .desk .p-th .th-item{padding:0.75rem 0}
+html body .desk .p-th .sec-ai-out{padding:0 var(--pad)}
+/* the page title line */
+html body .today-head{margin:0 0 var(--gap);padding:0.25rem 0;gap:0.375rem 1.25rem}
+html body .page-h{font-size:1.125rem}
+html body .page-intro{font-size:0.8125rem}
+/* tiles */
+.p-kpi .kt{padding:0.875rem var(--pad) 0.875rem;gap:0.25rem 0.75rem}
+.kt .kp{margin-top:0.375rem}
+.kt .kp b{font-size:1.375rem}
+.kt svg{height:1.875rem;margin-top:0.5rem}
+.kt .kr{margin-top:0.625rem}
+.kt .krl{margin-top:0.375rem;font-size:0.625rem}
+/* tables: rows get room, the first and last columns sit exactly on the window's inset */
+.tt{font-size:0.8125rem}
+.tt th{padding:0 0.625rem 0.5rem;font-size:0.6875rem;top:-0.875rem}
+.tt td{padding:0.625rem 0.625rem}
+.tt :is(th,td):first-child{padding-left:0}
+.tt :is(th,td):last-child{padding-right:0}
+.tt .num{font-size:0.75rem}
+.tt tr.tt-g th{padding:1rem 0 0.375rem}
+.tt tbody:first-of-type tr.tt-g:first-child th{padding-top:0.25rem}
+.tt-news td{padding:0.75rem 0.5rem}
+.tt-news td:first-child{padding-left:0}
+.tt-t{width:3.25rem}
+.tt-i{width:1rem}
+.tt-i i{margin-top:0.375rem}
+.tt-hl{font-size:0.8438rem;line-height:1.45}
+.tt-meta{margin-top:0.375rem;gap:0.375rem 0.625rem}
+.tt .sp{width:5rem} .tt .sp svg{width:5rem;height:1.25rem} .tt .sp-h{width:5rem}
+.tt .rng{width:5rem}
+.tt-foot{margin-top:0.875rem}
+/* Live read, sessions, briefing: rows with room, text clear of every edge */
+html body .desk .pnl.p-pulse .pl-card.pl-card,html body .front3 #pulseBlock .pl-card.pl-card{padding:0.875rem 0 0.875rem 1rem!important;gap:0.375rem}
+html body .desk .p-pulse .pl-card::before,html body .front3 #pulseBlock .pl-card::before{inset:0.875rem auto 0.875rem 0;width:2px}
+html body .front3 #pulseBlock .pl-card{border-bottom:1px solid var(--rule)!important}
+html body .front3 #pulseBlock .pl-card:last-child{border-bottom:0!important}
+html body .desk .p-wire .bfeed>li+li,html body .front3 .t-news .bfeed>li+li{margin-top:0.875rem;padding-top:0.875rem;border-top:1px solid var(--rule)}
+html body .desk .p-sess .cu,html body .front3 #sessBlock .cu{margin-top:0.875rem;padding-top:0.875rem}
+.desk-intro{margin:0 0 0.875rem}
+/* risk */
+.rk{gap:0.875rem} .rk-in{gap:0.75rem} .rk-in label{gap:0.375rem}
+.rk-in input,.rk-in select{padding:0.5rem 0.625rem}
+.rk-out{gap:0.375rem 1rem}
+/* live strip */
+html body .ls-soon{gap:var(--gap);margin-bottom:var(--gap)}
+html body .ls-card{padding:0.75rem var(--pad);gap:0.5rem 0.875rem}
+html body .fl-bar{padding:0.625rem var(--pad)}
+html body .fl-wrap{margin-top:0.875rem}
+/* the live chart fills its whole window */
+html body .front3 .t-chart,html body .desk .p-chart .pb{display:flex;flex-direction:column;min-height:0}
+html body .front3 .t-chart>.tvbox,html body .desk .p-chart .pb>.tvbox{flex:1 1 0px!important;height:auto!important;min-height:12rem!important}
+html body .front3 .t-chart .tfrow,html body .desk .p-chart .tfrow{margin-bottom:0.75rem}
+@media (max-width:1199px){html body .front3 .t-chart>.tvbox{flex:none!important;height:clamp(20rem,55vh,30rem)!important}html body .desk .p-chart .pb>.tvbox{flex:none!important;height:clamp(20rem,55vh,30rem)!important}}
+/* status bar and command bar breathing room */
+.statusbar{height:1.875rem;padding:0 0.875rem} html body{padding-bottom:1.875rem}
+html body .mast-row{height:3rem;gap:1.125rem}
+.cmd-stats .cs{padding:0 1rem}
+html body .nav{height:2.375rem;gap:0.25rem}
+html body .nav a{padding:0.3125rem 0.75rem}
+html body .strip{height:2.25rem}
+html body .tk{padding:0 1.125rem}
+html body .front3 :is(.t-news,.t-chart,#pulseBlock,#sessBlock,.t-prices){padding-top:0!important;padding-bottom:var(--pad)!important}
+html body .front3 .t-now>#pulseBlock,html body .front3 .t-now>#sessBlock{align-self:stretch!important;max-height:none!important;height:auto}
+html body .ls-soon{flex-direction:row}
