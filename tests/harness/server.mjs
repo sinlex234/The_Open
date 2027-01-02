@@ -18,9 +18,11 @@ function tight(fn, b) {
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   // LIVE_DATA=https://site: the site's own code (this folder) with today's real data from the live site, so the monitor sees what visitors see
-  if (url.pathname === '/api/data' && process.env.LIVE_DATA && req.method === 'GET') {
+  // LIVE_LOCAL=explain,bg: those answers are made here from sample data instead (the twice-daily look taps "Explain this" and must not pay for new write-ups)
+  if (url.pathname === '/api/data' && process.env.LIVE_DATA && req.method === 'GET' && !(process.env.LIVE_LOCAL || '').split(',').includes(url.searchParams.get('fn'))) {
     try {
-      const r = await realFetch(process.env.LIVE_DATA.replace(/\/$/, '') + '/api/data' + url.search, { headers: { 'user-agent': 'open-one-monitor' } });
+      // LIVE_COLD=1 asks for a fresh build every time (nothing from Vercel's cache), to time what the first visitor after a quiet spell waits for
+      const r = await realFetch(process.env.LIVE_DATA.replace(/\/$/, '') + '/api/data' + url.search + (process.env.LIVE_COLD ? '&cold=' + Date.now() + Math.random().toString(36).slice(2, 6) : ''), { headers: { 'user-agent': 'open-one-monitor' } });
       const body = Buffer.from(await r.arrayBuffer());
       res.writeHead(r.status, { 'Content-Type': r.headers.get('content-type') || 'application/json', 'x-vercel-cache': r.headers.get('x-vercel-cache') || '' }); return res.end(body);
     } catch (e) { res.writeHead(502); return res.end(JSON.stringify({ error: 'live data: ' + e.message })); }

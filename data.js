@@ -122,6 +122,25 @@ function parseRSS(xml, source) {
   return items;
 }
 var _memo = /* @__PURE__ */ new Map();
+// Jan 2 (Alex: "the website still takes ages to load"): a fresh Vercel function used to rebuild the whole news wire
+// (50+ news feeds) and the calendar for itself. After a quiet spell dozens of functions started at once (one per box on
+// the page), all fetching the same feeds, the news sites slowed them down, and the first visitor waited about 20 seconds.
+// Now a function takes the copy this site already has in Vercel's cache (the worker keeps it warm every 4 minutes) and
+// only builds its own when that copy can't be had within 4 seconds or is more than 10 minutes old. The wire and calendar
+// pages themselves still build fresh, so this never loops.
+const SELF_HOST = process.env.VERCEL_ENV === "production" ? process.env.VERCEL_PROJECT_PRODUCTION_URL || "the-open-one.vercel.app" : "";
+function viaCache(path, local) {
+  if (!SELF_HOST) return local();
+  return memo("via:" + path, 6e4, async () => {
+    try {
+      const r = await fetch(`https://${SELF_HOST}/api/data?fn=${path}`, { headers: { "user-agent": "open-one-self" }, signal: AbortSignal.timeout(4e3) });
+      if (r.ok && +(r.headers.get("age") || 0) < 600) { const j = await r.json(); if (j && !j.error) return j; }
+    } catch {}
+    return local();
+  });
+}
+function build() { return viaCache("calendar", buildFresh); }
+function build8(section = "all") { return viaCache(section === "all" ? "wire" : "wire&section=" + encodeURIComponent(section), () => build8Fresh(section)); }
 function memo(key, ttlMs, fn) {
   const hit = _memo.get(key);
   if (hit && Date.now() - hit.t < ttlMs) return hit.p;
@@ -462,7 +481,7 @@ function scenFor(e) {
   const side = (d) => ({ label: sc ? sc[d][0] : d === "up" ? "Stronger than forecast" : "Weaker than forecast", text: foreignText(d) || (sc ? fill(sc[d][1]) : fill(d === "up" ? "CCY would likely strengthen." : "CCY would likely weaken.")), effects: adjustEffects(releaseEffects(sc, e.country, d), ruleKind(sc ? sc.title : "Economic data", e.country)) });
   return { scen: { up: side("up"), down: side("down") } };
 }
-async function build() {
+async function buildFresh() {
   let res = {}, errors = {};
   try {
     const raw = await ffFeeds();
@@ -1385,7 +1404,7 @@ function stillUseful(h, mkts, now = Date.now()) {
   if (now - h.time > 3 * 864e5) return false;
   return (mkts.length ? mkts : ["futures"]).some((m) => m !== "learning" && !tradedSince(h.time, m === "stocks" || m === "options" ? "futures" : m, now));
 }
-async function build8(section = "all") {
+async function build8Fresh(section = "all") {
   const names = SECTION_FEEDS[section] || SECTION_FEEDS.all;
   const { res, errors } = await settle(Object.fromEntries(names.map((n) => [n, getText(FEEDS3[n]).then((x) => parseRSS(x, n))])));
   let raw = names.flatMap((n) => (res[n] || []).map((i) => {
@@ -4861,7 +4880,7 @@ async function buildCallAudit() {
   return { n: out.length, rows: out, updated: Date.now() };
 }
 var ROUTES = {
-  calendar: [() => build(), 900, 21600],
+  calendar: [() => buildFresh(), 900, 21600],
   ffraw: [() => ffRaw(), 1800],
   markets: [(q) => build2(String(q.section || "futures")), 120],
   crypto: [() => build3(), 180],
@@ -4869,7 +4888,7 @@ var ROUTES = {
   earnings: [() => build5(), 1800, 21600],
   news: [(q) => build6(String(q.section || "all")), 300, 3600],
   brief: [(q) => build7(String(q.markets || "futures").split(",").filter(Boolean), q), 600, 10800],
-  wire: [(q) => build8(String(q.section || "all")), 60],
+  wire: [(q) => build8Fresh(String(q.section || "all")), 60],
   movers: [() => build9(), 180],
   desk: [(q) => build11(q), hasAI() ? 900 : 180, 10800],
   world: [() => build13(), 180],

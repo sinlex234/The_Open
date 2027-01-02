@@ -78,7 +78,7 @@ function api(path, maxAgeMs = 90e3, { free = false, ahead = false } = {}) {
   if (!ahead) pageKeys.add(key);
   const hit = cache.get(key);
   if (hit && Date.now() - hit.t < maxAgeMs) return hit.p;
-  if (hit && hit.ok && Date.now() - hit.t < STALE_OK) {
+  if (hit && hit.ok && Date.now() - hit.t < (hit.saved ? SAVE_MAX : STALE_OK)) {
     if (!hit.next) {
       hit.next = apiFetch(path, free).then(j => {
         if (cache.get(key) === hit) cache.set(key, { t: Date.now(), p: Promise.resolve(j), ok: true, v: j });
@@ -94,10 +94,35 @@ function api(path, maxAgeMs = 90e3, { free = false, ahead = false } = {}) {
   p.then((j) => { ent.ok = true; ent.v = j; }, () => { if (cache.get(key) === ent) cache.delete(key); });
   return p;
 }
+// Jan 2 (Alex: "the website still takes ages to load"): what was loaded on the last visit (up to 45 minutes ago) is kept
+// on this device, so a return visit draws every box at once from it while fresh copies load in the background (the page
+// redraws itself when they arrive). Prices, the Live read and other by-the-second data are never kept. Only this reader's
+// own copy is used (another account on the same device starts fresh), and signing out throws it away.
+const SAVE_KEY = 'open:datacache', SAVE_MAX = 45 * 60e3, SAVE_SKIP = /^(free:)?(ticks|results|fedlive|watch|crowdtally|pulse|since|streams)\b/;
+const saveWho = () => (me.user ? me.user.id : 'guest') + '|' + TZ;
+function loadSaved() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'), now = Date.now();
+    if (!s || s.w !== saveWho()) return;
+    for (const [k, t, v] of s.e || []) if (now - t < SAVE_MAX && v && !cache.has(k)) cache.set(k, { t, p: Promise.resolve(v), ok: true, v, saved: true });
+  } catch {}
+}
+function saveNow() {
+  if (!started) return;
+  try {
+    const now = Date.now(), parts = []; let size = 0;
+    [...cache.entries()].filter(([k, h]) => h.ok && h.v && now - h.t < SAVE_MAX && !SAVE_SKIP.test(k) && !h.v.error).sort((a, b) => b[1].t - a[1].t).forEach(([k, h]) => {
+      const j = JSON.stringify(h.v); if (j.length > 400e3 || size + j.length > 2.5e6) return; size += j.length; parts.push(`[${JSON.stringify(k)},${h.t},${j}]`);
+    });
+    localStorage.setItem(SAVE_KEY, `{"w":${JSON.stringify(saveWho())},"e":[${parts.join(',')}]}`);
+  } catch { try { localStorage.removeItem(SAVE_KEY); } catch {} }
+}
+addEventListener('pagehide', saveNow);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveNow(); });
 let redrawT = 0;
 function redrawSoon() {
   clearTimeout(redrawT);
-  redrawT = setTimeout(() => { if (started && !bootFills && document.visibilityState === 'visible' && !document.body.classList.contains('locked')) route(true); }, 700);
+  redrawT = setTimeout(() => { if (bootFills) { redrawSoon(); return; } if (started && document.visibilityState === 'visible' && !document.body.classList.contains('locked')) route(true); }, 700);
 }
 // Paid readers get an AI-written version of some data, which can take 15+ seconds. Show the shared (instant)
 // version first and hand back the AI one to swap in when it's ready. Free readers just get the one request.
@@ -177,18 +202,22 @@ const bootTick = () => { bootSettled++; };
 // (A slow or failed request never holds it up past 18 seconds; anything late keeps loading in the background.)
 async function bootFinish() {
   await new Promise(r => setTimeout(r, 60)); // let the page start its sections
-  const rest = preloadEverything();
-  const all = [...(bootFills || []), ...rest];
-  let done = 0; const total = all.length;
-  all.forEach(p => p.then(() => { done++; if (window.bootProgress) window.bootProgress(0.08 + 0.92 * done / total); if (window.bootStep) window.bootStep(done < total ? `Loading every section · ${done} of ${total}` : 'Ready'); }));
-  // Dec 11: the page you opened must be ready (up to 18 s); the other pages then get at most 3 more seconds, so a phone on
-  // mobile data isn't stuck behind 50+ loads. Anything still loading finishes in the background.
+  // Jan 2 (Alex: "the website still takes ages to load"): the loading screen no longer waits for every section (it used to
+  // wait up to 18 seconds, then 3 more for the other pages). The page opens as soon as its sections are in, or after
+  // 1.2 seconds at most (with the logo's 1.7-second drawing, about 2 seconds in all); a slower section shows its own
+  // loading line and fills in when it arrives. The other pages' data loads after this page has filled, so it doesn't
+  // slow this one down, and a tab is usually ready by the time it's tapped.
   const mine = [...(bootFills || [])];
-  await Promise.race([Promise.allSettled(mine), new Promise(r => setTimeout(r, 18000))]);
-  await Promise.race([Promise.allSettled(all), new Promise(r => setTimeout(r, 3000))]);
+  let done = 0;
+  mine.forEach(p => p.then(() => { done++; if (window.bootProgress) window.bootProgress(0.08 + 0.92 * done / mine.length); }));
+  await Promise.race([Promise.allSettled(mine), new Promise(r => setTimeout(r, 1200))]);
   bootFills = null;
   prefetchAt = Date.now();
   if (window.bootDone) window.bootDone();
+  Promise.race([Promise.allSettled(mine), new Promise(r => setTimeout(r, 6000))]).then(() => {
+    const go = () => { preloadEverything(); saveNow(); };
+    (window.requestIdleCallback || (f => setTimeout(f, 200)))(go, { timeout: 1500 });
+  });
 }
 async function fill(el, what, promise, render) {
   if (typeof el === 'string') el = document.getElementById(el);
@@ -4648,7 +4677,7 @@ initMe(() => {
   started = true;
   orderTabs(); mountStrip();
   const planReady = plan.loaded || !signedIn() ? Promise.resolve() : new Promise(r => { const t = setTimeout(r, 900); addEventListener('open:plan', () => { clearTimeout(t); r(); }, { once: true }); });
-  planReady.then(() => { orderTabs(); route(); pollResults(); lastRefresh = Date.now(); mStatus(); bootFinish(); });
+  planReady.then(() => { loadSaved(); orderTabs(); route(); pollResults(); lastRefresh = Date.now(); mStatus(); bootFinish(); });
   startLive();
   new MutationObserver(() => { if (LS.loaded && main.querySelector('.ff-row[data-k]:not([data-lsd])')) { main.querySelectorAll('.ff-row[data-k]').forEach(r => r.dataset.lsd = 1); lsMarkCalendar(); } if (WATCH.d) { const w = main.querySelector('#mvStrip:not([data-done]), #spSec:not([data-done]), #mRadar:not([data-done])'); if (w) { main.querySelectorAll('#mvStrip, #spSec, #mRadar').forEach(x => x.dataset.done = 1); renderWatch(); } } if (TH.loaded) { if (main.querySelector('[data-id]:not([data-thd])')) markThreads(); const st = $('#thStrip'); if (st && st.hidden && TH.list.length && !st.dataset.done) { st.dataset.done = 1; renderThreadStrip(); } } }).observe(main, { childList: true, subtree: true });
   loadThreads(); setInterval(() => { if (document.visibilityState === 'visible') loadThreads(); }, 5 * 60e3);

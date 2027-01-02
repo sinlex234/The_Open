@@ -841,7 +841,7 @@ function openMenu() {
   if ($('#amProf')) $('#amProf').onclick = () => { m.hidden = true; };
   $('#amAlerts').onclick = () => { m.hidden = true; openAlerts(); };
   $('#amTz').onchange = e => setTZ(e.target.value);
-  if ($('#amOut')) $('#amOut').onclick = async () => { m.hidden = true; await sb.auth.signOut(); };
+  if ($('#amOut')) $('#amOut').onclick = async () => { m.hidden = true; try { localStorage.removeItem('open:datacache'); } catch {} await sb.auth.signOut(); };
 }
 document.addEventListener('click', e => { const m = $('#acctMenu'); if (m && !m.hidden && !e.target.closest('#acctMenu,#acctBtn')) m.hidden = true; });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { const m = $('#acctMenu'); if (m) m.hidden = true; const p = $('#alertsPanel'); if (p) p.hidden = true; } });

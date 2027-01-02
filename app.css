@@ -2901,3 +2901,24 @@ a.pill,a.pill:hover,a .risk,.risk,a.chip,a.tag,a.more,a.btn-primary,a.btn-ghost{
 .th-cases.th-stack{grid-template-columns:minmax(0,1fr)}
 /* Dec 20 (monitor): on phones with bigger text a developing story's status ("Cooling: nothing new since Fri") wraps instead of spilling */
 @media (max-width:760px){.th-item .th-side{white-space:normal}.th-item .th-side .th-st{min-width:0;overflow-wrap:anywhere}}
+
+/* Jan 2 (Alex: "remove the underline fully from the website"): nothing on the site is ever underlined, not links, not tags,
+   not market terms. A link to another page inside a sentence shows in the accent blue instead; a market term you can tap
+   for its meaning is a lighter blue. (A finished session window is still struck through: that line means "over".) */
+html body *,html body *:hover,html body *:focus,html body *:focus-visible{text-decoration-line:none!important}
+html body .tn-win.past{text-decoration-line:line-through!important}
+p a[href^="/"]:not([class]),.foot a{color:var(--acc-2)}
+p a[href^="/"]:not([class]):hover,.foot a:hover{color:var(--ink)}
+html body .gl-t{color:color-mix(in srgb,var(--acc-2) 70%,var(--ink))}
+html body .gl-t:hover,html body .gl-t:focus-visible{color:var(--acc-2)}
+
+/* Jan 2 (Alex: "the text isn't spaced out": "Your plan, replayed" sat right on top of "ICT"): a small label that starts
+   a group of lines has room under it, and room above it when it follows other text */
+.dp-recap .dp-k{margin:0 0 .5rem}
+.dp-recap .dp-k:not(:first-child){margin-top:1.125rem}
+.dp-recap .rc-tabs{margin-bottom:.625rem}
+html body .th-sec h4{margin-bottom:.5rem}
+html body .cw-side{row-gap:.5rem}
+@media (max-width:760px){html body .nr-row{row-gap:.625rem}}
+html body .dp-plan ol{margin-top:.625rem}
+html body .t-prices #cMood{margin-top:.75rem}

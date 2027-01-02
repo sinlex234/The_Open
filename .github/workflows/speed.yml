@@ -25,3 +25,13 @@ jobs:
           SPEED_CPU: "4"
           SPEED_PAGES: /,/futures
         run: node tests/speed.mjs
+      - name: Load speed when nothing is cached (the first visitor after a quiet spell)
+        continue-on-error: true
+        env:
+          LIVE_COLD: "1"
+          SPEED_PAGES: /,/futures
+        run: node tests/speed.mjs
+      - name: What a fresh build waits for
+        continue-on-error: true
+        run: |
+          for q in "recap&i=BTC&from=570&to=960&st=swing,perps" "recap&sym=BTC" "results&date=2027-01-02" "calendar" "desk" "timing&m=NQ" "calls" "wire&section=all" "threads" "pulse"; do node tests/coldbuild.mjs "$q"; done
