@@ -18,6 +18,8 @@
 <link rel="dns-prefetch" href="https://jcuimqwbhxzwrnpukgra.supabase.co">
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300..800&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/terminal.css">
+<link rel="modulepreload" href="/globe.js">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/dist/umd/supabase.js"></script>
 <script>try{var t=JSON.parse(localStorage.getItem('open:theme'));if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
@@ -47,10 +49,23 @@
 @keyframes bootSheen{to{left:100%}}
 .boot-msg{margin:0;font:400 .8125rem/1.4 var(--sans,system-ui,sans-serif);color:var(--ink-3,#71717a);min-height:1.2em;text-align:center}
 @media (prefers-reduced-motion:reduce){.boot{transition:opacity .45s ease}.boot.out .boot-in{transform:none}.boot-in,.boot-bar i{transition:none}.boot::before,.boot-bar::after,.boot-name,.boot-bar,.boot-msg,.boot-logo *{animation:none!important}.boot-logo .ln{display:none}.boot-logo .fl{opacity:1}}
+/* Jan 2, 2027 (the command center): the opening screen is a live globe in space, with the logo drawing itself in over it
+   and today's key numbers along the bottom */
+.boot{overflow:hidden;background:radial-gradient(1px 1px at 12% 22%,rgba(255,255,255,.55),transparent),radial-gradient(1px 1px at 72% 14%,rgba(255,255,255,.4),transparent),radial-gradient(1px 1px at 86% 62%,rgba(255,255,255,.45),transparent),radial-gradient(1px 1px at 28% 78%,rgba(255,255,255,.35),transparent),radial-gradient(1px 1px at 52% 90%,rgba(255,255,255,.3),transparent),radial-gradient(1px 1px at 6% 56%,rgba(255,255,255,.35),transparent),radial-gradient(1px 1px at 94% 30%,rgba(255,255,255,.3),transparent),var(--bg,#050507)}
+.boot-globe{position:absolute;left:50%;top:50%;width:min(92vw,92vh,60rem);height:min(92vw,92vh,60rem);transform:translate(-50%,-50%);opacity:.95;pointer-events:none}
+.boot-in{z-index:1}
+.boot-in::before{content:"";position:absolute;inset:-3rem -4rem;z-index:-1;border-radius:50%;background:radial-gradient(closest-side,rgba(5,5,7,.78),rgba(5,5,7,0))}
+.boot-stats{position:absolute;left:0;right:0;bottom:max(1.25rem,env(safe-area-inset-bottom));display:flex;justify-content:center;flex-wrap:wrap;gap:0.375rem 2rem;padding:0 1rem;margin:0;list-style:none;font:400 0.75rem/1.2 var(--sans,system-ui,sans-serif);color:var(--ink-3,#71717a);opacity:0;transition:opacity .6s ease}
+.boot-stats.on{opacity:1}
+.boot-stats li{display:grid;gap:0.25rem;text-align:left}
+.boot-stats b{font:300 1.25rem/1 var(--sans,system-ui,sans-serif);color:var(--ink,#f4f4f5);font-variant-numeric:tabular-nums}
+.boot-stats i{font-style:normal;font-size:0.6875rem;margin-left:0.375rem}
+.boot-stats .up{color:#22c55e}.boot-stats .dn{color:#f43f5e}
+@media (max-width:600px){.boot-stats li:nth-child(n+5){display:none}.boot-stats{gap:0.375rem 1.25rem}}
 </style>
 </head>
 <body>
-<div class="boot" id="boot" role="status" aria-live="polite"><div class="boot-in"><svg class="boot-logo" viewBox="0 0 64 64" aria-hidden="true"><path class="ln sq" pathLength="1" d="M18 1h28a17 17 0 0 1 17 17v28a17 17 0 0 1-17 17H18A17 17 0 0 1 1 46V18A17 17 0 0 1 18 1z"/><circle class="ln ci" pathLength="1" cx="32" cy="32" r="16" transform="rotate(-90 32 32)"/><path class="fl" fill-rule="evenodd" d="M18 0h28a18 18 0 0 1 18 18v28a18 18 0 0 1-18 18H18A18 18 0 0 1 0 46V18A18 18 0 0 1 18 0zM32 15a17 17 0 1 0 0 34a17 17 0 1 0 0-34z"/></svg><p class="boot-name">The Open One</p><div class="boot-bar"><i id="bootBar"></i></div><p class="boot-msg" id="bootMsg">Loading today’s markets</p></div></div>
+<div class="boot" id="boot" role="status" aria-live="polite"><canvas class="boot-globe" id="bootGlobe" aria-hidden="true"></canvas><ul class="boot-stats" id="bootStats" aria-hidden="true"></ul><div class="boot-in"><svg class="boot-logo" viewBox="0 0 64 64" aria-hidden="true"><path class="ln sq" pathLength="1" d="M18 1h28a17 17 0 0 1 17 17v28a17 17 0 0 1-17 17H18A17 17 0 0 1 1 46V18A17 17 0 0 1 18 1z"/><circle class="ln ci" pathLength="1" cx="32" cy="32" r="16" transform="rotate(-90 32 32)"/><path class="fl" fill-rule="evenodd" d="M18 0h28a18 18 0 0 1 18 18v28a18 18 0 0 1-18 18H18A18 18 0 0 1 0 46V18A18 18 0 0 1 18 0zM32 15a17 17 0 1 0 0 34a17 17 0 1 0 0-34z"/></svg><p class="boot-name">The Open One</p><div class="boot-bar"><i id="bootBar"></i></div><p class="boot-msg" id="bootMsg">Loading today’s markets</p></div></div>
 <script>(function(){var b=document.getElementById('boot'),i=document.getElementById('bootBar'),m=document.getElementById('bootMsg'),done=false,msgs=['Loading today’s markets','Pulling the latest headlines','Reading what moved overnight','Almost there'],k=0;
 var spin=setInterval(function(){if(k<msgs.length-1)m.textContent=msgs[++k]},2600);
 window.bootProgress=function(p){if(!done)i.style.transform='scaleX('+Math.max(.06,Math.min(1,p))+')'};
@@ -58,11 +73,29 @@ window.bootStep=function(t){if(!done){clearInterval(spin);m.textContent=t}};
 var t0=Date.now(),MIN=matchMedia('(prefers-reduced-motion: reduce)').matches?0:1700;
 window.bootDone=function(){if(done)return;done=true;clearInterval(spin);i.style.transform='scaleX(1)';var ric=window.requestIdleCallback||function(f){return setTimeout(f,60)};setTimeout(function(){ric(function(){var h=document.documentElement;h.classList.add('entering');b.classList.add('out');setTimeout(function(){b.remove()},650);setTimeout(function(){h.classList.remove('entering')},1900)},{timeout:450})},Math.max(260,MIN-(Date.now()-t0)))};
 setTimeout(window.bootDone,20000)})();</script>
+<script type="module">
+// the opening globe and today's key numbers (Jan 2, 2027)
+import { mountGlobe } from '/globe.js';
+const c = document.getElementById('bootGlobe');
+let g = null;
+try { if (c) g = mountGlobe(c, { lon: [150, 40, -70][new Date().getUTCHours() < 7 ? 0 : new Date().getUTCHours() < 13 ? 1 : 2], tilt: 20, spin: 14, labels: false, zoom: 0.9 }); } catch (e) {}
+const stop = () => { if (g) { g.destroy(); g = null; } };
+new MutationObserver((m, o) => { if (!document.getElementById('boot')) { stop(); o.disconnect(); } }).observe(document.body, { childList: true });
+fetch('/api/data?fn=world').then(r => r.json()).then(d => {
+  const rows = new Map(); (d.groups || []).forEach(x => (x.rows || []).forEach(r => rows.set(r.sym, r)));
+  const pick = [['NQ=F', 'Nasdaq futures'], ['ES=F', 'S&P futures'], ['BTC-USD', 'Bitcoin'], ['GC=F', 'Gold'], ['^VIX', 'VIX'], ['^TNX', '10-year yield'], ['DX-Y.NYB', 'Dollar'], ['EURUSD=X', 'EUR/USD']];
+  const ul = document.getElementById('bootStats'); if (!ul) return;
+  ul.innerHTML = pick.map(([k, n]) => { const r = rows.get(k); if (!r) return ''; const up = r.pct > 0, dn = r.pct < 0; return `<li><span>${n}</span><b>${Number(r.price).toLocaleString('en-US', { minimumFractionDigits: r.dp ?? 2, maximumFractionDigits: r.dp ?? 2 })}${k === '^TNX' ? '%' : ''}<i class="${up ? 'up' : dn ? 'dn' : ''}">${up ? '+' : dn ? '−' : ''}${Math.abs(r.pct).toFixed(2)}%</i></b></li>`; }).join('');
+  ul.classList.add('on');
+  if (g) g.set({ hubs: [['New York', 40.71, -74.01, '^GSPC'], ['London', 51.51, -0.13, '^FTSE'], ['Frankfurt', 50.11, 8.68, '^GDAXI'], ['Tokyo', 35.68, 139.69, '^N225'], ['Hong Kong', 22.32, 114.17, '^HSI'], ['Shanghai', 31.23, 121.47, '000001.SS']].map(([name, lat, lon, sym]) => ({ name, lat, lon, pct: rows.get(sym) ? rows.get(sym).pct : null, open: false })) });
+}).catch(() => {});
+</script>
 <a class="skip" href="#main">Skip to content</a>
 <header class="mast">
   <div class="mast-row wrap">
     <a class="wordmark" href="/" aria-label="The Open One, front page">The Open One</a>
     <p class="mast-date" id="mastDate"></p>
+    <div class="cmd-stats" id="cmdStats" aria-label="Key markets"></div>
     <ul class="exchanges" id="exchanges" aria-label="Which stock exchanges are open"></ul>
     <div class="mast-tools">
       <button class="icon-btn qs-btn" id="qsBtn" aria-label="Search the site (press /)" title="Search  /">

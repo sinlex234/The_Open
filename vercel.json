@@ -54,6 +54,14 @@
     {
       "src": "site.webmanifest",
       "use": "@vercel/static"
+    },
+    {
+      "src": "terminal.css",
+      "use": "@vercel/static"
+    },
+    {
+      "src": "globe.js",
+      "use": "@vercel/static"
     }
   ],
   "routes": [

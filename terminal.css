@@ -1,0 +1,193 @@
+/* The Open One as a trading command center (Jan 2, 2027: Alex shared two videos of terminal-style trading sites and
+   asked for "the whole site like a terminal ... with the globes and crazy 3D live maps, but with The Open One's modern
+   font and feel"; our blue and greys; thin lines allowed inside tables). Loaded after app.css.
+   Every page fills the screen edge to edge with panels: a small title with a blue dot on the left, a grey note on the
+   right, big light numbers, red and green only for moves. On phones the panels stack in one column. */
+:root{
+  --bg:#050507; --bg-2:#08080b; --panel:#0a0a0d; --panel-2:#101014; --panel-3:#17171c;
+  --rule:#1b1b21; --rule-2:#282830;
+  --r:0.25rem; --r-sm:0.1875rem; --gap:0.375rem; --ph:2.125rem;
+}
+:root[data-theme="light"]{--bg:#eef0f3;--bg-2:#e6e8ec;--panel:#ffffff;--panel-2:#f5f6f8;--panel-3:#eceef2;--rule:#e1e4e9;--rule-2:#d3d7de}
+html body{font-size:0.875rem;line-height:1.45}
+
+/* ---------- edge to edge ---------- */
+html body .wrap{max-width:none;padding-left:0.625rem;padding-right:0.625rem}
+html body main{padding-top:var(--gap);padding-bottom:1.25rem}
+html body .foot{padding-top:1rem;padding-bottom:1.25rem;font-size:0.75rem;color:var(--ink-3);border-top:1px solid var(--rule)}
+
+/* ---------- the command bar ---------- */
+html body .mast{background:color-mix(in srgb,var(--bg) 88%,transparent);border-bottom:1px solid var(--rule)}
+html body .mast-row{height:2.75rem;min-height:0;gap:0.875rem;flex-wrap:nowrap;padding-top:0;padding-bottom:0}
+html body .mast-row>.wordmark,html body .mast-row>.mast-date{flex:none}
+html body .mast-tools{flex:none;margin-left:auto}
+html body .chat-fab{height:1.875rem;border-radius:var(--r-sm);font-size:0.75rem}
+html body .wordmark{font-size:0.9375rem;letter-spacing:-.01em}
+html body .wordmark::before{width:1rem;height:1rem}
+html body .mast-date{font:500 0.75rem/1.25 var(--sans);color:var(--ink-3);padding-left:0.875rem;border-left:1px solid var(--rule-2)}
+html body .mast-date b{color:var(--ink);font-weight:500;font-variant-numeric:tabular-nums}
+.cmd-stats{display:flex;align-items:center;gap:0;min-width:0;overflow:hidden;margin-left:0.25rem;flex:1 1 0;height:100%;-webkit-mask-image:linear-gradient(90deg,#000 92%,transparent);mask-image:linear-gradient(90deg,#000 92%,transparent)}
+.cmd-stats .cs{display:flex;flex-direction:column;justify-content:center;gap:1px;padding:0 0.875rem;border-left:1px solid var(--rule);white-space:nowrap;min-width:0}
+.cmd-stats .cs:first-child{border-left:0;padding-left:0.25rem}
+.cmd-stats .cs small{font:500 0.625rem/1 var(--sans);color:var(--ink-3)}
+.cmd-stats .cs span{font:500 0.8125rem/1.1 var(--sans);color:var(--ink);font-variant-numeric:tabular-nums}
+.cmd-stats .cs i{font-style:normal;font-size:0.6875rem;margin-left:0.3125rem}
+.cmd-stats .cs i.up{color:var(--up)} .cmd-stats .cs i.down{color:var(--down)}
+html body .exchanges{display:none}
+@media (min-width:1800px){html body .exchanges{display:flex}}
+html body .exchanges li{border-radius:var(--r-sm);font-size:0.6875rem;padding:0.125rem 0.4375rem}
+html body .nav{height:2.125rem;gap:1px}
+html body .nav a{font-size:0.78rem;padding:0.25rem 0.625rem;border-radius:var(--r-sm)}
+html body .nav a[aria-current="page"]{background:var(--panel-3);color:var(--ink)}
+html body .strip{height:2rem}
+html body .tk{font-size:0.78rem;padding:0 0.875rem;gap:0.375rem}
+html body .tk-p{font-size:0.78rem} html body .tk-c{font-size:0.72rem}
+html body .tk-logo img{width:1rem;height:1rem}
+html body .mstatus{font-size:0.7rem}
+@media (max-width:980px){.cmd-stats{display:none}}
+@media (max-width:760px){html body .mast-row{flex-wrap:wrap;height:auto;min-height:3rem;padding-top:0.375rem;padding-bottom:0.375rem}}
+
+/* ---------- panels ---------- */
+.pnl{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--panel);border:1px solid var(--rule);border-radius:var(--r)}
+.ph{display:flex;align-items:center;justify-content:space-between;gap:0.75rem;min-height:var(--ph);padding:0.5rem 0.75rem 0.375rem;flex:none}
+.ph h2,.pnl .ph .sec{display:flex;align-items:center;gap:0.5rem;margin:0;font:500 0.75rem/1.2 var(--sans);letter-spacing:0;color:var(--ink);min-width:0}
+.ph h2::before{content:"";flex:none;width:0.375rem;height:0.375rem;border-radius:50%;background:var(--acc);box-shadow:0 0 0.5rem var(--acc-line)}
+.ph .pn{font-size:0.6875rem;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ph .pn a,.ph a.more{font-size:0.6875rem;color:var(--ink-3);text-decoration:none}
+.ph .pn a:hover,.ph a.more:hover{color:var(--ink)}
+.pb{flex:1 1 auto;min-height:0;padding:0.25rem 0.75rem 0.75rem;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--rule-2) transparent}
+.pb::-webkit-scrollbar{width:6px;height:6px} .pb::-webkit-scrollbar-thumb{background:var(--rule-2);border-radius:3px}
+.pnl .sec-row{margin-bottom:0.5rem}
+.pnl .sec-row .sec,.pnl>.sec{font:500 0.75rem/1.2 var(--sans);letter-spacing:0;color:var(--ink);display:flex;align-items:center;gap:0.5rem}
+.pnl .sec-row .sec::before,.pnl>.sec::before{content:"";flex:none;width:0.375rem;height:0.375rem;border-radius:50%;background:var(--acc)}
+.big{font:300 1.75rem/1.05 var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--ink)}
+
+/* ---------- Today: the desk ---------- */
+.desk{display:grid;gap:var(--gap);grid-template-columns:minmax(0,1fr)}
+.desk>.pnl[hidden]{display:none}
+.desk .p-wire .pb{max-height:32rem}
+.desk .p-globe .pb{padding:0;position:relative;overflow:hidden}
+.desk .p-globe canvas{display:block;width:100%;height:100%;min-height:18rem;touch-action:pan-y;cursor:grab}
+.gl-legend{position:absolute;left:0.75rem;bottom:0.5rem;display:flex;flex-wrap:wrap;gap:0.375rem 0.875rem;font-size:0.6875rem;color:var(--ink-3);pointer-events:none}
+.gl-legend i{display:inline-block;width:0.4375rem;height:0.4375rem;margin-right:0.375rem;vertical-align:0.0625rem}
+.gl-legend .o i{background:var(--acc);transform:rotate(45deg)} .gl-legend .c i{border:1px solid var(--ink-2);transform:rotate(45deg)}
+.gl-legend .n i{width:0.125rem;height:0.625rem;background:#f5a524;vertical-align:-0.0625rem}
+.desk .p-chart .tvbox{border:0;border-radius:0;background:transparent;min-height:0;height:100%}
+.desk .p-chart .tvbox.chartbox{height:100%}
+.desk .p-chart .pb{display:flex;flex-direction:column;padding:0 0.5rem 0.5rem}
+.desk .p-chart .tfbar{margin:0 0 0.375rem}
+@media (min-width:1200px){
+  .desk-today{grid-template-columns:repeat(12,minmax(0,1fr));grid-template-rows:auto clamp(17rem,38vh,30rem) clamp(12rem,24vh,19rem) clamp(18rem,40vh,32rem);
+    grid-template-areas:
+      "kpi kpi kpi kpi kpi kpi kpi kpi kpi kpi kpi kpi"
+      "wire wire wire wire wire globe globe globe globe pulse pulse pulse"
+      "wire wire wire wire wire globe globe globe globe sess sess sess"
+      "wire wire wire wire wire chart chart chart chart risk risk risk"}
+  .desk-today>.p-kpi{grid-area:kpi} .desk-today>.p-wire{grid-area:wire} .desk-today>.p-globe{grid-area:globe}
+  .desk-today>.p-pulse{grid-area:pulse} .desk-today>.p-sess{grid-area:sess} .desk-today>.p-chart{grid-area:chart} .desk-today>.p-risk{grid-area:risk}
+  .desk-today>:is(.p-wide,.t-expect,.th-strip,.mv-strip,.more-tabs,.t-prices){grid-column:1/-1}
+  .desk .p-wire .pb{max-height:none}
+  .desk .p-globe canvas{min-height:0}
+}
+@media (min-width:760px) and (max-width:1199px){
+  .desk-today{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .desk-today>:is(.p-kpi,.p-wire,.p-wide,.p-chart,.t-expect,.th-strip,.mv-strip,.more-tabs){grid-column:1/-1}
+  .desk .p-globe canvas{min-height:20rem}
+}
+
+/* the row of your markets: big price, move, today's line and where it sits in the day's range */
+.p-kpi{background:transparent;border:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5rem,1fr));gap:var(--gap)}
+.kt{display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;gap:0.125rem 0.5rem;padding:0.5rem 0.625rem 0.5rem;background:var(--panel);border:1px solid var(--rule);border-radius:var(--r);min-width:0;cursor:pointer;text-align:left;color:inherit;font:inherit}
+.kt:hover{border-color:var(--rule-2);background:var(--panel-2)}
+.kt .kn{grid-column:1;font-size:0.6875rem;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kt .ks{grid-column:2;justify-self:end;font-size:0.625rem;color:var(--ink-3);display:flex;align-items:center;gap:0.25rem;white-space:nowrap}
+.kt .ks::before{content:"";width:0.3125rem;height:0.3125rem;border-radius:50%;background:var(--ink-3);opacity:.6}
+.kt .ks.on::before{background:var(--up);opacity:1;box-shadow:0 0 0.375rem var(--up)}
+.kt .kp{grid-column:1/-1;display:flex;align-items:baseline;gap:0.5rem;min-width:0;margin-top:0.125rem}
+.kt .kp b{font:300 1.375rem/1.1 var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--ink);white-space:nowrap}
+.kt .kp i{font-style:normal;font-size:0.75rem;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kt .kp i.up{color:var(--up)} .kt .kp i.down{color:var(--down)} .kt .kp i.flat{color:var(--ink-3)}
+.kt svg{grid-column:1/-1;display:block;width:100%;height:1.75rem;margin-top:0.25rem;overflow:visible}
+.kt .kr{grid-column:1/-1;position:relative;height:0.1875rem;margin-top:0.375rem;border-radius:0.125rem;background:var(--rule-2)}
+.kt .kr i{position:absolute;top:-0.1875rem;width:0.125rem;height:0.5625rem;background:var(--ink);border-radius:1px}
+.kt .krl{grid-column:1/-1;display:flex;justify-content:space-between;font-size:0.5938rem;color:var(--ink-3);margin-top:0.25rem;font-variant-numeric:tabular-nums}
+
+/* ---------- your risk ---------- */
+.rk{display:grid;gap:0.625rem}
+.rk-in{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0.5rem}
+.rk-in label{display:grid;gap:0.25rem;font-size:0.6875rem;color:var(--ink-3);min-width:0}
+.rk-in input,.rk-in select{width:100%;min-width:0;background:var(--bg-2);border:1px solid var(--rule-2);border-radius:var(--r-sm);color:var(--ink);font:500 0.8125rem var(--sans);padding:0.375rem 0.5rem;font-variant-numeric:tabular-nums}
+.rk-in input:focus,.rk-in select:focus{outline:none;border-color:var(--acc)}
+.rk-out{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0.25rem 0.875rem;align-items:end}
+.rk-out .rk-big{grid-row:span 2;font:300 1.75rem/1.05 var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--ink)}
+.rk-out small{font-size:0.6875rem;color:var(--ink-3)}
+.rk-out span{font-size:0.8125rem;color:var(--ink-2)}
+.rk-g{position:relative;height:0.25rem;border-radius:0.125rem;background:var(--rule-2);overflow:hidden}
+.rk-g i{position:absolute;left:0;top:0;bottom:0;background:var(--acc);border-radius:0.125rem}
+.rk-g.warn i{background:var(--warn)} .rk-g.over i{background:var(--down)}
+.rk-t{margin:0;font-size:0.8125rem;line-height:1.5;color:var(--ink-2)}
+.rk-t b{color:var(--ink);font-weight:500}
+.rk-fine{margin:0;font-size:0.6875rem;color:var(--ink-3);line-height:1.45}
+
+/* ---------- inside the panels: tighter, quieter ---------- */
+.desk .bfeed{margin:0}
+.desk .now-sec,.desk .card{background:transparent;border:0;padding:0;border-radius:0}
+.desk .p-pulse .pl-card,.desk .p-sess .ssc{background:transparent;border:0;padding:0.25rem 0;border-radius:0}
+table.t th,.mytable th{font-weight:500}
+table.t td,table.t th,.mytable td{border-bottom:1px solid var(--rule)}
+
+/* ---------- live strip: releases, speeches and streams in one row of small panels ---------- */
+html body .ls-soon{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:var(--gap);margin:0 0 var(--gap)}
+html body .ls-soon[hidden]{display:none}
+html body .ls-card{flex-wrap:wrap;gap:0.375rem 0.625rem;padding:0.5rem 0.625rem;border-color:var(--rule);background:linear-gradient(90deg,rgba(244,63,94,.08),var(--panel) 55%)}
+html body .ls-card.release{background:linear-gradient(90deg,rgba(245,158,11,.09),var(--panel) 55%)}
+html body .ls-card.on{border-color:rgba(244,63,94,.4)}
+html body .ls-head{font-size:0.78rem}
+html body .ls-name{font-size:0.7rem}
+html body .ls-acts{margin-left:auto;gap:0.375rem}
+html body .ls-acts .btn-primary,html body .ls-acts .btn-ghost{font-size:0.7rem;padding:0.3125rem 0.5625rem}
+html body .fl-bar{padding:0.4375rem 0.75rem;font-size:0.78rem;border-radius:var(--r)}
+html body .fl-wrap{margin-top:var(--gap)}
+.cmd-stats .cs{flex:none}
+.ph h2{white-space:nowrap;flex:none}
+/* wide panels bring their own insides (what to expect, developing stories, movers, the tabs) */
+html body .desk>:is(.p-wide,.t-expect,.th-strip,.mv-strip,.more-tabs){display:block;margin:0;padding:0.75rem;border:1px solid var(--rule);border-radius:var(--r);background:var(--panel)}
+html body .desk>:is(.p-wide,.t-expect,.th-strip,.mv-strip,.more-tabs,.t-prices)[hidden]{display:none}
+html body .desk .p-pulse .pl-grid,html body .desk .p-pulse .pl-grid.n1,html body .desk .p-pulse .pl-grid.n2{grid-template-columns:minmax(0,1fr)}
+html body .ls-txt{flex:1 1 11rem}
+
+/* ---------- no boxes inside boxes: what sits inside a panel is rows, not cards ---------- */
+html body .desk .pnl :is(.dp,.pl-card,.ssc,.cu){border:0;border-radius:0;background:transparent;box-shadow:none}
+html body .desk .pnl .dp{padding:0.25rem 0 0.75rem}
+html body .desk .pnl .dayplan{gap:0.5rem;margin-bottom:0.5rem}
+html body .desk .p-pulse .pl-grid{gap:0}
+html body .desk .p-pulse .pl-card{padding:0.625rem 0 0.625rem 0.75rem;gap:0.25rem;border-bottom:1px solid var(--rule)}
+html body .desk .p-pulse .pl-card:last-child{border-bottom:0}
+html body .desk .p-pulse .pl-card::before{inset:0.625rem auto 0.625rem 0;width:2px}
+html body .desk .p-pulse .pl-lean>span:first-child{font-size:1rem}
+html body .desk .p-pulse .pl-card p{font-size:0.75rem;line-height:1.45;margin:0}
+html body .desk .p-pulse .pl-fine{font-size:0.6875rem}
+html body .desk .p-sess .ssc{padding:0.25rem 0}
+html body .desk .p-sess .cu{margin-top:0.5rem;padding:0.5rem 0 0;border-top:1px solid var(--rule)}
+html body .desk .p-sess .ssc-nums b{font:300 1.375rem/1.1 var(--sans)}
+html body .desk .p-wire .bfeed>li+li{border-top:1px solid var(--rule);padding-top:0.75rem}
+.desk-intro{margin:0 0 0.625rem;font-size:0.8125rem;color:var(--ink-2)}
+/* the chart's market picker stays on one line and scrolls */
+html body .desk .p-chart .ph .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0;min-width:0;justify-content:flex-end}
+html body .desk .p-chart .ph .chips::-webkit-scrollbar{display:none}
+html body .desk .p-chart .ph .chip{padding:0.1875rem 0.5rem;font-size:0.7rem;flex:none}
+html body .chip{border-radius:var(--r-sm)}
+html body .pill{border-radius:var(--r-sm)}
+
+/* ---------- the card system becomes thin-outlined terminal panels ---------- */
+:root{--r-card:0.25rem;--card-pad:0.875rem}
+html body :is(.rel,.card,.gl-cat,.guide,.topic,.hero-chart,.t-prices,.ce-card,.leader,.nr-lead,.nr-side,.pl-card,.play,.rd-card,.sp-card,.ssc,.tok,.ce-up,.closed,.cu,.em-c,.ff-table,.ls-card,.mcal,.mood,.rc,.th-list,.tm-chart,.tm-detail,.hm-box,.wm-g,.bc,.tm-list,.ol,.dp,.cw,.grid2>section,.rail>section){border-color:var(--rule)!important}
+/* cards that sit inside a desk panel are rows in it, not boxes inside a box */
+html body .desk .pnl :is(.rel,.card,.gl-cat,.guide,.topic,.hero-chart,.t-prices,.ce-card,.leader,.nr-lead,.nr-side,.pl-card,.play,.rd-card,.sp-card,.ssc,.tok,.ce-up,.closed,.cu,.em-c,.ff-table,.ls-card,.mcal,.mood,.rc,.th-list,.tm-chart,.tm-detail,.hm-box,.wm-g,.bc,.tm-list,.ol,.dp,.cw,.grid2>section,.rail>section){border-color:transparent!important;background-color:transparent!important;border-radius:0!important;padding-left:0!important;padding-right:0!important;box-shadow:none!important}
+html body .desk>.pnl:is(.hero-chart,.now-sec,.briefing,.t-prices){padding:0!important;border-color:var(--rule)!important;background-color:var(--panel)!important;border-radius:var(--r)!important}
+html body .desk .p-chart .ph .chips{justify-content:flex-start}
+html body .desk>*{order:0}
+@media (max-width:1199px){html body .desk>.p-kpi{order:1} html body .desk>.p-wire{order:2} html body .desk>.p-pulse{order:3} html body .desk>.p-globe{order:4} html body .desk>.p-sess{order:5} html body .desk>.p-chart{order:6} html body .desk>.p-risk{order:7} html body .desk>.t-expect{order:8} html body .desk>.th-strip{order:9} html body .desk>.mv-strip{order:10} html body .desk>.more-tabs{order:11}}
+html body .desk .pnl.p-pulse .pl-card.pl-card{padding-left:0.875rem!important}
+html body .desk .p-pulse .pl-card::before{inset:0.625rem auto 0.625rem 0}
+html body .desk .p-sess .ssc{padding-top:0.25rem!important;padding-bottom:0.5rem!important}

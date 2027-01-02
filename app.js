@@ -6,6 +6,7 @@ import {
   userTZ, plan, isPaid, authToken, rpc, loadPlan, signedIn, mySessions as mySessionsC, sbClient, setProfileLocal, hasProfile, SESSIONS as SESSIONS_C, toast, STRAT_SHORT,
 } from './me.js';
 import { GLOSSARY } from './glossary.js';
+import { mountGlobe, placeOf } from './globe.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 const $ = s => document.querySelector(s);
@@ -318,6 +319,22 @@ function tkLogo(t) {
   if (t.logo) return `<span class="tk-logo"><img src="${LOGO}${t.logo}" alt="" loading="lazy" onerror="this.parentNode.remove()"></span>`;
   return '';
 }
+// The command bar's key numbers (Jan 2, 2027): live from the price stream when it has them, otherwise from the
+// world markets feed (refreshed every 2 minutes)
+const CMD_SYMS = [['NQ=F', 'NQ', 2], ['ES=F', 'ES', 2], ['^VIX', 'VIX', 2], ['^TNX', '10Y', 3], ['DX-Y.NYB', 'DXY', 2], ['GC=F', 'Gold', 1], ['BTC-USD', 'BTC', 0], ['EURUSD=X', 'EUR/USD', 4]];
+let cmdWorld = new Map();
+function cmdStats() {
+  const el = document.getElementById('cmdStats'); if (!el) return;
+  const html = CMD_SYMS.map(([y, label, dp]) => {
+    const live = tape && tape.q && tape.q[y], w = cmdWorld.get(y);
+    const p = live && live.p != null ? live.p : w ? w.price : null, pc = live && live.pc ? live.pc : w && w.pct != null ? w.price / (1 + w.pct / 100) : null;
+    if (p == null) return '';
+    const pct = pc ? (p - pc) / pc * 100 : null, cls = pct > 0.005 ? 'up' : pct < -0.005 ? 'down' : '';
+    return `<div class="cs"><small>${label}</small><span>${num(p, dp)}${y === '^TNX' ? '%' : ''}${pct != null ? `<i class="${cls}">${pct > 0 ? '+' : pct < 0 ? '−' : ''}${Math.abs(pct).toFixed(2)}%</i>` : ''}</span></div>`;
+  }).join('');
+  if (el._h !== html) { el._h = html; el.innerHTML = html; }
+}
+function cmdWorldLoad() { api('world', 120e3, { ahead: true }).then(d => { cmdWorld = new Map(); (d.groups || []).forEach(g => (g.rows || []).forEach(r => cmdWorld.set(r.sym, r))); cmdStats(); }).catch(() => {}); }
 function mountStrip(force = false) {
   const items = tapeItems();
   const key = items.map(t => t.k).join('|');
@@ -332,6 +349,7 @@ function mountStrip(force = false) {
   startTape();
 }
 function renderTape() {
+  if (!cmdStats._t) cmdStats._t = setTimeout(() => { cmdStats._t = 0; cmdStats(); }, 1000);
   tape.items.forEach(t => {
     let p, pc;
     if (t.cb) { const c = tape.cb[t.cb]; if (!c) return; p = c.p; pc = c.o; }
@@ -1874,41 +1892,170 @@ function bindTabs() {
   bar.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => show(b.dataset.tab));
   show(cur);
 }
+// ---------- The command center (Jan 2, 2027: Alex asked for the whole site to be a trading command center like the
+// videos he shared, "the trader needs to know the news and impact") ----------
+// Your markets as tiles: big price, today's move, today's line and where the price sits in the day's range
+const KPI_TV = { 'NQ=F': 'OANDA:NAS100USD', 'ES=F': 'OANDA:SPX500USD', 'YM=F': 'OANDA:US30USD', 'GC=F': 'OANDA:XAUUSD', 'SI=F': 'OANDA:XAGUSD', 'CL=F': 'TVC:USOIL', 'EURUSD=X': 'FX:EURUSD', 'GBPUSD=X': 'FX:GBPUSD', 'USDJPY=X': 'FX:USDJPY', 'BTC-USD': 'BINANCE:BTCUSDT', 'ETH-USD': 'BINANCE:ETHUSDT', 'SOL-USD': 'BINANCE:SOLUSDT', '^VIX': 'TVC:VIX', '^TNX': 'TVC:US10Y', 'DX-Y.NYB': 'TVC:DXY', '^GSPC': 'OANDA:SPX500USD' };
+const KPI_NAME = { 'NQ=F': 'NQ · Nasdaq 100', 'ES=F': 'ES · S&P 500', 'YM=F': 'YM · Dow', 'GC=F': 'Gold', 'SI=F': 'Silver', 'CL=F': 'Crude oil', 'EURUSD=X': 'EUR/USD', 'GBPUSD=X': 'GBP/USD', 'USDJPY=X': 'USD/JPY', 'BTC-USD': 'Bitcoin', 'ETH-USD': 'Ethereum', 'SOL-USD': 'Solana', '^VIX': 'VIX · fear gauge', '^TNX': '10-year yield', 'DX-Y.NYB': 'Dollar index', '^GSPC': 'S&P 500' };
+function kpiSyms() {
+  const m = myMarkets(), out = [];
+  if (m.includes('futures') || m.includes('options') || m.includes('stocks') || !m.length) out.push('NQ=F', 'ES=F');
+  if (m.includes('futures')) out.push('GC=F', 'CL=F');
+  if (m.includes('forex')) out.push('EURUSD=X', 'USDJPY=X');
+  if (m.includes('crypto') || m.includes('memes')) out.push('BTC-USD', 'ETH-USD');
+  out.push('^VIX', '^TNX', 'DX-Y.NYB');
+  return [...new Set(out)].slice(0, 8);
+}
+const kpiSkel = () => kpiSyms().map(k => `<div class="kt"><span class="kn">${esc(KPI_NAME[k] || k)}</span><span class="kp"><b>—</b></span><svg viewBox="0 0 100 28" aria-hidden="true"></svg></div>`).join('');
+function sparkSVG(pts, dir) {
+  const v = (pts || []).filter(x => x != null && isFinite(x)); if (v.length < 2) return '<svg viewBox="0 0 100 28" aria-hidden="true"></svg>';
+  const lo = Math.min(...v), hi = Math.max(...v), sp = hi - lo || 1, xy = v.map((y, i) => [(i / (v.length - 1) * 100).toFixed(1), (26 - (y - lo) / sp * 24).toFixed(1)]);
+  const col = dir > 0 ? 'var(--up)' : dir < 0 ? 'var(--down)' : 'var(--ink-3)', id = 'sg' + Math.random().toString(36).slice(2, 7);
+  return `<svg viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".22"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs><path d="M${xy.map(p => p.join(',')).join('L')}L100,28L0,28Z" fill="url(#${id})"/><polyline points="${xy.map(p => p.join(',')).join(' ')}" fill="none" stroke="${col}" stroke-width="1.3" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function kpiHTML(d) {
+  const rows = new Map(); (d.groups || []).forEach(g => (g.rows || []).forEach(r => rows.set(r.sym, r)));
+  return kpiSyms().map(k => {
+    const r = rows.get(k); if (!r) return '';
+    const dir = r.pct > 0.005 ? 1 : r.pct < -0.005 ? -1 : 0, dp = r.dp ?? 2;
+    const pos = r.hi > r.lo ? Math.max(0, Math.min(100, (r.price - r.lo) / (r.hi - r.lo) * 100)) : 50;
+    const chg = `${dir > 0 ? '+' : dir < 0 ? '−' : ''}${Math.abs(r.pct).toFixed(2)}%`;
+    const tv = KPI_TV[k];
+    return `<button type="button" class="kt"${tv ? ` data-qc="${esc(tv)}" data-qct="${esc(KPI_NAME[k] || r.label)}"` : ''} title="Open the ${esc(KPI_NAME[k] || r.label)} chart"><span class="kn">${esc(KPI_NAME[k] || r.label)}</span><span class="ks${mktOpenFor(k) ? ' on' : ''}">${mktOpenFor(k) ? 'Live' : 'Closed'}</span>
+      <span class="kp"><b>${esc(num(r.price, dp))}${r.unit === '%' ? '%' : ''}</b><i class="${dir > 0 ? 'up' : dir < 0 ? 'down' : 'flat'}">${chg}</i></span>${sparkSVG(r.spark, dir)}
+      <span class="kr" aria-hidden="true"><i style="left:calc(${pos.toFixed(1)}% - 1px)"></i></span><span class="krl"><span>Low ${esc(num(r.lo, dp))}</span><span>High ${esc(num(r.hi, dp))}</span></span></button>`;
+  }).join('');
+}
+// is this market trading right now? (futures and FX: Sunday 6 PM to Friday 5 PM New York, with the daily hour off; crypto: always)
+function mktOpenFor(sym) {
+  if (/-USD$/.test(sym)) return true;
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value])), d = p.weekday, m = +p.hour * 60 + +p.minute;
+  if (/^\^(GSPC|IXIC|DJI|RUT)$/.test(sym)) return !['Sat', 'Sun'].includes(d) && m >= 570 && m < 960;
+  if (d === 'Sat' || (d === 'Sun' && m < 1080) || (d === 'Fri' && m >= 1020)) return false;
+  return !(m >= 1020 && m < 1080);
+}
+// the globe: market hubs with today's move, the arc that follows the sun, and today's big stories as beams
+const HUBS = [
+  { name: 'New York', lat: 40.71, lon: -74.01, sym: '^GSPC', index: 'S&P 500', ex: 0 }, { name: 'Chicago', lat: 41.88, lon: -87.63, sym: 'NQ=F', index: 'Nasdaq futures', fut: true },
+  { name: 'London', lat: 51.51, lon: -0.13, sym: '^FTSE', index: 'FTSE 100', ex: 1 }, { name: 'Frankfurt', lat: 50.11, lon: 8.68, sym: '^GDAXI', index: 'DAX', ex: 2 },
+  { name: 'Tokyo', lat: 35.68, lon: 139.69, sym: '^N225', index: 'Nikkei 225', ex: 3 }, { name: 'Hong Kong', lat: 22.32, lon: 114.17, sym: '^HSI', index: 'Hang Seng', ex: 4 },
+  { name: 'Shanghai', lat: 31.23, lon: 121.47, sym: '000001.SS', index: 'Shanghai', tz: 'Asia/Shanghai', open: 570, close: 900 },
+];
+let GLOBE = null, globeWorld = null, globeStories = [];
+function globeHubs() {
+  const rows = new Map(); ((globeWorld && globeWorld.groups) || []).forEach(g => (g.rows || []).forEach(r => rows.set(r.sym, r)));
+  return HUBS.map(h => {
+    const r = rows.get(h.sym), ex = h.ex != null ? EXCH[h.ex] : h.tz ? { name: h.name, tz: h.tz, open: h.open, close: h.close } : null;
+    const open = h.fut ? mktOpenFor('NQ=F') : ex ? exchState(ex).open : false;
+    return { ...h, pct: r ? r.pct : null, open, sub: r ? `${num(r.price, r.dp ?? 2)} · ${r.pct > 0 ? '+' : r.pct < 0 ? '−' : ''}${Math.abs(r.pct).toFixed(2)}% today · ${open ? 'open now' : 'closed'}` : open ? 'Open now' : 'Closed' };
+  });
+}
+function globeArcs(hubs) {
+  // from the market that opened most recently to the next one to open, following the sun
+  const order = ['Tokyo', 'Hong Kong', 'Shanghai', 'Frankfurt', 'London', 'New York'], open = hubs.filter(h => h.open && order.includes(h.name));
+  const lastOpen = open.length ? open.sort((a, b) => order.indexOf(b.name) - order.indexOf(a.name))[0] : null;
+  const next = hubs.find(h => !h.open && order.includes(h.name) && (!lastOpen || order.indexOf(h.name) > order.indexOf(lastOpen.name))) || hubs.find(h => h.name === 'Tokyo');
+  const from = lastOpen || hubs.find(h => h.name === 'New York');
+  return from && next && from !== next ? [{ from, to: next }] : [];
+}
+function globePins() {
+  const seen = new Set(), out = [];
+  const add = (title, heat, onPick, sub) => { const pl = placeOf(title); if (!pl) return; const k = pl.name; if (seen.has(k)) return; seen.add(k); out.push({ lat: pl.lat + (Math.random() - .5) * 1.5, lon: pl.lon + (Math.random() - .5) * 1.5, heat, title, sub: sub || pl.name, pick: onPick }); };
+  (TH.list || []).slice(0, 8).forEach(t => add(t.title, t.status === 'hot' ? 1 : 0.6, () => openThread(t.id), `Developing story · ${t.count || ''} headlines`.replace(' ·  headlines', '')));
+  globeStories.slice(0, 10).forEach(i => add(i.title || i.headline || '', i.impact === 'high' ? 0.9 : 0.5, i.id && STORY.has(String(i.id)) ? () => openStory(String(i.id)) : i.link ? () => window.open(i.link, '_blank', 'noopener') : null, i.source || ''));
+  return out.slice(0, 12);
+}
+function drawGlobeData() { if (!GLOBE) return; const hubs = globeHubs(); GLOBE.set({ hubs, arcs: globeArcs(hubs), pins: globePins() }); }
+function mountTodayGlobe() {
+  const c = document.getElementById('todayGlobe'); if (!c) return;
+  if (GLOBE) { GLOBE.destroy(); GLOBE = null; }
+  GLOBE = mountGlobe(c, { lon: -40, tilt: 18, spin: 3.2, onPick: h => { if (h.kind === 'story' && h.item.pick) h.item.pick(); else if (h.kind === 'hub') go('/markets'); } });
+  // face the part of the world that's trading now
+  const h = new Date().getUTCHours(); GLOBE.face(20, h < 7 ? 120 : h < 13 ? 20 : -70);
+  api('world', 120e3).then(d => { globeWorld = d; drawGlobeData(); }).catch(() => {});
+}
+function feedGlobe(deskP) {
+  Promise.resolve(deskP).then(d => { globeStories = ((d && d.briefing) || []).map(b => ({ ...b, title: b.title || b.headline })); drawGlobeData(); }).catch(() => {});
+  if (!TH.loaded) setTimeout(drawGlobeData, 4000);
+}
+// Your risk (the ad Alex shared: "they check exposure, position sizes and potential losses before putting capital at risk").
+// The reader's account size, how much of it they're willing to lose on one trade, the market and their stop: the
+// most they'd lose, and how many contracts or lots keep them inside it. A calculation for learning, not advice.
+const RISK_SPEC = {
+  NQ: { name: 'NQ (Nasdaq futures)', per: 20, unit: 'points', micro: ['MNQ', 2] }, ES: { name: 'ES (S&P futures)', per: 50, unit: 'points', micro: ['MES', 5] },
+  GC: { name: 'Gold futures', per: 100, unit: 'dollars', micro: ['MGC', 10] }, CL: { name: 'Crude oil futures', per: 1000, unit: 'dollars', micro: ['MCL', 100] },
+  EURUSD: { name: 'EUR/USD', per: 10, unit: 'pips', micro: ['mini lot', 1], lot: 'standard lot' }, USDJPY: { name: 'USD/JPY', per: 6.6, unit: 'pips', micro: ['mini lot', 0.66], lot: 'standard lot' },
+  BTC: { name: 'Bitcoin', per: 1, unit: 'dollars', coin: true },
+};
+const riskGet = () => ({ acct: 50000, pct: 1, mk: 'NQ', stop: 20, day: 0, ...store.get('risk', {}) });
+function riskHTML() {
+  const r = riskGet();
+  return `<div class="rk"><div class="rk-in">
+      <label>Account size ($)<input type="number" inputmode="decimal" min="0" step="100" data-rk="acct" value="${esc(r.acct)}"></label>
+      <label>Risk per trade (%)<input type="number" inputmode="decimal" min="0" max="100" step="0.1" data-rk="pct" value="${esc(r.pct)}"></label>
+      <label>Market<select data-rk="mk">${Object.entries(RISK_SPEC).map(([k, v]) => `<option value="${k}"${k === r.mk ? ' selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>
+      <label><span data-rk-unit>Stop (${esc(RISK_SPEC[r.mk] ? RISK_SPEC[r.mk].unit : 'points')})</span><input type="number" inputmode="decimal" min="0" step="0.25" data-rk="stop" value="${esc(r.stop)}"></label>
+    </div><div id="rkOut">${riskOut(r)}</div></div>`;
+}
+function riskOut(r) {
+  const sp = RISK_SPEC[r.mk] || RISK_SPEC.NQ, budget = Math.max(0, (+r.acct || 0) * (+r.pct || 0) / 100), stop = Math.max(0, +r.stop || 0);
+  const money = v => '$' + Math.round(v).toLocaleString('en-US');
+  if (!budget || !stop) return `<p class="rk-t">Enter your account size, how much of it you’d risk on one trade, and how far away your stop is.</p>`;
+  let line, used;
+  if (sp.coin) { const units = budget / stop; used = units * stop; line = `That’s <b>${units >= 1 ? units.toFixed(2) : units.toFixed(4)} bitcoin</b>: if price falls ${money(stop)} to your stop, you lose ${money(used)}.`; }
+  else {
+    const per1 = sp.per * stop, full = Math.floor(budget / per1), mic = sp.micro ? Math.floor(budget / (sp.micro[1] * stop)) : 0;
+    used = full >= 1 ? full * per1 : mic * (sp.micro ? sp.micro[1] * stop : 0);
+    line = full >= 1 ? `<b>${full} ${sp.lot || 'contract'}${full > 1 ? 's' : ''}</b> keeps you inside it (${money(full * per1)} if your ${stop}-${sp.unit.replace(/s$/, '')} stop is hit)${sp.micro && mic > full ? `, or <b>${mic} ${sp.micro[0]}</b> (${money(mic * sp.micro[1] * stop)})` : ''}.`
+      : mic >= 1 ? `One full ${sp.lot || 'contract'} would risk ${money(per1)}, more than your limit. <b>${mic} ${sp.micro[0]}</b> keeps you inside it (${money(mic * sp.micro[1] * stop)}).`
+      : `Even the smallest size would risk ${money((sp.micro ? sp.micro[1] : sp.per) * stop)} with this stop, more than your limit. A closer stop or a smaller risk fits better.`;
+  }
+  const share = budget ? Math.min(1, used / budget) : 0;
+  return `<div class="rk-out"><span class="rk-big">${money(budget)}</span><small>The most you’d lose on this trade</small><span>${esc(String(+r.pct))}% of ${money(+r.acct)}</span></div>
+    <div class="rk-g${share > 0.98 ? ' warn' : ''}" role="img" aria-label="${Math.round(share * 100)}% of your limit used"><i style="width:${(share * 100).toFixed(0)}%"></i></div>
+    <p class="rk-t">${line}</p><p class="rk-fine">A size check for learning, not advice. Slippage around news can make a loss bigger than the stop.</p>`;
+}
+function bindRisk() {
+  const box = document.getElementById('risk'); if (!box) return;
+  box.addEventListener('input', e => {
+    const k = e.target.dataset && e.target.dataset.rk; if (!k) return;
+    const r = riskGet(); r[k] = k === 'mk' ? e.target.value : e.target.value; store.set('risk', r);
+    if (k === 'mk') { const u = box.querySelector('[data-rk-unit]'); if (u) u.textContent = `Stop (${(RISK_SPEC[r.mk] || RISK_SPEC.NQ).unit})`; }
+    const o = document.getElementById('rkOut'); if (o) o.innerHTML = riskOut(r);
+  });
+}
 PAGES.today = () => {
   const ws = windowStatus();
   if (layout(`
     ${guideHTML()}
-    <div class="today-head">
-      <h1 class="page-h">${esc(greeting())}</h1>
-      <p class="page-intro" id="todayIntro">${isLearning() ? 'Here’s how today’s news connects to the markets you’re learning about.' : ws.text ? esc(ws.text) : 'Here’s what matters for your markets today.'}</p>
-    </div>
+    <h1 class="sr-only">${esc(greeting())}</h1>
     <div class="since" id="since" hidden></div>
     <div class="ls-soon" id="liveSoon" hidden></div>
-    <div class="front3">
-      <div class="t-left">
-        <section class="briefing t-news"><div class="sec-row"><h2 class="sec">Briefing for ${esc(sessionDay().long)}</h2><a href="/news">All news</a></div><ol class="bfeed" id="bfeed">${'<li>' + skel(3, 'Loading today’s briefing…') + '</li>'}</ol></section>
-      </div>
-      <div class="t-right">
-        <section class="hero-chart t-chart"><div class="chart-h"><h2 class="sec">Live chart</h2><div class="chips tight" id="todayChartPick"></div></div><div id="todayChart" class="tvbox"></div></section>
-        <div class="now t-now">
-          <section class="now-sec" id="sessBlock"><div class="sec-row"><h2 class="sec">Your sessions</h2><span class="faint small">${esc(tzAbbr())}</span></div><div id="sessions" class="ssc-list"></div><div class="cu" id="comingUp" hidden></div></section>
-          <section class="now-sec pulse" id="pulseBlock"><div class="sec-row"><h2 class="sec">Live read</h2><span class="pl-timer" id="pulseNext" aria-live="off">…</span></div><div id="pulse">${skel(2, 'Reading the markets…')}</div></section>
-        </div>
-        <section class="tn tn-today t-expect" id="todayExpect" hidden></section>
-        <section class="t-prices card" id="myPrices"></section>
-      </div>
+    <div class="desk desk-today">
+      <section class="pnl p-kpi" id="kpiRow" aria-label="Your markets">${kpiSkel()}</section>
+      <section class="pnl p-wire briefing t-news"><header class="ph"><h2>News and impact</h2><span class="pn"><a href="/news">All news</a></span></header>
+        <div class="pb"><p class="desk-intro" id="todayIntro">${isLearning() ? 'How today’s news connects to the markets you’re learning about.' : ws.text ? esc(ws.text) : esc(greeting()) + '. Here’s what’s moving your markets, and which way.'}</p><ol class="bfeed" id="bfeed">${'<li>' + skel(3, 'Loading today’s briefing…') + '</li>'}</ol></div></section>
+      <section class="pnl p-globe"><header class="ph"><h2>Markets around the world</h2><span class="pn" id="globeNote">Open markets glow · beams are today’s big stories</span></header>
+        <div class="pb"><canvas id="todayGlobe" role="img" aria-label="A globe showing which stock markets are open, how they moved today, and where today’s big stories are"></canvas><p class="gl-legend" aria-hidden="true"><span class="o"><i></i>Open</span><span class="c"><i></i>Closed</span><span class="n"><i></i>News</span></p></div></section>
+      <section class="pnl p-pulse now-sec pulse" id="pulseBlock"><header class="ph"><h2>Live read</h2><span class="pl-timer pn" id="pulseNext" aria-live="off">…</span></header><div class="pb" id="pulse">${skel(2, 'Reading the markets…')}</div></section>
+      <section class="pnl p-sess now-sec" id="sessBlock"><header class="ph"><h2>Your sessions</h2><span class="pn">${esc(tzAbbr())}</span></header><div class="pb"><div id="sessions" class="ssc-list"></div><div class="cu" id="comingUp" hidden></div></div></section>
+      <section class="pnl p-chart hero-chart t-chart"><header class="ph chart-h"><h2>Live chart</h2><div class="chips tight" id="todayChartPick"></div></header><div class="pb"><div id="todayChart" class="tvbox"></div></div></section>
+      <section class="pnl p-risk" id="riskBlock"><header class="ph"><h2>Your risk</h2><span class="pn">Check it before you enter</span></header><div class="pb" id="risk">${riskHTML()}</div></section>
+      <section class="pnl p-wide tn tn-today t-expect" id="todayExpect" hidden></section>
+      <section class="pnl p-wide t-prices card" id="myPrices" hidden></section>
+      <section class="pnl p-wide th-strip th-below" id="thStrip" hidden></section><section class="pnl p-wide mv-strip" id="mvStrip" hidden></section>
+      <section class="pnl p-wide more-tabs t-more t-more-below">
+        <div class="chips tabbar" role="tablist" aria-label="More for today">${TODAY_TABS.map(([k, l]) => `<button class="chip" role="tab" data-tab="${k}" aria-selected="false" aria-pressed="false">${l}</button>`).join('')}</div>
+        <div class="tabp" data-panel="next"><div class="tab-links"><a class="more" href="/calendar">Full calendar</a></div><h2 class="sr-only" id="outlookH">What’s going to happen next</h2><div id="outlook"></div></div>
+        <div class="tabp" data-panel="timing"><div class="tab-links"><div class="chips tight" id="tmPick"></div></div><div id="timing"></div></div>
+        <div class="tabp wknd-hide" data-panel="play"><div class="tab-links"><button class="linkbtn" type="button" data-edit>Change strategies</button></div><div id="todayPlay"></div></div>
+        <div class="tabp wknd-hide" data-panel="topics"><div class="tab-links"><a class="more" href="/news">All news</a></div><div class="topics" id="topics"></div></div>
+        <div class="tabp" data-panel="world"><div class="tab-links"><a class="more" href="/markets">All markets</a></div><div id="worldMini"></div></div>
+      </section>
     </div>
-    <section class="th-strip th-below" id="thStrip" hidden></section><section class="mv-strip" id="mvStrip" hidden></section>
-        <section class="more-tabs t-more t-more-below">
-          <div class="chips tabbar" role="tablist" aria-label="More for today">${TODAY_TABS.map(([k, l]) => `<button class="chip" role="tab" data-tab="${k}" aria-selected="false" aria-pressed="false">${l}</button>`).join('')}</div>
-          <div class="tabp" data-panel="next"><div class="tab-links"><a class="more" href="/calendar">Full calendar</a></div><h2 class="sr-only" id="outlookH">What’s going to happen next</h2><div id="outlook"></div></div>
-          <div class="tabp" data-panel="timing"><div class="tab-links"><div class="chips tight" id="tmPick"></div></div><div id="timing"></div></div>
-          <div class="tabp wknd-hide" data-panel="play"><div class="tab-links"><button class="linkbtn" type="button" data-edit>Change strategies</button></div><div id="todayPlay"></div></div>
-          <div class="tabp wknd-hide" data-panel="topics"><div class="tab-links"><a class="more" href="/news">All news</a></div><div class="topics" id="topics"></div></div>
-          <div class="tabp" data-panel="world"><div class="tab-links"><a class="more" href="/markets">All markets</a></div><div id="worldMini"></div></div>
-        </section>
 `)) {
     chartPicker('todayChart', 'todayChartPick', todayChartOptions());
+    mountTodayGlobe(); bindRisk();
     const gx = $('#guideX'); if (gx) gx.onclick = () => { store.set('guideDone', true); const g = $('#guide'); if (g) g.remove(); };
   }
   loadPulse();
@@ -1971,6 +2118,8 @@ PAGES.today = () => {
     return topicsHTML(usefulOnly(d.items, myMarkets()).keep.filter(i => !used.has(i.link)));
   });
   fill('worldMini', 'world markets', api('world', 120e3), d => worldHTML({ groups: d.groups.filter(g => g.id !== 'fut' && g.id !== 'vol') }, { rowsPer: 3, sparks: false }));
+  fill('kpiRow', 'your markets', api('world', 120e3), kpiHTML);
+  feedGlobe(firstDeskP);
 };
 
 // Does a story matter for markets? Big stories, anything the headline reader can give a direction for, anything price clearly moved on,
@@ -2216,7 +2365,7 @@ function mountExpect(id) {
   const draw = () => { const box = document.getElementById(id); if (!box) { clearInterval(expectTimer); return; } if (!cal) return;
     const open = !!(box.querySelector('#txMore') && !box.querySelector('#txMore').hidden);
     const html = expectHTML(cal, earn); box.hidden = !html; box.innerHTML = html;
-    const lv = (box.querySelector('.tn-body') || {}).className || ''; box.className = 'tn tn-today t-expect tn-tint ' + ((lv.match(/lv\d/) || [''])[0]);
+    const lv = (box.querySelector('.tn-body') || {}).className || ''; box.className = (box.closest('.desk') ? 'pnl p-wide ' : '') + 'tn tn-today t-expect tn-tint ' + ((lv.match(/lv\d/) || [''])[0]);
     const x = box.querySelector('#txX'), more = box.querySelector('#txMore');
     if (x && more) { const set = o => { more.hidden = !o; x.setAttribute('aria-expanded', o); x.textContent = o ? 'Hide' : 'Explain'; }; set(open); x.onclick = () => set(more.hidden); }
   };
@@ -4675,7 +4824,7 @@ initMe(() => {
   // Signing out and back in without a reload calls this again: only refresh the page, don't start a second set of timers
   if (started) { dispatchEvent(new Event('open:profile')); return; }
   started = true;
-  orderTabs(); mountStrip();
+  orderTabs(); mountStrip(); cmdWorldLoad(); setInterval(() => { if (document.visibilityState === 'visible') cmdWorldLoad(); }, 120e3);
   const planReady = plan.loaded || !signedIn() ? Promise.resolve() : new Promise(r => { const t = setTimeout(r, 900); addEventListener('open:plan', () => { clearTimeout(t); r(); }, { once: true }); });
   planReady.then(() => { loadSaved(); orderTabs(); route(); pollResults(); lastRefresh = Date.now(); mStatus(); bootFinish(); });
   startLive();
