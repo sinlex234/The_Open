@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-ui="terminal">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -18,8 +18,9 @@
 <link rel="dns-prefetch" href="https://jcuimqwbhxzwrnpukgra.supabase.co">
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300..800&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/app.css">
-<!-- Jan 2, 2027: the command center (terminal look) is switched on with /?terminal=1 and off with /?terminal=0; it's remembered on this device -->
-<script>try{var tq=new URLSearchParams(location.search).get('terminal');if(tq==='1')localStorage.setItem('open:ui','terminal');if(tq==='0')localStorage.removeItem('open:ui');if(localStorage.getItem('open:ui')==='terminal'){document.documentElement.dataset.ui='terminal';document.write('<link rel="stylesheet" href="/terminal.css"><link rel="modulepreload" href="/globe.js">')}}catch(e){}</script>
+<!-- Jan 2, 2027 (Alex: "scrap the old site's design"): the whole site is a trading command center -->
+<link rel="stylesheet" href="/terminal.css">
+<link rel="modulepreload" href="/globe.js">
 <style>html:not([data-ui="terminal"]) :is(.cmd-line,.cmd-stats,.statusbar,.boot-globe,.boot-stats){display:none!important}</style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/dist/umd/supabase.js"></script>
 <script>try{var t=JSON.parse(localStorage.getItem('open:theme'));if(t)document.documentElement.dataset.theme=t}catch(e){}</script>

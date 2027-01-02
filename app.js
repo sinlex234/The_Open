@@ -11,7 +11,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 const $ = s => document.querySelector(s);
 const main = $('#main');
 const MKT_TZ = 'America/New_York'; // market hours
-const TERMINAL = document.documentElement.dataset.ui === 'terminal'; // Jan 2, 2027: the command center, switched on with /?terminal=1
+const TERMINAL = true; // Jan 2, 2027 (Alex: "scrap the old site's design"): the whole site is the command center
 let TZ = userTZ();               // what the reader sees (Settings → Time zone)
 const tzAbbr = (t = Date.now()) => (new Intl.DateTimeFormat('en-US', { timeZone: TZ, timeZoneName: 'short' }).formatToParts(new Date(t)).find(x => x.type === 'timeZoneName') || {}).value || '';
 const tzCity = () => TZ.split('/').pop().replace(/_/g, ' ');
@@ -2072,8 +2072,6 @@ function deskGiantsHTML(d) {
 }
 PAGES.today = () => {
   const ws = windowStatus();
-  // Jan 2, 2027: the command-center Today shows for readers who switched the terminal on (/?terminal=1); everyone else
-  // keeps the classic page until every page is a terminal
   const deskHTML = () => `
     ${guideHTML()}
     <h1 class="sr-only">${esc(greeting())}</h1>
@@ -2107,39 +2105,7 @@ PAGES.today = () => {
       </section>
     </div>
 `;
-  const classicHTML = () => `
-    ${guideHTML()}
-    <div class="today-head">
-      <h1 class="page-h">${esc(greeting())}</h1>
-      <p class="page-intro" id="todayIntro">${isLearning() ? 'Here’s how today’s news connects to the markets you’re learning about.' : ws.text ? esc(ws.text) : 'Here’s what matters for your markets today.'}</p>
-    </div>
-    <div class="since" id="since" hidden></div>
-    <div class="ls-soon" id="liveSoon" hidden></div>
-    <div class="front3">
-      <div class="t-left">
-        <section class="briefing t-news"><div class="sec-row"><h2 class="sec">Briefing for ${esc(sessionDay().long)}</h2><a href="/news">All news</a></div><ol class="bfeed" id="bfeed">${'<li>' + skel(3, 'Loading today’s briefing…') + '</li>'}</ol></section>
-      </div>
-      <div class="t-right">
-        <section class="hero-chart t-chart"><div class="chart-h"><h2 class="sec">Live chart</h2><div class="chips tight" id="todayChartPick"></div></div><div id="todayChart" class="tvbox"></div></section>
-        <div class="now t-now">
-          <section class="now-sec" id="sessBlock"><div class="sec-row"><h2 class="sec">Your sessions</h2><span class="faint small">${esc(tzAbbr())}</span></div><div id="sessions" class="ssc-list"></div><div class="cu" id="comingUp" hidden></div></section>
-          <section class="now-sec pulse" id="pulseBlock"><div class="sec-row"><h2 class="sec">Live read</h2><span class="pl-timer" id="pulseNext" aria-live="off">…</span></div><div id="pulse">${skel(2, 'Reading the markets…')}</div></section>
-        </div>
-        <section class="tn tn-today t-expect" id="todayExpect" hidden></section>
-        <section class="t-prices card" id="myPrices"></section>
-      </div>
-    </div>
-    <section class="th-strip th-below" id="thStrip" hidden></section><section class="mv-strip" id="mvStrip" hidden></section>
-        <section class="more-tabs t-more t-more-below">
-          <div class="chips tabbar" role="tablist" aria-label="More for today">${TODAY_TABS.map(([k, l]) => `<button class="chip" role="tab" data-tab="${k}" aria-selected="false" aria-pressed="false">${l}</button>`).join('')}</div>
-          <div class="tabp" data-panel="next"><div class="tab-links"><a class="more" href="/calendar">Full calendar</a></div><h2 class="sr-only" id="outlookH">What’s going to happen next</h2><div id="outlook"></div></div>
-          <div class="tabp" data-panel="timing"><div class="tab-links"><div class="chips tight" id="tmPick"></div></div><div id="timing"></div></div>
-          <div class="tabp wknd-hide" data-panel="play"><div class="tab-links"><button class="linkbtn" type="button" data-edit>Change strategies</button></div><div id="todayPlay"></div></div>
-          <div class="tabp wknd-hide" data-panel="topics"><div class="tab-links"><a class="more" href="/news">All news</a></div><div class="topics" id="topics"></div></div>
-          <div class="tabp" data-panel="world"><div class="tab-links"><a class="more" href="/markets">All markets</a></div><div id="worldMini"></div></div>
-        </section>
-`;
-  if (layout(TERMINAL ? deskHTML() : classicHTML())) {
+  if (layout(deskHTML())) {
     chartPicker('todayChart', 'todayChartPick', todayChartOptions());
     mountTodayGlobe(); bindRisk();
     const gx = $('#guideX'); if (gx) gx.onclick = () => { store.set('guideDone', true); const g = $('#guide'); if (g) g.remove(); };

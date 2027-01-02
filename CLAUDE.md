@@ -24,13 +24,13 @@ Runs at 7:31 AM and 5:31 PM New York time as a scheduled task. It does the work 
 6. Add a dated line under "Bug check log" below, commit it with the fix.
 7. Tell Alex in a few short plain sentences what was broken, what is now live, and anything left.
 
-## The command center (terminal look), in progress (Jan 2, 2027)
+## The command center (terminal look) (Jan 2, 2027)
 Alex asked for the whole site as a Bloomberg-style trading terminal (videos of terminal trading sites; "the trader needs to
-know the news and impact"). It's live behind a switch while the pages are finished: `/?terminal=1` turns it on for that
-device (remembered in localStorage `open:ui`), `/?terminal=0` turns it off. `terminal.css` and `globe.js` load only when
-it's on; `TERMINAL` in app.js picks the desk layout. Today is done (windows: tiles, headlines, globe, world markets,
-briefing, chart, live read, calendar, developing stories, risk, NQ movers, sessions); the other pages are next. When every
-page is done and the layout rules pass in terminal mode, it becomes the default for everyone.
+know the news and impact"), then: "scrap the old site's design and add this one". The terminal is the only design now:
+`terminal.css` loads after app.css on every page, `globe.js` draws the globe, and Today is a desk of windows (tiles,
+headlines, globe, world markets, briefing, chart, live read, calendar, developing stories, risk, NQ movers, sessions).
+Market pages are windows in a 12-column grid (.front3). Keep new work in this look: windows with title bars, dense tables
+with thin row lines, monospace figures, blue accent, no boxes inside windows.
 
 ## Tools
 - `tests/harness/server.mjs <repo> <port>`: the site with sample data. `LIVE_DATA=https://the-open-one.vercel.app` uses today's
