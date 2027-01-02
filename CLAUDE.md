@@ -24,6 +24,14 @@ Runs at 7:31 AM and 5:31 PM New York time as a scheduled task. It does the work 
 6. Add a dated line under "Bug check log" below, commit it with the fix.
 7. Tell Alex in a few short plain sentences what was broken, what is now live, and anything left.
 
+## The command center (terminal look), in progress (Jan 2, 2027)
+Alex asked for the whole site as a Bloomberg-style trading terminal (videos of terminal trading sites; "the trader needs to
+know the news and impact"). It's live behind a switch while the pages are finished: `/?terminal=1` turns it on for that
+device (remembered in localStorage `open:ui`), `/?terminal=0` turns it off. `terminal.css` and `globe.js` load only when
+it's on; `TERMINAL` in app.js picks the desk layout. Today is done (windows: tiles, headlines, globe, world markets,
+briefing, chart, live read, calendar, developing stories, risk, NQ movers, sessions); the other pages are next. When every
+page is done and the layout rules pass in terminal mode, it becomes the default for everyone.
+
 ## Tools
 - `tests/harness/server.mjs <repo> <port>`: the site with sample data. `LIVE_DATA=https://the-open-one.vercel.app` uses today's
   real data; `LIVE_LOCAL=explain,bg,rhyme` keeps those (paid write-ups) on sample data; `LIVE_COLD=1` forces fresh builds.
@@ -46,9 +54,11 @@ Runs at 7:31 AM and 5:31 PM New York time as a scheduled task. It does the work 
 - Simple words. Education, not financial advice.
 - Smooth, flowing motion: pages fade out then rise in, buttons press in; plain fades when reduced motion is on.
 - Must fit 360 to 2560 px, phones held sideways, zoomed browsers, 130% text, and Safari.
-- Publishing from a chat needs Alex's explicit yes. Never touch keys, billing or accounts; never paste secrets.
+- Publishing: Alex (Jan 2, 2027): "Stop asking me if u can publish just publish." Publish finished work once every check passes;
+  don't ask first. Never touch keys, billing or accounts; never paste secrets.
 - The site must load fast: the page shows within about 2 seconds; slow boxes fill in on their own.
 
 ## Bug check log
+- 2027-01-02: the command center went live behind /?terminal=1; tests/names.test.js catches a name declared twice (breaks the page but passes node --check).
 - 2027-01-02: look, speed and cold-build tools added; underlines removed site-wide; cramped labels fixed; loading screen
   no longer waits for every section; last visit's data kept on the device; functions reuse the cached wire and calendar.

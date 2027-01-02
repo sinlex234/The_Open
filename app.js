@@ -6,12 +6,12 @@ import {
   userTZ, plan, isPaid, authToken, rpc, loadPlan, signedIn, mySessions as mySessionsC, sbClient, setProfileLocal, hasProfile, SESSIONS as SESSIONS_C, toast, STRAT_SHORT,
 } from './me.js';
 import { GLOSSARY } from './glossary.js';
-import { mountGlobe, placeOf } from './globe.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 const $ = s => document.querySelector(s);
 const main = $('#main');
 const MKT_TZ = 'America/New_York'; // market hours
+const TERMINAL = document.documentElement.dataset.ui === 'terminal'; // Jan 2, 2027: the command center, switched on with /?terminal=1
 let TZ = userTZ();               // what the reader sees (Settings → Time zone)
 const tzAbbr = (t = Date.now()) => (new Intl.DateTimeFormat('en-US', { timeZone: TZ, timeZoneName: 'short' }).formatToParts(new Date(t)).find(x => x.type === 'timeZoneName') || {}).value || '';
 const tzCity = () => TZ.split('/').pop().replace(/_/g, ' ');
@@ -1941,7 +1941,7 @@ const HUBS = [
   { name: 'Tokyo', lat: 35.68, lon: 139.69, sym: '^N225', index: 'Nikkei 225', ex: 3 }, { name: 'Hong Kong', lat: 22.32, lon: 114.17, sym: '^HSI', index: 'Hang Seng', ex: 4 },
   { name: 'Shanghai', lat: 31.23, lon: 121.47, sym: '000001.SS', index: 'Shanghai', tz: 'Asia/Shanghai', open: 570, close: 900 },
 ];
-let GLOBE = null, globeWorld = null, globeStories = [];
+let GLOBE = null, GLOBE_MOD = null, globeWorld = null, globeStories = [];
 function globeHubs() {
   const rows = new Map(); ((globeWorld && globeWorld.groups) || []).forEach(g => (g.rows || []).forEach(r => rows.set(r.sym, r)));
   return HUBS.map(h => {
@@ -1960,7 +1960,7 @@ function globeArcs(hubs) {
 }
 function globePins() {
   const seen = new Set(), out = [];
-  const add = (title, heat, onPick, sub) => { const pl = placeOf(title); if (!pl) return; const k = pl.name; if (seen.has(k)) return; seen.add(k); out.push({ lat: pl.lat + (Math.random() - .5) * 1.5, lon: pl.lon + (Math.random() - .5) * 1.5, heat, title, sub: sub || pl.name, pick: onPick }); };
+  const add = (title, heat, onPick, sub) => { const pl = GLOBE_MOD && GLOBE_MOD.placeOf(title); if (!pl) return; const k = pl.name; if (seen.has(k)) return; seen.add(k); out.push({ lat: pl.lat + (Math.random() - .5) * 1.5, lon: pl.lon + (Math.random() - .5) * 1.5, heat, title, sub: sub || pl.name, pick: onPick }); };
   (TH.list || []).slice(0, 8).forEach(t => add(t.title, t.status === 'hot' ? 1 : 0.6, () => openThread(t.id), `Developing story · ${t.count || ''} headlines`.replace(' ·  headlines', '')));
   globeStories.slice(0, 10).forEach(i => add(i.title || i.headline || '', i.impact === 'high' ? 0.9 : 0.5, i.id && STORY.has(String(i.id)) ? () => openStory(String(i.id)) : i.link ? () => window.open(i.link, '_blank', 'noopener') : null, i.source || ''));
   return out.slice(0, 12);
@@ -1969,10 +1969,14 @@ function drawGlobeData() { if (!GLOBE) return; const hubs = globeHubs(); GLOBE.s
 function mountTodayGlobe() {
   const c = document.getElementById('todayGlobe'); if (!c) return;
   if (GLOBE) { GLOBE.destroy(); GLOBE = null; }
-  GLOBE = mountGlobe(c, { lon: -40, tilt: 18, spin: 3.2, onPick: h => { if (h.kind === 'story' && h.item.pick) h.item.pick(); else if (h.kind === 'hub') go('/markets'); } });
-  // face the part of the world that's trading now
-  const h = new Date().getUTCHours(); GLOBE.face(20, h < 7 ? 120 : h < 13 ? 20 : -70);
-  api('world', 120e3).then(d => { globeWorld = d; drawGlobeData(); }).catch(() => {});
+  // the globe's code loads only on the terminal's Today (Jan 2, 2027)
+  import('./globe.js').then(m => {
+    GLOBE_MOD = m; if (!c.isConnected) return;
+    GLOBE = m.mountGlobe(c, { lon: -40, tilt: 18, spin: 3.2, onPick: h => { if (h.kind === 'story' && h.item.pick) h.item.pick(); else if (h.kind === 'hub') go('/markets'); } });
+    // face the part of the world that's trading now
+    const h = new Date().getUTCHours(); GLOBE.face(20, h < 7 ? 120 : h < 13 ? 20 : -70);
+    api('world', 120e3).then(d => { globeWorld = d; drawGlobeData(); }).catch(() => {});
+  }).catch(() => {});
 }
 function feedGlobe(deskP) {
   Promise.resolve(deskP).then(d => { globeStories = ((d && d.briefing) || []).map(b => ({ ...b, title: b.title || b.headline })); drawGlobeData(); }).catch(() => {});
@@ -2068,7 +2072,9 @@ function deskGiantsHTML(d) {
 }
 PAGES.today = () => {
   const ws = windowStatus();
-  if (layout(`
+  // Jan 2, 2027: the command-center Today shows for readers who switched the terminal on (/?terminal=1); everyone else
+  // keeps the classic page until every page is a terminal
+  const deskHTML = () => `
     ${guideHTML()}
     <h1 class="sr-only">${esc(greeting())}</h1>
     <div class="since" id="since" hidden></div>
@@ -2100,7 +2106,40 @@ PAGES.today = () => {
         <div class="tabp" data-panel="world"><div class="tab-links"><a class="more" href="/markets">All markets</a></div><div id="worldMini"></div></div>
       </section>
     </div>
-`)) {
+`;
+  const classicHTML = () => `
+    ${guideHTML()}
+    <div class="today-head">
+      <h1 class="page-h">${esc(greeting())}</h1>
+      <p class="page-intro" id="todayIntro">${isLearning() ? 'Here’s how today’s news connects to the markets you’re learning about.' : ws.text ? esc(ws.text) : 'Here’s what matters for your markets today.'}</p>
+    </div>
+    <div class="since" id="since" hidden></div>
+    <div class="ls-soon" id="liveSoon" hidden></div>
+    <div class="front3">
+      <div class="t-left">
+        <section class="briefing t-news"><div class="sec-row"><h2 class="sec">Briefing for ${esc(sessionDay().long)}</h2><a href="/news">All news</a></div><ol class="bfeed" id="bfeed">${'<li>' + skel(3, 'Loading today’s briefing…') + '</li>'}</ol></section>
+      </div>
+      <div class="t-right">
+        <section class="hero-chart t-chart"><div class="chart-h"><h2 class="sec">Live chart</h2><div class="chips tight" id="todayChartPick"></div></div><div id="todayChart" class="tvbox"></div></section>
+        <div class="now t-now">
+          <section class="now-sec" id="sessBlock"><div class="sec-row"><h2 class="sec">Your sessions</h2><span class="faint small">${esc(tzAbbr())}</span></div><div id="sessions" class="ssc-list"></div><div class="cu" id="comingUp" hidden></div></section>
+          <section class="now-sec pulse" id="pulseBlock"><div class="sec-row"><h2 class="sec">Live read</h2><span class="pl-timer" id="pulseNext" aria-live="off">…</span></div><div id="pulse">${skel(2, 'Reading the markets…')}</div></section>
+        </div>
+        <section class="tn tn-today t-expect" id="todayExpect" hidden></section>
+        <section class="t-prices card" id="myPrices"></section>
+      </div>
+    </div>
+    <section class="th-strip th-below" id="thStrip" hidden></section><section class="mv-strip" id="mvStrip" hidden></section>
+        <section class="more-tabs t-more t-more-below">
+          <div class="chips tabbar" role="tablist" aria-label="More for today">${TODAY_TABS.map(([k, l]) => `<button class="chip" role="tab" data-tab="${k}" aria-selected="false" aria-pressed="false">${l}</button>`).join('')}</div>
+          <div class="tabp" data-panel="next"><div class="tab-links"><a class="more" href="/calendar">Full calendar</a></div><h2 class="sr-only" id="outlookH">What’s going to happen next</h2><div id="outlook"></div></div>
+          <div class="tabp" data-panel="timing"><div class="tab-links"><div class="chips tight" id="tmPick"></div></div><div id="timing"></div></div>
+          <div class="tabp wknd-hide" data-panel="play"><div class="tab-links"><button class="linkbtn" type="button" data-edit>Change strategies</button></div><div id="todayPlay"></div></div>
+          <div class="tabp wknd-hide" data-panel="topics"><div class="tab-links"><a class="more" href="/news">All news</a></div><div class="topics" id="topics"></div></div>
+          <div class="tabp" data-panel="world"><div class="tab-links"><a class="more" href="/markets">All markets</a></div><div id="worldMini"></div></div>
+        </section>
+`;
+  if (layout(TERMINAL ? deskHTML() : classicHTML())) {
     chartPicker('todayChart', 'todayChartPick', todayChartOptions());
     mountTodayGlobe(); bindRisk();
     const gx = $('#guideX'); if (gx) gx.onclick = () => { store.set('guideDone', true); const g = $('#guide'); if (g) g.remove(); };
@@ -4866,16 +4905,16 @@ document.addEventListener('keydown', ev => {
 { const b = $('#qsBtn'); if (b) b.onclick = qsOpen; }
 // ---------- Terminal furniture (Jan 2, 2027): the command line, world clocks in the status bar, number keys for pages ----------
 { const cl = document.getElementById('cmdLine'); if (cl) cl.onclick = () => qsOpen(); }
-{ const sb = document.getElementById('sbLeft'), ms = document.getElementById('mstatus'); if (sb && ms) sb.append(ms); }
+{ const sb = document.getElementById('sbLeft'), ms = document.getElementById('mstatus'); if (TERMINAL && sb && ms) sb.append(ms); }
 const CLOCKS = [['New York', 'America/New_York'], ['London', 'Europe/London'], ['Frankfurt', 'Europe/Berlin'], ['Tokyo', 'Asia/Tokyo'], ['Hong Kong', 'Asia/Hong_Kong']];
 function sbClock() {
   const el = document.getElementById('sbClk'); if (!el || document.hidden) return;
   const now = new Date();
   el.innerHTML = CLOCKS.map(([n, tz], i) => { const x = EXCH[i]; const st = x ? exchState(x) : null; return `<span class="${st && st.open ? 'on' : ''}" title="${esc(st ? st.tip : n)}"><i></i>${n} <b>${now.toLocaleTimeString('en-US', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</b></span>`; }).join('');
 }
-sbClock(); setInterval(sbClock, 15e3);
+if (TERMINAL) { sbClock(); setInterval(sbClock, 15e3); }
 document.addEventListener('keydown', ev => {
-  if (ev.metaKey || ev.ctrlKey || ev.altKey || !/^[0-9]$/.test(ev.key)) return;
+  if (!TERMINAL || ev.metaKey || ev.ctrlKey || ev.altKey || !/^[0-9]$/.test(ev.key)) return;
   if (ev.target.closest && ev.target.closest('input,textarea,select,[contenteditable="true"]')) return;
   if ((qsEl && !qsEl.hidden) || document.body.classList.contains('room-open')) return;
   const links = [...document.querySelectorAll('#tabs a')].filter(a => a.offsetParent);
@@ -4894,7 +4933,7 @@ initMe(() => {
   // Signing out and back in without a reload calls this again: only refresh the page, don't start a second set of timers
   if (started) { dispatchEvent(new Event('open:profile')); return; }
   started = true;
-  orderTabs(); mountStrip(); cmdWorldLoad(); setInterval(() => { if (document.visibilityState === 'visible') cmdWorldLoad(); }, 120e3);
+  orderTabs(); mountStrip(); if (TERMINAL) { cmdWorldLoad(); setInterval(() => { if (document.visibilityState === 'visible') cmdWorldLoad(); }, 120e3); }
   const planReady = plan.loaded || !signedIn() ? Promise.resolve() : new Promise(r => { const t = setTimeout(r, 900); addEventListener('open:plan', () => { clearTimeout(t); r(); }, { once: true }); });
   planReady.then(() => { loadSaved(); orderTabs(); route(); pollResults(); lastRefresh = Date.now(); mStatus(); bootFinish(); });
   startLive();
