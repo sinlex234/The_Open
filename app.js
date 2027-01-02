@@ -596,8 +596,8 @@ function addFullscreen(boxId, pick) {
     x.onclick = () => exitFs(shell); shell.appendChild(x);
   }
   if (!pick.querySelector('.fs-btn')) {
-    const b = document.createElement('button'); b.className = 'chip fs-btn'; b.type = 'button';
-    b.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg>Full screen';
+    const b = document.createElement('button'); b.className = 'chip fs-btn'; b.type = 'button'; b.setAttribute('aria-label', 'Full screen'); b.title = 'Full screen';
+    b.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg><span class="fs-t">Full screen</span>';
     b.onclick = () => { shell.classList.add('fs'); document.body.classList.add('fs-open'); if (shell.requestFullscreen) shell.requestFullscreen().catch(() => {}); };
     pick.appendChild(b);
   }
@@ -2879,7 +2879,10 @@ PAGES.crypto = () => {
   if (intraday() || levelTrader()) recapSection('cRecap', 'cRecapPick', ['BTC']);
   const d = api('crypto');
   fill('cIntro', 'summary', d, x => x.lines.map(l => esc(l)).join(' ') + (x.summary ? ` All crypto together is worth ${big(x.summary.mcap)}.` : ''));
-  fill('cMood', 'mood', d, x => x.fear ? `<p class="lead-h" style="margin:0">${x.fear.value}<span class="muted small"> out of 100</span></p><p class="muted">${esc(x.fear.label)}. Readings near the extremes have often come near turning points.</p>` : '<p class="empty">Not available.</p>');
+  // Jan 2, 2027: the mood reads across its whole window, number, gauge and what it means side by side
+  fill('cMood', 'mood', d, x => x.fear ? `<div class="cm"><p class="cm-n"><b class="num">${esc(String(x.fear.value))}</b><span>out of 100</span><em class="${x.fear.value >= 55 ? 'up' : x.fear.value <= 45 ? 'down' : ''}">${esc(x.fear.label)}</em></p>
+    <div class="cm-g" role="img" aria-label="Crypto mood ${esc(String(x.fear.value))} out of 100"><div class="cm-bar"><i style="left:${Math.max(0, Math.min(100, +x.fear.value || 0))}%"></i></div><p class="cm-lab"><span>Extreme fear</span><span>Neutral</span><span>Extreme greed</span></p></div>
+    <p class="cm-t">Readings near the extremes have often come near turning points.</p></div>` : '<p class="empty">Not available.</p>');
   if (levelTrader()) fill('cBtc', 'Bitcoin levels', d, x => x.btc ? leaderBlock({ ...x.btc, name: 'Bitcoin', dp: 0 }, v => '$' + num(v, 0)) : '');
   fill('cCoins', 'coins', d, x => `<table class="t"><thead><tr><th>Coin</th><th>Price</th><th>24h</th><th class="hide-sm">7 days</th></tr></thead><tbody>${x.coins.map(c => `<tr class="qc-row" data-qc="CRYPTO:${esc(String(c.symbol).toUpperCase())}USD" data-qct="${esc(c.name)}" role="button" tabindex="0" title="Open ${esc(c.name)} chart"><td>${c.image ? `<img class="coin" src="${esc(c.image)}" alt="" loading="lazy">` : ''}${esc(c.symbol)}<small>${esc(c.name)}</small></td><td>${usd(c.price)}</td><td>${chg(c.ch24)}</td><td class="hide-sm">${spark(c.spark, 72, 20)}</td></tr>`).join('')}</tbody></table>`);
   fill('cTrend', 'trending coins', d, x => x.trending.length ? `<table class="t"><thead><tr><th>Coin</th><th>Rank</th><th>24h</th></tr></thead><tbody>${x.trending.map(c => `<tr class="qc-row" data-qc="CRYPTO:${esc(String(c.symbol).toUpperCase())}USD" data-qct="${esc(c.name)}" role="button" tabindex="0" title="Open ${esc(c.name)} chart"><td>${c.image ? `<img class="coin" src="${esc(c.image)}" alt="" loading="lazy">` : ''}${esc(c.symbol)}<small>${esc(c.name)}</small></td><td>${c.rank ? '#' + c.rank : '—'}</td><td>${chg(c.ch24)}</td></tr>`).join('')}</tbody></table><p class="small faint">The most-searched coins on CoinGecko in the last day. Attention often comes before big moves in either direction.</p>` : '<p class="empty">Not available.</p>');

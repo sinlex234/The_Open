@@ -648,3 +648,31 @@ html body .hm-read>section.pnl{padding:0!important;border:1px solid var(--rule)!
   html body .leader>.ladder>p{column-span:all}
   html body .leader>.ladder>.lrow{break-inside:avoid}
 }
+/* a page without the Live read (Memecoins): the session window takes the whole right column */
+@media (min-width:1200px){
+  html body .front3:not(:has(#pulseBlock)) #sessBlock{grid-row:1/3}
+  html body .front3:not(:has(#pulseBlock)) .t-now>#sessBlock{grid-row:1/3}
+}
+/* the chart's market buttons stay on one line beside its title and scroll if they don't fit */
+html body .front3 .t-chart>.chart-h{flex-wrap:nowrap}
+html body .front3 .t-chart>.chart-h .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;min-width:0}
+html body .front3 .t-chart>.chart-h .chips::-webkit-scrollbar{display:none}
+html body .front3 .t-chart>.chart-h .chips>*{flex:none}
+/* with many markets to pick (Memecoins), the full-screen button shows just its icon so every button fits */
+html body .chart-h .chips:has(>.chip:nth-child(7)) .fs-t{display:none}
+/* crypto mood gauge */
+.cm{display:grid;grid-template-columns:minmax(0,1fr);gap:0.875rem;padding-top:0.75rem}
+.cm-n{margin:0;display:flex;align-items:baseline;flex-wrap:wrap;gap:0.375rem 0.625rem}
+.cm-n b{font:400 2rem/1 var(--mono);color:var(--ink)}
+.cm-n span{font-size:0.8125rem;color:var(--ink-3)}
+.cm-n em{font-style:normal;font-weight:600;font-size:0.9375rem;color:var(--ink)}
+.cm-n em.up{color:var(--up)} .cm-n em.down{color:var(--down)}
+.cm-bar{position:relative;height:0.375rem;border-radius:99rem;background:linear-gradient(90deg,var(--down),var(--rule-2) 50%,var(--up))}
+.cm-bar i{position:absolute;top:50%;width:0.75rem;height:0.75rem;margin-left:-0.375rem;border-radius:50%;background:var(--ink);border:2px solid var(--bg);transform:translateY(-50%)}
+.cm-lab{margin:0.625rem 0 0;display:flex;justify-content:space-between;gap:0.5rem;font-size:0.75rem;color:var(--ink-3)}
+.cm-t{margin:0;font-size:0.875rem;line-height:1.5;color:var(--ink-2)}
+@media (min-width:760px){.cm{grid-template-columns:auto minmax(0,1fr) minmax(0,20rem);align-items:center;gap:2rem}}
+html body .cm .cm-lab{margin:0.75rem 0 0!important}
+html body .cm .cm-n,html body .cm .cm-t{margin:0!important}
+@media (min-width:760px){html body .cm{grid-template-columns:auto minmax(0,1fr) minmax(14rem,26rem)}}
+@media (min-width:760px){html body .cm{grid-template-columns:auto minmax(0,1.5fr) minmax(0,1fr)}html body .cm .cm-t{max-width:none!important}}
