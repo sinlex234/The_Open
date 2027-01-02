@@ -359,3 +359,44 @@ html body .front3 .now-sec .pl-card,html body .front3 .now-sec .ssc{border-color
 html body .front3 :is(.t-news,#pulseBlock,#sessBlock,.t-prices,.t-more) :is(.rel,.card,.gl-cat,.guide,.topic,.hero-chart,.t-prices,.ce-card,.leader,.nr-lead,.nr-side,.pl-card,.play,.rd-card,.sp-card,.ssc,.tok,.ce-up,.closed,.cu,.em-c,.ff-table,.ls-card,.mcal,.mood,.rc,.th-list,.tm-chart,.tm-detail,.hm-box,.wm-g,.bc,.tm-list,.ol,.dp,.cw,.grid2>section,.rail>section){border-color:transparent!important;background-color:transparent!important;border-radius:0!important;padding-left:0!important;padding-right:0!important;box-shadow:none!important}
 html body .front3 #pulseBlock,html body .front3 #sessBlock{align-self:stretch;min-height:0}
 html body .front3 .now-sec .pl-card.pl-card{padding-left:0.875rem!important}
+
+/* ---------- Jan 2: fixes the layout rules found once the terminal became the site's design ---------- */
+@media (max-width:760px){html body .wrap{padding-left:1rem;padding-right:1rem}}
+.kt .kp{flex-wrap:wrap;column-gap:0.375rem;row-gap:0}
+html body .p-kpi{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (min-width:760px){html body .p-kpi{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (min-width:1200px){html body .p-kpi{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}}
+html body .ls-soon{display:flex;flex-wrap:wrap}
+html body .ls-soon>.ls-card{flex:1 1 17rem;min-width:0}
+.tt-e{min-width:0;overflow-wrap:anywhere}
+html body .page-intro{margin:0 0 0.625rem}
+html body .today-head .page-intro{margin:0}
+/* a market picker that scrolls sideways shows a fade where there's more */
+html body :is(.ph,.chart-h) .chips{-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent);padding-right:1rem}
+/* tablets: the market pages' windows stack in one column */
+@media (min-width:761px) and (max-width:1199px){
+  html body .front3{display:flex;flex-direction:column;gap:var(--gap)}
+  html body .front3>.t-left,html body .front3>.t-right,html body .front3 .t-now{display:contents}
+  html body .front3 .t-chart{order:1} html body .front3 .t-news{order:2} html body .front3 #pulseBlock{order:3} html body .front3 #sessBlock{order:4} html body .front3 .t-expect{order:5} html body .front3 .t-prices{order:6} html body .front3 .t-more{order:7}
+  html body .front3>*>*{min-width:0}
+}
+/* big screens: anything a market page adds that has no place of its own spans the full width under the windows */
+@media (min-width:1200px){
+  html body .front3>.t-left>*,html body .front3>.t-right>*{grid-column:1/-1}
+  html body .front3>.t-left>.t-news{grid-column:1/6;grid-row:1/3}
+  html body .front3>.t-right>.t-chart{grid-column:6/10;grid-row:1/3}
+  html body .front3 .t-now>#pulseBlock{grid-column:10/13;grid-row:1}
+  html body .front3 .t-now>#sessBlock{grid-column:10/13;grid-row:2}
+  html body .front3.front3-news>.t-left>.t-news{grid-column:1/10}
+}
+/* News: the stories fill the left, Live read and your sessions follow the page on the right */
+@media (min-width:1200px){
+  html body .front3.front3-news{grid-template-rows:auto;align-items:start}
+  html body .front3.front3-news>.t-left{display:flex;flex-direction:column;gap:var(--gap);grid-column:1/10;grid-row:1;min-width:0}
+  html body .front3.front3-news>.t-right{display:flex;flex-direction:column;gap:var(--gap);grid-column:10/13;grid-row:1;position:sticky;top:7.5rem;min-width:0}
+  html body .front3.front3-news .t-now{display:flex;flex-direction:column;gap:var(--gap)}
+  html body .front3.front3-news>.t-left>*,html body .front3.front3-news>.t-right>*{grid-column:auto}
+  html body .front3.front3-news #pulseBlock,html body .front3.front3-news #sessBlock{max-height:none;overflow:visible}
+}
+/* Stocks & futures › Movers and calendar: the week's news list is long, so the two stack instead of leaving a hole beside the movers */
+html body .tabset[data-set="fut"] [data-panel="movers"] .grid2{grid-template-columns:minmax(0,1fr)}

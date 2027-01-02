@@ -2,7 +2,7 @@
 // Each function runs inside the page (Playwright's page.evaluate) and returns a list of problems in plain words.
 // Rows allowed to scroll sideways: each shows a fade on the side that has more (see HSCROLL in app.js).
 // .strip is the moving price ticker; .skip is the keyboard "Skip to content" link, hidden until focused.
-export const SCROLLERS = ".strip, .chips[role=group], .skip, .nav, .tfbar, .tn-strip, .th-row, .tv, .tv-wrap, .tvw, iframe, .tbl-wrap, .t-scroll, pre, code";
+export const SCROLLERS = ".strip, .cmd-stats, .statusbar, .ph .chips, .chart-h .chips, .chips[role=group], .skip, .nav, .tfbar, .tn-strip, .th-row, .tv, .tv-wrap, .tvw, iframe, .tbl-wrap, .t-scroll, pre, code";
 export const AUDIT = ({ SCROLLERS }) => {
         const out = [], vw = innerWidth;
         if (document.documentElement.scrollWidth > vw + 1) out.push(`page scrolls sideways (${document.documentElement.scrollWidth}px wide on a ${vw}px screen)`);
@@ -81,6 +81,8 @@ export const AUDIT = ({ SCROLLERS }) => {
           const edge = (k) => parseFloat(s["border" + k + "Width"]) > 0 && !/rgba\(0, 0, 0, 0\)/.test(s["border" + k + "Color"]);
           const B = b.getBoundingClientRect();
           if (!["Top", "Right", "Bottom", "Left"].every(edge) || B.height < 56 || B.width < 120) return;
+          // Jan 2 (the command center): a window has a fixed height and its content starts at the top; space under it is the window, not a glitch
+          if (b.matches(".pnl, .kt, .desk>*") || (b.closest(".front3") && b.parentElement && b.parentElement.matches(".t-left, .t-right, .t-now"))) return;
           if (b.querySelector(".ld")) return; // still loading: its spinner and placeholder lines aren't the content
           let top = Infinity, bot = -Infinity;
           const tw = document.createTreeWalker(b, NodeFilter.SHOW_TEXT); let n;
@@ -92,7 +94,7 @@ export const AUDIT = ({ SCROLLERS }) => {
         });
         // a small button's label is one style (Dec 12: "AI read" bold next to a lighter "on all of them")
         document.querySelectorAll("button, .btn-ghost, .btn-primary, .ai-btn, .chip").forEach((b) => {
-          if (!vis(b) || b.getBoundingClientRect().height > 48 || b.getBoundingClientRect().width > 320) return; // (wide bars like "2 sudden moves · latest: NQ" bold their key words on purpose)
+          if (!vis(b) || b.matches(".cmd-line") || b.getBoundingClientRect().height > 48 || b.getBoundingClientRect().width > 320) return; // (the command line's ">" is meant to stand out) // (wide bars like "2 sudden moves · latest: NQ" bold their key words on purpose)
           const st = new Set(); const tw = document.createTreeWalker(b, NodeFilter.SHOW_TEXT); let n;
           while ((n = tw.nextNode())) { if (!n.textContent.trim()) continue; const pe = n.parentElement; if (!vis(pe) || pe.closest(".risk,.pill,.badge,kbd,.cnt,.count,.nr-chip")) continue; const c = getComputedStyle(pe); st.add(c.fontWeight + " " + c.fontSize); }
           if (st.size > 1) out.push(`button "${name(b)}" mixes text styles (${[...st].join(" / ")})`);
