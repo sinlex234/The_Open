@@ -60,7 +60,6 @@ html body .mstatus{font-size:0.7rem}
 .pnl .sec-row{margin-bottom:0.5rem}
 .pnl .sec-row .sec,.pnl>.sec{font:500 0.75rem/1.2 var(--sans);letter-spacing:0;color:var(--ink);display:flex;align-items:center;gap:0.5rem}
 .pnl .sec-row .sec::before,.pnl>.sec::before{content:"";flex:none;width:0.375rem;height:0.375rem;border-radius:50%;background:var(--acc)}
-.big{font:300 1.75rem/1.05 var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--ink)}
 
 /* ---------- Today: the desk ---------- */
 .desk{display:grid;gap:var(--gap);grid-template-columns:minmax(0,1fr)}
@@ -199,7 +198,7 @@ html body .desk .p-sess .ssc{padding-top:0.25rem!important;padding-bottom:0.5rem
 :root{--ph:1.75rem;--tbar:#0d0f14;--mono:'Geist Mono',ui-monospace,'SF Mono',Menlo,monospace}
 :root[data-theme="light"]{--tbar:#f0f2f5}
 html body{font-size:0.8438rem}
-.num,.tt .r,.kt .kp b,.kt .kp i,.cmd-stats .cs span,.tk-p,.tk-c,.rk-big,.big{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.num,.tt .r,.kt .kp b,.kt .kp i,.cmd-stats .cs span,.tk-p,.tk-c,.rk-big,.leader-h .big{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .kt .kp b{font-family:var(--mono);font-weight:400;font-size:1.25rem;letter-spacing:-.03em}
 
 /* window title bars */
@@ -472,9 +471,11 @@ html body .fl-bar{padding:0.625rem var(--pad)}
 html body .fl-wrap{margin-top:0.875rem}
 /* the live chart fills its whole window */
 html body .front3 .t-chart,html body .desk .p-chart .pb{display:flex;flex-direction:column;min-height:0}
-html body .front3 .t-chart>.tvbox,html body .desk .p-chart .pb>.tvbox{flex:1 1 0px!important;height:auto!important;min-height:12rem!important}
+html body .front3 .t-chart>.tvbox,html body .desk .p-chart .pb>.tvbox,html body :is(.front3 .t-chart,.desk .p-chart .pb)>.chart-shell:not(.fs)>.tvbox{flex:1 1 0px!important;height:auto!important;min-height:12rem!important}
+/* the chart sits in a wrapper (time buttons + chart); the wrapper fills the window too (Jan 2, 2027: "the live chart isn't fully spread out") */
+html body :is(.front3 .t-chart,.desk .p-chart .pb)>.chart-shell:not(.fs){flex:1 1 0px;min-height:0;display:flex;flex-direction:column}
 html body .front3 .t-chart .tfrow,html body .desk .p-chart .tfrow{margin-bottom:0.75rem}
-@media (max-width:1199px){html body .front3 .t-chart>.tvbox{flex:none!important;height:clamp(20rem,55vh,30rem)!important}html body .desk .p-chart .pb>.tvbox{flex:none!important;height:clamp(20rem,55vh,30rem)!important}}
+@media (max-width:1199px){html body :is(.front3 .t-chart,.desk .p-chart .pb)>.chart-shell:not(.fs){flex:none}html body :is(.front3 .t-chart,.desk .p-chart .pb)>.chart-shell:not(.fs)>.tvbox{flex:none!important;height:clamp(20rem,55vh,30rem)!important}html body .front3 .t-chart>.tvbox{flex:none!important;height:clamp(20rem,55vh,30rem)!important}html body .desk .p-chart .pb>.tvbox{flex:none!important;height:clamp(20rem,55vh,30rem)!important}}
 /* status bar and command bar breathing room */
 .statusbar{height:1.875rem;padding:0 0.875rem} html body{padding-bottom:1.875rem}
 html body .mast-row{height:3rem;gap:1.125rem}
@@ -574,3 +575,29 @@ html body .front3 .t-chart{overflow:visible}
 html body .ph .pn:has(a){overflow:visible;flex:none}
 @media (max-width:760px){:root{--pad:0.8125rem}}
 html body .ff-body .smt{max-width:none}
+html body main>.p-kpi{margin:0 0 var(--gap)}
+html body .front3 :is(.t-news,.t-chart,#pulseBlock,#sessBlock,.t-prices,.t-more,.t-expect){margin:0!important}
+/* six tiles sit as two full rows of three on tablets */
+@media (min-width:760px) and (max-width:1199px){html body .p-kpi:has(>.kt:nth-child(6):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* Jan 2, 2027 ("some stuff isn't fully spread out"): windows use their full width */
+@media (min-width:1200px){
+  html body .desk-today.term{grid-template-rows:auto clamp(17rem,41vh,33rem) clamp(17rem,41vh,33rem) clamp(15rem,34vh,27rem) auto}
+  html body .desk .p-sess .ssc-list{display:flex;flex-wrap:wrap;gap:0 calc(var(--gap) * 2)}
+  html body .desk .p-sess .ssc-list>.ssc{flex:1 1 12rem;min-width:0}
+  html body .desk .p-sess .ssc-list>.ssc:first-child{flex-basis:100%}
+  /* the next big releases sit side by side across the wide window */
+  html body .tn .tx-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(17rem,1fr));gap:0 calc(var(--gap) * 2)}
+  html body .tn .tx-list>.tx-ev{grid-template-columns:minmax(0,1fr);gap:0.5rem;padding:0.875rem 0 0!important;align-content:start}
+  html body .tn .tx-list>.tx-ev.tx-now{padding-left:0.875rem!important}
+}
+/* cards sit in even rows (3 across for six, 2 across for four), never a ragged last row */
+html body .outlook{display:grid!important;columns:auto;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--gap)}
+html body .outlook>*{margin:0!important}
+html body .outlook:has(>:nth-child(4):last-child),html body .outlook:has(>:nth-child(2):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (min-width:1500px){html body .outlook:has(>:nth-child(4):last-child){grid-template-columns:repeat(4,minmax(0,1fr))}}
+html body .outlook:has(>:only-child){grid-template-columns:minmax(0,1fr)}
+@media (max-width:1199px){html body .outlook{grid-template-columns:repeat(2,minmax(0,1fr))}html body .outlook:has(>:nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:760px){html body .outlook,html body .outlook:is(*){grid-template-columns:minmax(0,1fr)!important}}
+/* the stock table stretches its rows to fill its window */
+@media (min-width:1200px){html body .desk .p-giants .pb{display:flex;flex-direction:column}html body .desk .p-giants .pb>.tt{flex:1 1 auto;height:100%}}

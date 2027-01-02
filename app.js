@@ -1329,9 +1329,9 @@ function loadRecap(el, rc, inst) {
 }
 setInterval(() => document.querySelectorAll('.dp-when[data-done]').forEach(dpNow), 30e3);
 // Weekend: the last session's recap for each market the reader trades (their own session window)
-function weekendRecapHTML() {
+function weekendRecapHTML(only) {
   if (isLearning()) return '';
-  const mks = myMarkets().filter(m => PULSE_KEY[m] && m !== 'stocks' && m !== 'memes').slice(0, 2);
+  const mks = (only || myMarkets()).filter(m => PULSE_KEY[m] && m !== 'stocks' && m !== 'memes').slice(0, 2);
   return mks.map(m => { const ss = daySession(m), st = stratsFor(m).join(',');
     return `<li class="dayplan wk-recap"><div class="dp"><div class="dp-top"><span class="dp-mk">${esc({ futures: 'Futures', options: 'Options', forex: 'Forex', crypto: 'Crypto', memes: 'Memecoins' }[m] || m)} · ${esc(ss.label)}, ${minsTxt(ss.from)}–${minsTxt(ss.to)} ET</span></div>
       <div class="dp-when off" data-wk="1" data-tk="${PULSE_KEY[m]}" data-from="${ss.from}" data-to="${ss.to}" data-st="${esc(st)}" data-ict="${st.split(',').includes('ict') ? 1 : 0}" data-mk="${m}"><div class="dp-recap"></div></div></div></li>`; }).join('');
@@ -1450,13 +1450,13 @@ function marketBriefing(id, focus, label, opts = {}) {
   const shut = !showWeekendNews() && marketShut(focus);
   const nextP = `<div class="tab-links"><a class="more" href="/calendar">Full calendar</a></div><div id="${id}Next"></div>`;
   if (shut) {
-    const brief = `<section class="mbrief t-news"><div class="sec-row"><h2 class="sec">Briefing for ${esc(label)}</h2></div><ol class="bfeed" id="${id}"><li class="closed-li">${closedHTML(shut, `The ${label} market`)}</li></ol></section>`;
+    const brief = `<section class="mbrief t-news"><div class="sec-row"><h2 class="sec">Briefing for ${esc(label)}</h2></div><ol class="bfeed" id="${id}"><li class="closed-li">${closedHTML(shut, `The ${label} market`)}</li>${weekendRecapHTML([focus === 'stocks' ? 'futures' : focus])}</ol></section>`;
     return { closed: true, brief, next: nextP, play: '', html: brief + `<section class="mbrief"><div id="${id}Next"></div></section>`,
       // the shared version (loaded before the site opened) shows at once; the written one only when the reader presses the button
       load: () => {
         const { first, ask: ask1 } = twoStep('desk?' + profileQuery() + '&focus=' + focus, 5 * 60e3);
         const ask = ask1 && opts.alsoAsk ? () => { try { opts.alsoAsk(); } catch {} return ask1(); } : ask1;
-        fill(id + 'Next', 'what’s next', first, nextHTML); bindWeekend();
+        fill(id + 'Next', 'what’s next', first, nextHTML); bindWeekend(); fillWeekendRecap();
         const box = document.getElementById(id), path = 'desk?' + profileQuery() + '&focus=' + focus;
         // a briefing the reader had written in the last 30 minutes shows instead of the closed note
         if (box && !box.querySelector('.bnote') && isPaid() && aiReady(path)) { aiReady(path).then(async d => { const c = await api('calls', 5 * 60e3).catch(() => null); if (box.isConnected) box.innerHTML = briefingHTML(d, { rec: c }); }); return; }
@@ -1896,7 +1896,15 @@ function bindTabs() {
 // videos he shared, "the trader needs to know the news and impact") ----------
 // Your markets as tiles: big price, today's move, today's line and where the price sits in the day's range
 const KPI_TV = { 'NQ=F': 'OANDA:NAS100USD', 'ES=F': 'OANDA:SPX500USD', 'YM=F': 'OANDA:US30USD', 'GC=F': 'OANDA:XAUUSD', 'SI=F': 'OANDA:XAGUSD', 'CL=F': 'TVC:USOIL', 'EURUSD=X': 'FX:EURUSD', 'GBPUSD=X': 'FX:GBPUSD', 'USDJPY=X': 'FX:USDJPY', 'BTC-USD': 'BINANCE:BTCUSDT', 'ETH-USD': 'BINANCE:ETHUSDT', 'SOL-USD': 'BINANCE:SOLUSDT', '^VIX': 'TVC:VIX', '^TNX': 'TVC:US10Y', 'DX-Y.NYB': 'TVC:DXY', '^GSPC': 'OANDA:SPX500USD' };
-const KPI_NAME = { 'NQ=F': 'NQ · Nasdaq 100', 'ES=F': 'ES · S&P 500', 'YM=F': 'YM · Dow', 'GC=F': 'Gold', 'SI=F': 'Silver', 'CL=F': 'Crude oil', 'EURUSD=X': 'EUR/USD', 'GBPUSD=X': 'GBP/USD', 'USDJPY=X': 'USD/JPY', 'BTC-USD': 'Bitcoin', 'ETH-USD': 'Ethereum', 'SOL-USD': 'Solana', '^VIX': 'VIX · fear gauge', '^TNX': '10-year yield', 'DX-Y.NYB': 'Dollar index', '^GSPC': 'S&P 500' };
+const KPI_NAME = { '^IXIC': 'Nasdaq', '^DJI': 'Dow', '^RUT': 'Russell 2000', 'USDCNY=X': 'USD/CNY', 'BZ=F': 'Brent crude', 'NG=F': 'Natural gas', 'HG=F': 'Copper', 'NQ=F': 'NQ · Nasdaq 100', 'ES=F': 'ES · S&P 500', 'YM=F': 'YM · Dow', 'GC=F': 'Gold', 'SI=F': 'Silver', 'CL=F': 'Crude oil', 'EURUSD=X': 'EUR/USD', 'GBPUSD=X': 'GBP/USD', 'USDJPY=X': 'USD/JPY', 'BTC-USD': 'Bitcoin', 'ETH-USD': 'Ethereum', 'SOL-USD': 'Solana', '^VIX': 'VIX · fear gauge', '^TNX': '10-year yield', 'DX-Y.NYB': 'Dollar index', '^GSPC': 'S&P 500' };
+// each market page's own row of tiles (Jan 2, 2027: "everything like the video")
+const KSYM = {
+  futures: ['NQ=F', 'ES=F', 'YM=F', '^RUT', 'GC=F', 'CL=F', '^VIX', '^TNX'],
+  forex: ['DX-Y.NYB', 'EURUSD=X', 'GBPUSD=X', 'USDJPY=X', 'USDCNY=X', '^TNX', 'GC=F', 'CL=F'],
+  crypto: ['BTC-USD', 'ETH-USD', 'SOL-USD', 'NQ=F', 'DX-Y.NYB', '^VIX'],
+  memes: ['BTC-USD', 'ETH-USD', 'SOL-USD', 'NQ=F', 'DX-Y.NYB', '^VIX'],
+  options: ['^VIX', 'ES=F', 'NQ=F', '^GSPC', '^IXIC', '^TNX'],
+};
 function kpiSyms() {
   const m = myMarkets(), out = [], ids = myAssets().map(a => a.id);
   if (m.includes('futures') || m.includes('options') || m.includes('stocks') || !m.length) out.push('NQ=F', 'ES=F');
@@ -1906,18 +1914,21 @@ function kpiSyms() {
   if (m.includes('forex')) out.push('EURUSD=X', 'USDJPY=X');
   if (m.includes('crypto') || m.includes('memes')) out.push('BTC-USD', 'ETH-USD');
   out.push('^VIX', '^TNX', 'DX-Y.NYB');
-  return [...new Set(out)].slice(0, 8);
+  // an even number of tiles keeps every row full on phones and tablets
+  const list = [...new Set(out)].slice(0, 8);
+  if (list.length % 2) list.push(['^GSPC', '^IXIC', '^DJI'].find(x => !list.includes(x)));
+  return list;
 }
-const kpiSkel = () => kpiSyms().map(k => `<div class="kt"><span class="kn">${esc(KPI_NAME[k] || k)}</span><span class="kp"><b>—</b></span><svg viewBox="0 0 100 28" aria-hidden="true"></svg></div>`).join('');
+const kpiSkel = (syms = kpiSyms()) => syms.map(k => `<div class="kt"><span class="kn">${esc(KPI_NAME[k] || k)}</span><span class="kp"><b>—</b></span><svg viewBox="0 0 100 28" aria-hidden="true"></svg></div>`).join('');
 function sparkSVG(pts, dir) {
   const v = (pts || []).filter(x => x != null && isFinite(x)); if (v.length < 2) return '<svg viewBox="0 0 100 28" aria-hidden="true"></svg>';
   const lo = Math.min(...v), hi = Math.max(...v), sp = hi - lo || 1, xy = v.map((y, i) => [(i / (v.length - 1) * 100).toFixed(1), (26 - (y - lo) / sp * 24).toFixed(1)]);
   const col = dir > 0 ? 'var(--up)' : dir < 0 ? 'var(--down)' : 'var(--ink-3)', id = 'sg' + Math.random().toString(36).slice(2, 7);
   return `<svg viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".22"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs><path d="M${xy.map(p => p.join(',')).join('L')}L100,28L0,28Z" fill="url(#${id})"/><polyline points="${xy.map(p => p.join(',')).join(' ')}" fill="none" stroke="${col}" stroke-width="1.3" vector-effect="non-scaling-stroke"/></svg>`;
 }
-function kpiHTML(d) {
+function kpiHTML(d, syms = kpiSyms()) {
   const rows = new Map(); (d.groups || []).forEach(g => (g.rows || []).forEach(r => rows.set(r.sym, r)));
-  return kpiSyms().map(k => {
+  return syms.map(k => {
     const r = rows.get(k); if (!r) return '';
     const dir = r.pct > 0.005 ? 1 : r.pct < -0.005 ? -1 : 0, dp = r.dp ?? 2;
     const pos = r.hi > r.lo ? Math.max(0, Math.min(100, (r.price - r.lo) / (r.hi - r.lo) * 100)) : 50;
@@ -2169,7 +2180,7 @@ function ecoHTML([res, cal]) {
 }
 // What's moving NQ: the biggest Nasdaq stocks, how much each has added to or taken from the index today
 function deskGiantsHTML(d) {
-  const g = (d.giants || []).slice(0, 12);
+  const g = (d.giants || []).slice(0, 10);
   if (!g.length) return '<p class="empty">No stock prices right now.</p>';
   const mx = Math.max(...g.map(x => Math.abs(x.nqPts || 0)), 1);
   return `<table class="tt tt-giants"><thead><tr><th>Stock</th><th class="r">Price</th><th class="r">Today</th><th>Points for NQ</th><th class="sp-h"></th></tr></thead><tbody>${g.map(x => `<tr class="tt-go" data-qc="${esc('NASDAQ:' + x.sym)}" data-qct="${esc(x.name)}" tabindex="0"><td class="tt-n"><b>${esc(x.sym)}</b> <span class="faint">${esc(x.name)}</span></td><td class="r num">${esc(num(x.price, 2))}</td><td class="r num ${updn(x.pct)}">${tPct(x.pct)}</td><td class="tt-bar"><span class="tt-b ${x.nqPts >= 0 ? 'up' : 'down'}" style="width:${(Math.abs(x.nqPts || 0) / mx * 100).toFixed(0)}%"></span><span class="num ${x.nqPts >= 0 ? 'up' : 'down'}">${x.nqPts >= 0 ? '+' : '−'}${Math.abs(x.nqPts || 0).toFixed(1)}</span></td><td class="sp">${sparkSVG(x.spark, x.pct)}</td></tr>`).join('')}</tbody></table>${(d.lines || [])[0] ? `<p class="tt-foot">${esc(d.lines[0])}</p>` : ''}`;
@@ -2777,6 +2788,7 @@ PAGES.futures = () => {
   const fb = marketBriefing('futBrief', !mkF.includes('futures') && mkF.includes('stocks') ? 'stocks' : 'futures', 'stocks and futures');
   if (layout(`<div class="today-head"><h1 class="page-h">Stocks and futures</h1>
     <p class="page-intro" id="futIntro"></p></div>
+    <section class="pnl p-kpi" id="kpiRow" aria-label="Markets">${kpiSkel(KSYM.futures)}</section>
     ${shellHTML({ chartId: 'futChart', sessKey: 'futures', pulseKey: 'NQ', left: fb.brief + tabset('fut', [
       ['next', 'What’s next', fb.next], ['play', 'Your game plan', fb.play],
       ['prices', 'Prices', '<div id="futQuotes"></div>'],
@@ -2788,6 +2800,7 @@ PAGES.futures = () => {
     chartPicker('futChart', 'futChartPick', [...mine.map(a => ({ id: shortName(a), tv: a.tv })), { id: 'S&P 500', tv: 'OANDA:SPX500USD' }, { id: 'Nasdaq 100', tv: 'OANDA:NAS100USD' }, { id: 'Dow', tv: 'OANDA:US30USD' }, { id: 'Russell 2000', tv: 'OANDA:US2000USD' }]);
   }
   fb.load();
+  fill('kpiRow', 'markets', api('world', 120e3), d => kpiHTML(d, KSYM.futures));
   startNow();
   if (intraday() || lv) recapSection('futRecap', 'futRecapPick', ['NQ', 'ES']);
   const d = api('markets?section=futures');
@@ -2808,6 +2821,7 @@ PAGES.forex = () => {
   const fb = marketBriefing('fxBrief', 'forex', 'forex');
   if (layout(`<div class="today-head"><h1 class="page-h">Forex</h1>
     <p class="page-intro" id="fxIntro"></p></div>
+    <section class="pnl p-kpi" id="kpiRow" aria-label="Markets">${kpiSkel(KSYM.forex)}</section>
     ${shellHTML({ chartId: 'fxChart', sessKey: 'forex', pulseKey: 'EURUSD', left: fb.brief + tabset('fx', [
       ['next', 'What’s next', fb.next], ['play', 'Your game plan', fb.play],
       ['strength', 'Strongest to weakest', '<div class="grid2"><section><h2 class="sec">Strongest to weakest today</h2><div id="fxStrength"></div></section><section><h2 class="sec">Pairs</h2><div class="qgrid" id="fxQuotes"></div></section></div>'],
@@ -2818,6 +2832,7 @@ PAGES.forex = () => {
     chartPicker('fxChart', 'fxChartPick', [...mine.map(a => ({ id: a.short, tv: a.tv })), { id: 'EUR/USD', tv: 'FX:EURUSD' }, { id: 'GBP/USD', tv: 'FX:GBPUSD' }, { id: 'USD/JPY', tv: 'FX:USDJPY' }, { id: 'Gold', tv: 'OANDA:XAUUSD' }]);
   }
   fb.load();
+  fill('kpiRow', 'markets', api('world', 120e3), d => kpiHTML(d, KSYM.forex));
   startNow();
   if (intraday() || lv) recapSection('fxRecap', 'fxRecapPick', ['EURUSD', 'GBPUSD', 'USDJPY', 'GOLD']);
   const d = api('markets?section=forex');
@@ -2837,6 +2852,7 @@ PAGES.crypto = () => {
   const fb = marketBriefing('cBrief', 'crypto', 'crypto');
   if (layout(`<div class="today-head"><h1 class="page-h">Crypto</h1>
     <div class="page-intro" id="cIntro"></div></div>
+    <section class="pnl p-kpi" id="kpiRow" aria-label="Markets">${kpiSkel(KSYM.crypto)}</section>
     ${shellHTML({ chartId: 'cChart', sessKey: 'crypto', pulseKey: 'BTC', right: '<section class="card t-prices"><h2 class="sec">Crypto mood</h2><div id="cMood"></div></section>', left: fb.brief + tabset('crypto', [
       ['next', 'What’s next', fb.next], ['play', 'Your game plan', fb.play],
       ['coins', 'Biggest coins', '<div id="cCoins"></div>'],
@@ -2847,6 +2863,7 @@ PAGES.crypto = () => {
     chartPicker('cChart', 'cChartPick', [...mine.map(a => ({ id: a.label, tv: a.tv })), { id: 'Bitcoin', tv: 'BINANCE:BTCUSDT' }, { id: 'Ethereum', tv: 'BINANCE:ETHUSDT' }, { id: 'Solana', tv: 'BINANCE:SOLUSDT' }]);
   }
   fb.load();
+  fill('kpiRow', 'markets', api('world', 120e3), d => kpiHTML(d, KSYM.crypto));
   startNow();
   if (intraday() || levelTrader()) recapSection('cRecap', 'cRecapPick', ['BTC']);
   const d = api('crypto');
@@ -2897,6 +2914,7 @@ PAGES.memes = () => {
   const fb = marketBriefing('mBrief', 'memes', 'memecoins', { alsoAsk: () => { if (mdAskOnce) aiMeme(mdAskOnce()); } });
   if (layout(`<div class="today-head"><h1 class="page-h">Memecoins</h1>
     <p class="page-intro">What each coin is about, the news moving memecoins, and what it means for the market you trade. Most new tokens go to zero, so read the warnings on each card.</p></div>
+    <section class="pnl p-kpi" id="kpiRow" aria-label="Markets">${kpiSkel(KSYM.memes)}</section>
     <div class="mood" id="mMood"></div>
     ${shellHTML({ chartId: 'mChart', sessKey: 'crypto', pulseKey: 'BTC', left: fb.brief + tabset('memes', [
       ['next', 'What’s next', fb.next], ['play', 'Your game plan', fb.play],
@@ -2913,6 +2931,7 @@ PAGES.memes = () => {
   fill('mMood', 'the memecoin mood', md, x => `<span class="gauge ${esc(x.mood.word)}">${esc(x.mood.word)}</span><div><p>${esc(x.mood.text)}</p>${x.summary ? `<p>${esc(x.summary)}</p>` : ''}</div>`);
   let mdAskP = null; const mdAskOnce = mdAsk ? () => (mdAskP = mdAsk()) : null;
   fb.load();
+  fill('kpiRow', 'markets', api('world', 120e3), d => kpiHTML(d, KSYM.memes));
   startNow();
   fill('mFor', 'your notes', md, x => x.forYou.length ? x.forYou.map(f => `<li><b>${esc(marketLabel(f.market))}</b>${esc(f.text)}</li>`).join('') : '<li class="empty">Add your markets in setup to see what memecoin news means for them.</li>');
   fill('mIntro', 'summary', d, x => esc(x.lines.join(' ')));
@@ -2931,12 +2950,14 @@ PAGES.options = () => {
   const fb = marketBriefing('oBrief', 'options', 'options');
   if (layout(`<div class="today-head"><h1 class="page-h">Options</h1>
     <p class="page-intro" id="oIntro"></p></div>
+    <section class="pnl p-kpi" id="kpiRow" aria-label="Markets">${kpiSkel(KSYM.options)}</section>
     ${shellHTML({ chartId: 'oChart', sessKey: 'stocks', pulseKey: 'NQ', left: fb.brief + tabset('opt', [
       ['next', 'What’s next', fb.next], ['play', 'Your game plan', fb.play],
       ['em', 'Expected move', '<div id="oEM"></div>'],
       ['vol', 'Fear gauges', '<div class="grid2"><section><h2 class="sec">Fear gauges</h2><div class="qgrid" id="oVol"></div></section><section><h2 class="sec">Expiration dates</h2><div id="oOpex"></div></section></div>'],
       ['news', 'More news', '<div class="tab-links"><a class="more" href="/news">All news</a></div><ul class="slist" id="oNews"></ul>']]) })}`, fb.closed ? 'closed' : 'open')) chartPicker('oChart', 'oChartPick', [{ id: 'S&P 500', tv: 'OANDA:SPX500USD' }, { id: 'Nasdaq 100', tv: 'OANDA:NAS100USD' }]);
   fb.load();
+  fill('kpiRow', 'markets', api('world', 120e3), d => kpiHTML(d, KSYM.options));
   startNow();
   const d = api('markets?section=options');
   fill('oIntro', 'summary', d, x => esc([...(x.structure || []), ...x.macro].join(' ')));
