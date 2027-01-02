@@ -569,7 +569,7 @@ html body :is(.chart-h,.ph) .chips{min-width:0;flex:0 1 auto}
 html body :is(.chart-h,.ph)>h2{flex:none}
 /* tiles in a narrow space (phones, larger text): smaller price, the day's low and high on two lines */
 .p-kpi .kt{container-type:inline-size;min-width:0}
-@container (max-width:12rem){.kt .kp b{font-size:0.9375rem}.kt .kp i{font-size:0.6875rem}.kt .krl{flex-direction:column;gap:0.125rem}}
+@container (max-width:9.5rem){.kt .kp b{font-size:0.9375rem}.kt .kp i{font-size:0.6875rem}.kt .krl{flex-direction:column;gap:0.125rem}}
 html body .front3 .t-chart{overflow:visible}
 html body .ph .pn:has(a){overflow:visible;flex:none}
 @media (max-width:760px){:root{--pad:0.8125rem}}
