@@ -1947,7 +1947,7 @@ function globeHubs() {
   return HUBS.map(h => {
     const r = rows.get(h.sym), ex = h.ex != null ? EXCH[h.ex] : h.tz ? { name: h.name, tz: h.tz, open: h.open, close: h.close } : null;
     const open = h.fut ? mktOpenFor('NQ=F') : ex ? exchState(ex).open : false;
-    return { ...h, pct: r ? r.pct : null, open, sub: r ? `${num(r.price, r.dp ?? 2)} · ${r.pct > 0 ? '+' : r.pct < 0 ? '−' : ''}${Math.abs(r.pct).toFixed(2)}% today · ${open ? 'open now' : 'closed'}` : open ? 'Open now' : 'Closed' };
+    return { ...h, row: r || null, pct: r ? r.pct : null, open, tz: h.tz || (ex && ex.tz) || 'America/Chicago', sub: r ? `${num(r.price, r.dp ?? 2)} · ${tPct(r.pct)} today · ${open ? 'open now' : 'closed'}` : open ? 'Open now' : 'Closed' };
   });
 }
 function globeArcs(hubs) {
@@ -1960,28 +1960,130 @@ function globeArcs(hubs) {
 }
 function globePins() {
   const seen = new Set(), out = [];
-  const add = (title, heat, onPick, sub) => { const pl = GLOBE_MOD && GLOBE_MOD.placeOf(title); if (!pl) return; const k = pl.name; if (seen.has(k)) return; seen.add(k); out.push({ lat: pl.lat + (Math.random() - .5) * 1.5, lon: pl.lon + (Math.random() - .5) * 1.5, heat, title, sub: sub || pl.name, pick: onPick }); };
-  (TH.list || []).slice(0, 8).forEach(t => add(t.title, t.status === 'hot' ? 1 : 0.6, () => openThread(t.id), `Developing story · ${t.count || ''} headlines`.replace(' ·  headlines', '')));
-  globeStories.slice(0, 10).forEach(i => add(i.title || i.headline || '', i.impact === 'high' ? 0.9 : 0.5, i.id && STORY.has(String(i.id)) ? () => openStory(String(i.id)) : i.link ? () => window.open(i.link, '_blank', 'noopener') : null, i.source || ''));
-  return out.slice(0, 12);
+  const add = (it, title, heat, onPick, sub) => { const pl = GLOBE_MOD && GLOBE_MOD.placeOf(title); if (!pl) return; const k = pl.name; if (seen.has(k)) return; seen.add(k); out.push({ lat: pl.lat, lon: pl.lon, heat, title, sub: sub || pl.name, place: pl.name, it, pick: onPick }); };
+  (TH.list || []).slice(0, 8).forEach(t => add(t, t.title, t.status === 'hot' ? 1 : 0.6, () => openThread(t.id), `Developing story · ${t.count || 'several'} headlines`));
+  globeStories.slice(0, 14).forEach(i => add(i, i.title || i.headline || '', i.impact === 'high' ? 0.9 : 0.5, i.id && STORY.has(String(i.id)) ? () => openStory(String(i.id)) : i.link ? () => window.open(i.link, '_blank', 'noopener') : null, `${i.source || ''}${i.time ? ' · ' + ago(+i.time) : ''}`));
+  return out.slice(0, 14);
 }
-function drawGlobeData() { if (!GLOBE) return; const hubs = globeHubs(); GLOBE.set({ hubs, arcs: globeArcs(hubs), pins: globePins() }); }
+// the site's news sources, floating above the map, each with light falling to what it's reporting on
+function globeSources(hubs, pins) {
+  const M = GLOBE_MOD; if (!M) return [];
+  const today = nyParts().date, evs = ((globeCal && globeCal.events) || []).filter(e => nyParts(+e.time).date === today && (e.impact === 'High' || e.impact === 'Medium'));
+  const ccys = [...new Set(evs.map(e => e.country))].filter(c => M.CCY_AT[c]);
+  const bankWords = /fed|fomc|powell|ecb|lagarde|boe|bank of england|boj|snb|pboc|rba|boc|central bank|rate decision|interest rate/i;
+  const bankToday = M.BANKS.filter(b => evs.some(e => bankWords.test(e.title || e.name || '') && M.CCY_AT[e.country] && Math.abs(M.CCY_AT[e.country][0] - b.lat) < 6 && Math.abs(M.CCY_AT[e.country][1] - b.lon) < 10));
+  return [
+    { id: 'news', name: 'Headlines', kicker: 'SOURCE 01', color: '245,165,36', sub: `${pins.length} places in today’s big stories`, targets: pins.map(p => ({ lat: p.lat, lon: p.lon })) },
+    { id: 'cal', name: 'Calendar', kicker: 'SOURCE 02', color: '91,140,255', sub: ccys.length ? `Releases today: ${ccys.join(', ')}` : 'No big releases today', targets: ccys.map(c => ({ lat: M.CCY_AT[c][0], lon: M.CCY_AT[c][1] })) },
+    { id: 'banks', name: 'Central banks', kicker: 'SOURCE 03', color: '167,139,250', sub: bankToday.length ? `Speaking or deciding today: ${bankToday.map(b => b.k).join(', ')}` : 'Fed, ECB, BoE, BoJ and more', targets: (bankToday.length ? bankToday : M.BANKS.slice(0, 5)).map(b => ({ lat: b.lat, lon: b.lon })) },
+    { id: 'prices', name: 'Prices', kicker: 'SOURCE 04', color: '45,212,191', sub: `${hubs.filter(h => h.open).length} of ${hubs.length} markets open now`, targets: hubs.map(h => ({ lat: h.lat, lon: h.lon })) },
+  ];
+}
+let globeCal = null;
+function drawGlobeData() {
+  if (!GLOBE) return;
+  const hubs = globeHubs(), pins = globePins(), top = pins.slice().sort((a, b) => (b.heat || 0) - (a.heat || 0))[0] || null;
+  const data = { hubs, arcs: globeArcs(hubs), pins, sources: globeSources(hubs, pins), hot: top ? { lat: top.lat, lon: top.lon } : null };
+  GLOBE.set(data); if (MAPFS.map) MAPFS.map.set(data);
+  if (MAPFS.el) mapListDraw();
+}
+const mapHudHTML = () => `<div class="map-hud" aria-label="Map controls"><button type="button" class="mh-b" data-mz="in" aria-label="Zoom in" title="Zoom in">+</button><button type="button" class="mh-b" data-mz="out" aria-label="Zoom out" title="Zoom out">−</button><button type="button" class="mh-b mh-fs" data-mfs aria-label="Open the map full screen" title="Full screen"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"/></svg></button></div><p class="map-read" aria-hidden="true"><span class="mr-z">zoom 1.0</span><span class="mr-p"></span></p><p class="gl-legend" aria-hidden="true"><span class="o"><i></i>Open</span><span class="c"><i></i>Closed</span><span class="n"><i></i>News</span><span class="s"><i></i>Source</span></p>`;
+const fmtLL = (lat, lon) => { const f = (v, p, n) => { const a = Math.abs(v), d = Math.floor(a), m = ((a - d) * 60).toFixed(2).padStart(5, '0'); return `${d}°${m}′${v >= 0 ? p : n}`; }; return `${f(lat, 'N', 'S')} ${f(lon, 'E', 'W')}`; };
+function bindMapHud(box, map) {
+  if (!box) return;
+  box.querySelectorAll('[data-mz]').forEach(b => b.onclick = () => map.zoomBy(b.dataset.mz === 'in' ? 1.5 : 1 / 1.5));
+  const fs = box.querySelector('[data-mfs]'); if (fs) fs.onclick = () => (MAPFS.el ? mapFullClose() : mapFullOpen());
+}
+function mapReadout(box, v) { if (!box) return; const z = box.querySelector('.mr-z'), p = box.querySelector('.mr-p'); if (z) z.textContent = `zoom ${v.zoom.toFixed(1)}`; if (p && v.lat != null) p.textContent = fmtLL(v.lat, v.lon); }
+function mapPick(h) {
+  if (!h || h.kind === 'map') return;
+  if (h.kind === 'story') { if (MAPFS.el) mapDetail({ kind: 'story', item: h.item }); else if (h.item.pick) h.item.pick(); return; }
+  if (h.kind === 'hub' || h.kind === 'source') { if (!MAPFS.el) mapFullOpen(); setTimeout(() => mapDetail(h), 60); if (h.kind === 'hub' && MAPFS.map) MAPFS.map.flyTo(h.item.lon, h.item.lat, 2.6); }
+}
 function mountTodayGlobe() {
   const c = document.getElementById('todayGlobe'); if (!c) return;
   if (GLOBE) { GLOBE.destroy(); GLOBE = null; }
-  // the globe's code loads only on the terminal's Today (Jan 2, 2027)
+  const box = c.parentElement;
+  // the map's code loads only where a map is shown (Jan 2, 2027)
   import('./globe.js').then(m => {
     GLOBE_MOD = m; if (!c.isConnected) return;
-    GLOBE = m.mountGlobe(c, { lon: -40, tilt: 18, spin: 3.2, onPick: h => { if (h.kind === 'story' && h.item.pick) h.item.pick(); else if (h.kind === 'hub') go('/markets'); } });
-    // face the part of the world that's trading now
-    const h = new Date().getUTCHours(); GLOBE.face(20, h < 7 ? 120 : h < 13 ? 20 : -70);
+    const h = new Date().getUTCHours();
+    GLOBE = m.mountGlobe(c, { lon: h < 7 ? 105 : h < 13 ? 20 : -55, lat: 30, zoom: 1.45, onPick: mapPick, onView: v => mapReadout(box, v) });
+    bindMapHud(box, GLOBE);
     api('world', 120e3).then(d => { globeWorld = d; drawGlobeData(); }).catch(() => {});
+    api('calendar', 10 * 60e3).then(d => { globeCal = d; drawGlobeData(); }).catch(() => {});
   }).catch(() => {});
 }
 function feedGlobe(deskP) {
   Promise.resolve(deskP).then(d => { globeStories = ((d && d.briefing) || []).map(b => ({ ...b, title: b.title || b.headline })); drawGlobeData(); }).catch(() => {});
+  api('wire?section=all', 60e3).then(w => { const have = new Set(globeStories.map(x => x.title)); globeStories = [...globeStories, ...usefulOnly(w.items || [], myMarkets()).keep.filter(matters).filter(i => !have.has(i.title)).slice(0, 20)]; drawGlobeData(); }).catch(() => {});
   if (!TH.loaded) setTimeout(drawGlobeData, 4000);
 }
+// ---------- The map full screen (like the video's ship and jet maps): a list on the left, the map, the details on the right ----------
+const MAPFS = { el: null, map: null, tab: 'markets', sel: null };
+function mapFullOpen() {
+  if (MAPFS.el || !GLOBE_MOD) return;
+  const el = document.createElement('div'); el.className = 'map-full'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'World map');
+  el.innerHTML = `<header class="mf-top"><span class="mf-brand">The Open One</span><b>World map</b><span class="mf-live"><i></i><span id="mfClock"></span></span><span class="mf-stat"><small>Markets open</small><b id="mfOpen">—</b></span><span class="mf-stat"><small>Stories on the map</small><b id="mfStories">—</b></span><span class="mf-stat"><small>Releases today</small><b id="mfRel">—</b></span><button type="button" class="mf-x" aria-label="Close the map (Esc)">Close <kbd>Esc</kbd></button></header>
+    <aside class="mf-list pnl"><div class="mf-tabs" role="tablist"><button type="button" role="tab" data-mt="markets" aria-selected="true">Markets</button><button type="button" role="tab" data-mt="stories" aria-selected="false">Stories</button><button type="button" role="tab" data-mt="sources" aria-selected="false">Sources</button></div><div class="mf-lb" id="mfList"></div><p class="mf-fine">Prices from Yahoo Finance, delayed up to 15 minutes. Stories placed by the places they name. Open markets pulse; the dotted line follows the sun to the next market to open.</p></aside>
+    <div class="mf-map"><canvas id="mfCanvas" role="img" aria-label="World map"></canvas>${mapHudHTML()}</div>
+    <aside class="mf-detail pnl" id="mfDetail" hidden></aside>`;
+  document.body.append(el); document.body.classList.add('room-open'); MAPFS.el = el;
+  const v = GLOBE.view(), c = el.querySelector('#mfCanvas'), box = c.parentElement;
+  MAPFS.map = GLOBE_MOD.mountGlobe(c, { lon: v.lon, lat: v.lat, zoom: Math.max(1, v.zoom), onPick: h => { if (!h || h.kind === 'map') return; mapDetail(h); if (h.kind === 'hub') MAPFS.map.flyTo(h.item.lon, h.item.lat, Math.max(2.6, MAPFS.map.view().zoom)); }, onView: vv => mapReadout(box, vv) });
+  bindMapHud(box, MAPFS.map);
+  const fsb = box.querySelector('[data-mfs]'); if (fsb) { fsb.setAttribute('aria-label', 'Leave full screen'); fsb.title = 'Leave full screen'; }
+  el.querySelector('.mf-x').onclick = mapFullClose;
+  el.querySelectorAll('[data-mt]').forEach(b => b.onclick = () => { MAPFS.tab = b.dataset.mt; el.querySelectorAll('[data-mt]').forEach(x => x.setAttribute('aria-selected', x === b)); mapListDraw(); });
+  el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); if (!el.querySelector('#mfDetail').hidden) mapDetailClose(); else mapFullClose(); } });
+  drawGlobeData(); mapListDraw(); c.focus();
+  const ck = () => { const t = el.querySelector('#mfClock'); if (t) t.textContent = new Date().toLocaleTimeString('en-US', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) + ' UTC'; }; ck(); MAPFS.ck = setInterval(ck, 15e3);
+}
+function mapFullClose() { if (!MAPFS.el) return; if (MAPFS.map) MAPFS.map.destroy(); clearInterval(MAPFS.ck); MAPFS.el.remove(); MAPFS.el = null; MAPFS.map = null; document.body.classList.remove('room-open'); const b = document.querySelector('#mapWin [data-mfs]'); if (b) b.focus(); }
+function mapListDraw() {
+  const el = MAPFS.el; if (!el) return;
+  const hubs = globeHubs(), pins = globePins(), srcs = globeSources(hubs, pins), L = el.querySelector('#mfList');
+  const set = (id, v) => { const x = el.querySelector(id); if (x) x.textContent = v; };
+  set('#mfOpen', `${hubs.filter(h => h.open).length} of ${hubs.length}`); set('#mfStories', String(pins.length)); set('#mfRel', String(((globeCal && globeCal.events) || []).filter(e => nyParts(+e.time).date === nyParts().date && (e.impact === 'High' || e.impact === 'Medium')).length));
+  if (MAPFS.tab === 'markets') L.innerHTML = `<table class="tt tt-mf"><thead><tr><th>Market</th><th class="r">Today</th><th class="sp-h"></th></tr></thead><tbody>${hubs.map((h, i) => `<tr class="tt-go${MAPFS.sel === 'hub:' + h.name ? ' on' : ''}" data-mh="${i}" tabindex="0"><td class="tt-n"><span class="mf-dot${h.open ? ' on' : ''}"></span><b>${esc(h.name)}</b><small>${esc(h.index)}</small></td><td class="r num ${updn(h.pct)}">${tPct(h.pct)}</td><td class="sp">${sparkSVG(h.row && h.row.spark, h.pct)}</td></tr>`).join('')}</tbody></table>`;
+  else if (MAPFS.tab === 'stories') L.innerHTML = pins.length ? `<table class="tt tt-mf"><tbody>${pins.map((p, i) => `<tr class="tt-go" data-mp="${i}" tabindex="0"><td><span class="mf-beam"></span></td><td class="tt-st"><b>${esc(p.title)}</b><small>${esc(p.place)} · ${esc(p.sub || '')}</small></td></tr>`).join('')}</tbody></table>` : '<p class="empty">No stories with a place yet.</p>';
+  else L.innerHTML = `<table class="tt tt-mf"><tbody>${srcs.map((s, i) => `<tr class="tt-go" data-ms="${i}" tabindex="0"><td><span class="mf-src" style="--c:rgb(${s.color})"></span></td><td class="tt-st"><b>${esc(s.name)}</b><small>${esc(s.sub)}</small></td></tr>`).join('')}</tbody></table>`;
+  L.querySelectorAll('[data-mh]').forEach(r => r.onclick = r.onkeydown = e => { if (e.type === 'keydown' && e.key !== 'Enter') return; const h = hubs[+r.dataset.mh]; MAPFS.map.flyTo(h.lon, h.lat, 2.8); mapDetail({ kind: 'hub', item: h }); });
+  L.querySelectorAll('[data-mp]').forEach(r => r.onclick = r.onkeydown = e => { if (e.type === 'keydown' && e.key !== 'Enter') return; const p = pins[+r.dataset.mp]; MAPFS.map.flyTo(p.lon, p.lat, 2.6); mapDetail({ kind: 'story', item: p }); });
+  L.querySelectorAll('[data-ms]').forEach(r => r.onclick = r.onkeydown = e => { if (e.type === 'keydown' && e.key !== 'Enter') return; mapDetail({ kind: 'source', item: srcs[+r.dataset.ms] }); });
+}
+function mapDetailClose() { const d = MAPFS.el && MAPFS.el.querySelector('#mfDetail'); if (d) d.hidden = true; MAPFS.sel = null; mapListDraw(); }
+function mapDetail(h) {
+  const d = MAPFS.el && MAPFS.el.querySelector('#mfDetail'); if (!d) return;
+  const x = h.item, close = '<button type="button" class="mf-dx" aria-label="Close">×</button>';
+  if (h.kind === 'hub') {
+    MAPFS.sel = 'hub:' + x.name; const r = x.row, dp = r ? r.dp ?? 2 : 2, local = new Date().toLocaleTimeString('en-US', { timeZone: x.tz, hour: 'numeric', minute: '2-digit' });
+    const region = globePins().filter(p => Math.abs(p.lat - x.lat) < 14 && Math.abs(wrapLon(p.lon - x.lon)) < 22);
+    d.innerHTML = `${close}<p class="mf-k">Market</p><h3>${esc(x.name)}</h3><p class="mf-ll">${fmtLL(x.lat, x.lon)}</p>
+      <div class="mf-big"><b class="${updn(x.pct)}">${tPct(x.pct)}</b><span>${esc(x.index)} today${r ? `, at ${esc(num(r.price, dp))}` : ''}</span></div>
+      <dl class="mf-grid"><div><dt>Status</dt><dd class="${x.open ? 'up' : ''}">${x.open ? 'Open now' : 'Closed'}</dd></div><div><dt>Local time</dt><dd>${esc(local)}</dd></div><div><dt>Day high</dt><dd>${r ? esc(num(r.hi, dp)) : '—'}</dd></div><div><dt>Day low</dt><dd>${r ? esc(num(r.lo, dp)) : '—'}</dd></div></dl>
+      ${r && r.spark ? `<p class="mf-k">Today’s line</p><div class="mf-chart">${sparkSVG(r.spark, x.pct)}</div>` : ''}
+      <p class="mf-k">Stories from this part of the world</p>${region.length ? `<ul class="mf-st">${region.map(p => `<li><button type="button" data-mpk="${esc(p.title)}">${esc(p.title)}</button><small>${esc(p.sub || '')}</small></li>`).join('')}</ul>` : '<p class="mf-none">Nothing big here right now.</p>'}
+      <p class="mf-fine">Prices from Yahoo Finance, delayed up to 15 minutes. Education, not financial advice.</p>`;
+  } else if (h.kind === 'story') {
+    MAPFS.sel = 'story:' + x.title; const it = x.it || {}, dirs = it.dirs || {}, mk = nrMarkets().filter(k => dirs[k]);
+    d.innerHTML = `${close}<p class="mf-k">Story · ${esc(x.place || '')}</p><h3>${esc(x.title)}</h3><p class="mf-ll">${esc(x.sub || '')}</p>
+      ${mk.length ? `<p class="mf-k">What it moves</p><div class="mf-moves">${mk.map(k => `<span class="tt-d ${dirs[k] > 0 ? 'up' : 'down'}">${esc(NR_MK[k])} ${dirs[k] > 0 ? '↑ higher' : '↓ lower'}</span>`).join('')}</div>` : ''}
+      ${it.why ? `<p class="mf-why">${esc(it.why)}</p>` : ''}
+      ${x.pick ? '<button type="button" class="btn-primary mf-open">Open the story</button>' : ''}`;
+    const o = d.querySelector('.mf-open'); if (o) o.onclick = () => { mapFullClose(); x.pick(); };
+  } else if (h.kind === 'source') {
+    MAPFS.sel = 'source:' + x.id;
+    d.innerHTML = `${close}<p class="mf-k">${esc(x.kicker || 'Source')}</p><h3>${esc(x.name)}</h3><p class="mf-ll">${esc(x.sub || '')}</p>
+      <p class="mf-why">${esc({ news: 'Headlines from more than 30 news outlets, checked every minute. Each beam lands where a big story is happening.', cal: 'The economic calendar: jobs, inflation, rate decisions and more. Beams land on the countries with a release today.', banks: 'The central banks whose words move rates, currencies and stocks. Beams land on the ones speaking or deciding today.', prices: 'Live prices from the world’s main stock markets and futures. Beams land on each market; open ones pulse.' }[x.id] || '')}</p>
+      <p class="mf-fine">${(x.targets || []).length} place${(x.targets || []).length === 1 ? '' : 's'} on the map right now.</p>`;
+  }
+  d.hidden = false;
+  d.querySelector('.mf-dx').onclick = mapDetailClose;
+  d.querySelectorAll('[data-mpk]').forEach(b => b.onclick = () => { const p = globePins().find(q => q.title === b.dataset.mpk); if (p) { MAPFS.map.flyTo(p.lon, p.lat, 2.6); mapDetail({ kind: 'story', item: p }); } });
+  mapListDraw();
+}
+const wrapLon = dl => ((dl + 540) % 360) - 180;
 // Your risk (the ad Alex shared: "they check exposure, position sizes and potential losses before putting capital at risk").
 // The reader's account size, how much of it they're willing to lose on one trade, the market and their stop: the
 // most they'd lose, and how many contracts or lots keep them inside it. A calculation for learning, not advice.
@@ -2080,8 +2182,8 @@ PAGES.today = () => {
     <div class="desk desk-today term">
       <section class="pnl p-kpi" id="kpiRow" aria-label="Your markets">${kpiSkel()}</section>
       <section class="pnl p-news"><header class="ph"><h2>Headlines</h2><span class="pn" id="newsNote">Newest first · what each moves</span></header><div class="pb" id="deskNews">${skel(4, 'Loading the headlines…')}</div></section>
-      <section class="pnl p-globe"><header class="ph"><h2>Markets around the world</h2><span class="pn" id="globeNote">Open markets glow · beams are today’s big stories</span></header>
-        <div class="pb"><canvas id="todayGlobe" role="img" aria-label="A globe showing which stock markets are open, how they moved today, and where today’s big stories are"></canvas><p class="gl-legend" aria-hidden="true"><span class="o"><i></i>Open</span><span class="c"><i></i>Closed</span><span class="n"><i></i>News</span></p></div></section>
+      <section class="pnl p-globe" id="mapWin"><header class="ph"><h2>World map</h2><span class="pn" id="globeNote">Drag to move · scroll to zoom · click anything</span></header>
+        <div class="pb map-pb"><canvas id="todayGlobe" role="img" aria-label="A map of the world: which markets are open and how they moved, where today’s big stories are, and where the site’s news comes from"></canvas>${mapHudHTML()}</div></section>
       <section class="pnl p-mon"><header class="ph"><h2>World markets</h2><span class="pn"><a href="/markets">All markets</a></span></header><div class="pb" id="deskMon">${skel(4, 'Loading world markets…')}</div></section>
       <section class="pnl p-wire briefing t-news"><header class="ph"><h2>Your briefing</h2><span class="pn"><a href="/news">All news</a></span></header>
         <div class="pb"><p class="desk-intro" id="todayIntro">${isLearning() ? 'How today’s news connects to the markets you’re learning about.' : ws.text ? esc(ws.text) : esc(greeting()) + '. Here’s what’s moving your markets, and which way.'}</p><ol class="bfeed" id="bfeed">${'<li>' + skel(3, 'Loading today’s briefing…') + '</li>'}</ol></div></section>

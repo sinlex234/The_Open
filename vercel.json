@@ -62,6 +62,10 @@
     {
       "src": "globe.js",
       "use": "@vercel/static"
+    },
+    {
+      "src": "land-50m.json",
+      "use": "@vercel/static"
     }
   ],
   "routes": [

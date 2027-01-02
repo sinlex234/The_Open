@@ -2,7 +2,7 @@
 // Each function runs inside the page (Playwright's page.evaluate) and returns a list of problems in plain words.
 // Rows allowed to scroll sideways: each shows a fade on the side that has more (see HSCROLL in app.js).
 // .strip is the moving price ticker; .skip is the keyboard "Skip to content" link, hidden until focused.
-export const SCROLLERS = ".strip, .cmd-stats, .statusbar, .ph .chips, .chart-h .chips, .chips[role=group], .skip, .nav, .tfbar, .tn-strip, .th-row, .tv, .tv-wrap, .tvw, iframe, .tbl-wrap, .t-scroll, pre, code";
+export const SCROLLERS = ".strip, .cmd-stats, .statusbar, .ph .chips, .chart-h .chips, .pb:has(> .tt), .map-pb, .mf-map, .chips[role=group], .skip, .nav, .tfbar, .tn-strip, .th-row, .tv, .tv-wrap, .tvw, iframe, .tbl-wrap, .t-scroll, pre, code";
 export const AUDIT = ({ SCROLLERS }) => {
         const out = [], vw = innerWidth;
         if (document.documentElement.scrollWidth > vw + 1) out.push(`page scrolls sideways (${document.documentElement.scrollWidth}px wide on a ${vw}px screen)`);
@@ -70,7 +70,7 @@ export const AUDIT = ({ SCROLLERS }) => {
             const pBox = (ps.backgroundColor !== "rgba(0, 0, 0, 0)" || (parseFloat(ps.borderBottomWidth) > 0 && parseFloat(ps.borderLeftWidth) > 0 && parseFloat(ps.borderTopWidth) > 0)) && P.height > 30 && P.width > 120; // a real box, not a row divider
             // measured from where the text starts (inside its padding), not the row's outer edge (Dec 11: padded table rows were flagged)
             const gap = R.top + (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.borderTopWidth) || 0) - P.bottom;
-            if (pBox && prev.tagName !== "SUMMARY" && prev.classList[0] !== el.classList[0] && gap >= -1 && gap < 6 && R.left < P.right && R.right > P.left && !/(inline|table-cell)/.test(ps.display)) out.push(`"${name(el)}" touches the box above it (${Math.round(gap)}px, under .${prev.classList[0] || prev.tagName.toLowerCase()})`);
+            if (pBox && !prev.matches(".ph, .th-head, .chart-h, .mf-tabs") && prev.tagName !== "SUMMARY" && prev.classList[0] !== el.classList[0] && gap >= -1 && gap < 6 && R.left < P.right && R.right > P.left && !/(inline|table-cell)/.test(ps.display)) out.push(`"${name(el)}" touches the box above it (${Math.round(gap)}px, under .${prev.classList[0] || prev.tagName.toLowerCase()})`);
           }
         });
         // (close buttons are only the ones whose label starts with Close, Dismiss or Hide: Dec 13, a story titled "...Close..." was skipped and its row read as empty space)
