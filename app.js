@@ -1991,10 +1991,10 @@ const riskGet = () => ({ acct: 50000, pct: 1, mk: 'NQ', stop: 20, day: 0, ...sto
 function riskHTML() {
   const r = riskGet();
   return `<div class="rk"><div class="rk-in">
-      <label>Account size ($)<input type="number" inputmode="decimal" min="0" step="100" data-rk="acct" value="${esc(r.acct)}"></label>
-      <label>Risk per trade (%)<input type="number" inputmode="decimal" min="0" max="100" step="0.1" data-rk="pct" value="${esc(r.pct)}"></label>
-      <label>Market<select data-rk="mk">${Object.entries(RISK_SPEC).map(([k, v]) => `<option value="${k}"${k === r.mk ? ' selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>
-      <label><span data-rk-unit>Stop (${esc(RISK_SPEC[r.mk] ? RISK_SPEC[r.mk].unit : 'points')})</span><input type="number" inputmode="decimal" min="0" step="0.25" data-rk="stop" value="${esc(r.stop)}"></label>
+      <label>Account size ($)<input type="number" inputmode="decimal" min="0" step="100" data-risk="acct" value="${esc(r.acct)}"></label>
+      <label>Risk per trade (%)<input type="number" inputmode="decimal" min="0" max="100" step="0.1" data-risk="pct" value="${esc(r.pct)}"></label>
+      <label>Market<select data-risk="mk">${Object.entries(RISK_SPEC).map(([k, v]) => `<option value="${k}"${k === r.mk ? ' selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>
+      <label><span data-risk-unit>Stop (${esc(RISK_SPEC[r.mk] ? RISK_SPEC[r.mk].unit : 'points')})</span><input type="number" inputmode="decimal" min="0" step="0.25" data-risk="stop" value="${esc(r.stop)}"></label>
     </div><div id="rkOut">${riskOut(r)}</div></div>`;
 }
 function riskOut(r) {
@@ -2018,11 +2018,53 @@ function riskOut(r) {
 function bindRisk() {
   const box = document.getElementById('risk'); if (!box) return;
   box.addEventListener('input', e => {
-    const k = e.target.dataset && e.target.dataset.rk; if (!k) return;
+    const k = e.target.dataset && e.target.dataset.risk; if (!k) return;
     const r = riskGet(); r[k] = k === 'mk' ? e.target.value : e.target.value; store.set('risk', r);
-    if (k === 'mk') { const u = box.querySelector('[data-rk-unit]'); if (u) u.textContent = `Stop (${(RISK_SPEC[r.mk] || RISK_SPEC.NQ).unit})`; }
+    if (k === 'mk') { const u = box.querySelector('[data-risk-unit]'); if (u) u.textContent = `Stop (${(RISK_SPEC[r.mk] || RISK_SPEC.NQ).unit})`; }
     const o = document.getElementById('rkOut'); if (o) o.innerHTML = riskOut(r);
   });
+}
+// ---------- The terminal's data windows (Jan 2, 2027: Alex, "more of a terminal, more like Bloomberg") ----------
+const tPct = (v, dp = 2) => v == null || !isFinite(v) ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(dp)}%`;
+const updn = v => v > 0.005 ? 'up' : v < -0.005 ? 'down' : 'flat';
+const tHM = t => new Date(+t).toLocaleTimeString('en-US', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+// World markets: every market the site tracks, by region, with today's move, where it sits in the day's range and today's line
+function monHTML(d) {
+  const groups = (d.groups || []).filter(g => (g.rows || []).length);
+  return `<table class="tt tt-mon"><thead><tr><th>Market</th><th class="r">Last</th><th class="r">Today</th><th class="rng-h">Day range</th><th class="sp-h"></th></tr></thead>${groups.map(g => `<tbody><tr class="tt-g"><th colspan="5">${esc(g.name || g.id)}</th></tr>${g.rows.map(r => {
+    const pos = r.hi > r.lo ? Math.max(0, Math.min(100, (r.price - r.lo) / (r.hi - r.lo) * 100)) : 50, tv = KPI_TV[r.sym] || tvForLabel(r.label);
+    return `<tr${tv ? ` class="tt-go" data-qc="${esc(tv)}" data-qct="${esc(r.label)}" tabindex="0"` : ''} data-y="${esc(r.sym)}"><td class="tt-n">${esc(r.label)}</td><td class="r num tt-p">${esc(num(r.price, r.dp ?? 2))}${r.unit === '%' ? '%' : ''}</td><td class="r num ${updn(r.pct)}">${tPct(r.pct)}</td><td class="rng"><span class="rng-b"><i style="left:${pos.toFixed(0)}%"></i></span></td><td class="sp">${sparkSVG(r.spark, r.pct)}</td></tr>`; }).join('')}</tbody>`).join('')}</table>`;
+}
+// Headlines: the newest market-moving stories, each with what it moves, which way, and how far price has gone since
+function newsTableHTML(d) {
+  const items = usefulOnly(d.items || [], myMarkets()).keep.filter(matters).sort((a, b) => b.time - a.time).slice(0, 60);
+  if (!items.length) return '<p class="empty">No market-moving headlines in the last few hours.</p>';
+  const mk = nrMarkets();
+  return `<table class="tt tt-news"><tbody>${items.map(i => {
+    const dirs = i.dirs || {}, chips = mk.filter(k => dirs[k]).map(k => `<span class="tt-d ${dirs[k] > 0 ? 'up' : 'down'}">${esc(NR_MK[k])}${dirs[k] > 0 ? '↑' : '↓'}</span>`).join('');
+    const r = i.reaction, mv = r && r.from ? `<span class="tt-mv ${r.change > 0 ? 'up' : r.change < 0 ? 'down' : ''}">${esc(r.label)} ${r.change > 0 ? '+' : r.change < 0 ? '−' : ''}${Math.abs(r.change).toLocaleString('en-US', { maximumFractionDigits: r.unit === 'pts' ? 1 : 0 })}${r.unit === '$' ? '' : ' ' + esc(r.unit)}</span>` : '';
+    return `<tr class="tt-im-${esc(i.impact || 'low')}${i.breaking ? ' tt-brk' : ''}"><td class="tt-t num">${tHM(i.time)}</td><td class="tt-i" title="${esc(i.impact === 'high' ? 'Big story' : i.impact === 'medium' ? 'Medium story' : 'Small story')}"><i></i></td><td class="tt-h">${stOpen(i, 'tt-hl')}<span class="tt-meta"><span class="tt-src">${esc(i.source || '')}${(i.outlets || 1) > 1 ? ` +${i.outlets - 1}` : ''}</span>${chips}${mv}</span></td></tr>`; }).join('')}</tbody></table>`;
+}
+// Economic calendar: today's releases with the actual number against the forecast, then what's coming
+function ecoHTML([res, cal]) {
+  const now = Date.now(), seen = new Set(), rows = [];
+  (res || []).forEach(e => { seen.add(e.key || (e.country + '|' + e.title + '|' + e.time)); rows.push(e); });
+  ((cal && cal.events) || []).filter(e => +e.time > now - 6 * 36e5 && +e.time < now + 36 * 36e5 && !e.allDay).forEach(e => { const k = e.country + '|' + (e.title || e.name) + '|' + e.time; if (!seen.has(k)) { seen.add(k); rows.push(e); } });
+  const list = rows.filter(e => e.impact !== 'Holiday' && (e.impact === 'High' || e.impact === 'Medium' || rows.length < 18)).sort((a, b) => a.time - b.time).slice(0, 40);
+  if (!list.length) return '<p class="empty">No releases in the next day and a half.</p>';
+  let day = '';
+  return `<table class="tt tt-eco"><thead><tr><th>Time</th><th></th><th>Release</th><th class="r">Actual</th><th class="r">Forecast</th><th class="r">Before</th></tr></thead><tbody>${list.map(e => {
+    const d = fmtDay(+e.time, { weekday: 'short', month: 'short', day: 'numeric' }), head = d !== day ? `<tr class="tt-g"><th colspan="6">${esc(d)}</th></tr>` : ''; day = d;
+    const next = !e.actual && +e.time > now && +e.time < now + 2 * 36e5, lv = e.impact === 'High' ? 3 : e.impact === 'Medium' ? 2 : 1;
+    const act = e.actual ? `<b class="${e.ccyDir === 'good' ? 'up' : e.ccyDir === 'bad' ? 'down' : ''}">${esc(e.actual)}</b>` : next ? `<span class="tt-soon">${esc(fmtLeft(+e.time - now))}</span>` : '';
+    return `${head}<tr class="${+e.time < now && !e.actual ? 'tt-past' : ''}${next ? ' tt-next' : ''}"><td class="tt-t num">${tHM(e.time)}</td><td class="tt-c"><span class="tt-lv lv-${lv}" title="${esc(e.impact)} impact"><i></i><i></i><i></i></span>${esc(e.country)}</td><td class="tt-e">${esc(e.title || e.name)}</td><td class="r num">${act}</td><td class="r num">${esc(e.forecast || '')}</td><td class="r num faint">${esc(e.previous || '')}</td></tr>`; }).join('')}</tbody></table>`;
+}
+// What's moving NQ: the biggest Nasdaq stocks, how much each has added to or taken from the index today
+function deskGiantsHTML(d) {
+  const g = (d.giants || []).slice(0, 12);
+  if (!g.length) return '<p class="empty">No stock prices right now.</p>';
+  const mx = Math.max(...g.map(x => Math.abs(x.nqPts || 0)), 1);
+  return `<table class="tt tt-giants"><thead><tr><th>Stock</th><th class="r">Price</th><th class="r">Today</th><th>Points for NQ</th><th class="sp-h"></th></tr></thead><tbody>${g.map(x => `<tr class="tt-go" data-qc="${esc('NASDAQ:' + x.sym)}" data-qct="${esc(x.name)}" tabindex="0"><td class="tt-n"><b>${esc(x.sym)}</b> <span class="faint">${esc(x.name)}</span></td><td class="r num">${esc(num(x.price, 2))}</td><td class="r num ${updn(x.pct)}">${tPct(x.pct)}</td><td class="tt-bar"><span class="tt-b ${x.nqPts >= 0 ? 'up' : 'down'}" style="width:${(Math.abs(x.nqPts || 0) / mx * 100).toFixed(0)}%"></span><span class="num ${x.nqPts >= 0 ? 'up' : 'down'}">${x.nqPts >= 0 ? '+' : '−'}${Math.abs(x.nqPts || 0).toFixed(1)}</span></td><td class="sp">${sparkSVG(x.spark, x.pct)}</td></tr>`).join('')}</tbody></table>${(d.lines || [])[0] ? `<p class="tt-foot">${esc(d.lines[0])}</p>` : ''}`;
 }
 PAGES.today = () => {
   const ws = windowStatus();
@@ -2031,19 +2073,24 @@ PAGES.today = () => {
     <h1 class="sr-only">${esc(greeting())}</h1>
     <div class="since" id="since" hidden></div>
     <div class="ls-soon" id="liveSoon" hidden></div>
-    <div class="desk desk-today">
+    <div class="desk desk-today term">
       <section class="pnl p-kpi" id="kpiRow" aria-label="Your markets">${kpiSkel()}</section>
-      <section class="pnl p-wire briefing t-news"><header class="ph"><h2>News and impact</h2><span class="pn"><a href="/news">All news</a></span></header>
-        <div class="pb"><p class="desk-intro" id="todayIntro">${isLearning() ? 'How today’s news connects to the markets you’re learning about.' : ws.text ? esc(ws.text) : esc(greeting()) + '. Here’s what’s moving your markets, and which way.'}</p><ol class="bfeed" id="bfeed">${'<li>' + skel(3, 'Loading today’s briefing…') + '</li>'}</ol></div></section>
+      <section class="pnl p-news"><header class="ph"><h2>Headlines</h2><span class="pn" id="newsNote">Newest first · what each moves</span></header><div class="pb" id="deskNews">${skel(4, 'Loading the headlines…')}</div></section>
       <section class="pnl p-globe"><header class="ph"><h2>Markets around the world</h2><span class="pn" id="globeNote">Open markets glow · beams are today’s big stories</span></header>
         <div class="pb"><canvas id="todayGlobe" role="img" aria-label="A globe showing which stock markets are open, how they moved today, and where today’s big stories are"></canvas><p class="gl-legend" aria-hidden="true"><span class="o"><i></i>Open</span><span class="c"><i></i>Closed</span><span class="n"><i></i>News</span></p></div></section>
-      <section class="pnl p-pulse now-sec pulse" id="pulseBlock"><header class="ph"><h2>Live read</h2><span class="pl-timer pn" id="pulseNext" aria-live="off">…</span></header><div class="pb" id="pulse">${skel(2, 'Reading the markets…')}</div></section>
-      <section class="pnl p-sess now-sec" id="sessBlock"><header class="ph"><h2>Your sessions</h2><span class="pn">${esc(tzAbbr())}</span></header><div class="pb"><div id="sessions" class="ssc-list"></div><div class="cu" id="comingUp" hidden></div></div></section>
+      <section class="pnl p-mon"><header class="ph"><h2>World markets</h2><span class="pn"><a href="/markets">All markets</a></span></header><div class="pb" id="deskMon">${skel(4, 'Loading world markets…')}</div></section>
+      <section class="pnl p-wire briefing t-news"><header class="ph"><h2>Your briefing</h2><span class="pn"><a href="/news">All news</a></span></header>
+        <div class="pb"><p class="desk-intro" id="todayIntro">${isLearning() ? 'How today’s news connects to the markets you’re learning about.' : ws.text ? esc(ws.text) : esc(greeting()) + '. Here’s what’s moving your markets, and which way.'}</p><ol class="bfeed" id="bfeed">${'<li>' + skel(3, 'Loading today’s briefing…') + '</li>'}</ol></div></section>
       <section class="pnl p-chart hero-chart t-chart"><header class="ph chart-h"><h2>Live chart</h2><div class="chips tight" id="todayChartPick"></div></header><div class="pb"><div id="todayChart" class="tvbox"></div></div></section>
+      <section class="pnl p-pulse now-sec pulse" id="pulseBlock"><header class="ph"><h2>Live read</h2><span class="pl-timer pn" id="pulseNext" aria-live="off">…</span></header><div class="pb" id="pulse">${skel(2, 'Reading the markets…')}</div></section>
+      <section class="pnl p-eco"><header class="ph"><h2>Economic calendar</h2><span class="pn"><a href="/calendar">Full calendar</a></span></header><div class="pb" id="deskEco">${skel(4, 'Loading the calendar…')}</div></section>
+      <section class="pnl p-th th-strip th-below" id="thStrip" hidden></section>
       <section class="pnl p-risk" id="riskBlock"><header class="ph"><h2>Your risk</h2><span class="pn">Check it before you enter</span></header><div class="pb" id="risk">${riskHTML()}</div></section>
+      <section class="pnl p-giants"><header class="ph"><h2>What’s moving NQ</h2><span class="pn" id="giantsNote">The biggest Nasdaq stocks</span></header><div class="pb" id="deskGiants">${skel(3, 'Loading the biggest stocks…')}</div></section>
+      <section class="pnl p-sess now-sec" id="sessBlock"><header class="ph"><h2>Your sessions</h2><span class="pn">${esc(tzAbbr())}</span></header><div class="pb"><div id="sessions" class="ssc-list"></div><div class="cu" id="comingUp" hidden></div></div></section>
       <section class="pnl p-wide tn tn-today t-expect" id="todayExpect" hidden></section>
       <section class="pnl p-wide t-prices card" id="myPrices" hidden></section>
-      <section class="pnl p-wide th-strip th-below" id="thStrip" hidden></section><section class="pnl p-wide mv-strip" id="mvStrip" hidden></section>
+      <section class="pnl p-wide mv-strip" id="mvStrip" hidden></section>
       <section class="pnl p-wide more-tabs t-more t-more-below">
         <div class="chips tabbar" role="tablist" aria-label="More for today">${TODAY_TABS.map(([k, l]) => `<button class="chip" role="tab" data-tab="${k}" aria-selected="false" aria-pressed="false">${l}</button>`).join('')}</div>
         <div class="tabp" data-panel="next"><div class="tab-links"><a class="more" href="/calendar">Full calendar</a></div><h2 class="sr-only" id="outlookH">What’s going to happen next</h2><div id="outlook"></div></div>
@@ -2119,6 +2166,10 @@ PAGES.today = () => {
   });
   fill('worldMini', 'world markets', api('world', 120e3), d => worldHTML({ groups: d.groups.filter(g => g.id !== 'fut' && g.id !== 'vol') }, { rowsPer: 3, sparks: false }));
   fill('kpiRow', 'your markets', api('world', 120e3), kpiHTML);
+  fill('deskMon', 'world markets', api('world', 120e3), monHTML);
+  fill('deskNews', 'the headlines', wireP, newsTableHTML);
+  fill('deskEco', 'the calendar', Promise.all([ffDayResults(nyParts().date), api('calendar', 10 * 60e3).catch(() => ({ events: [] }))]), ecoHTML);
+  fill('deskGiants', 'the biggest stocks', api('movers', 3 * 60e3), deskGiantsHTML);
   feedGlobe(firstDeskP);
 };
 
@@ -4813,6 +4864,25 @@ document.addEventListener('keydown', ev => {
   if ((ev.key === 'k' && (ev.metaKey || ev.ctrlKey)) || (ev.key === '/' && !typing && !ev.metaKey && !ev.ctrlKey && !ev.altKey)) { ev.preventDefault(); if (qsEl && !qsEl.hidden) qsClose(); else qsOpen(); }
 });
 { const b = $('#qsBtn'); if (b) b.onclick = qsOpen; }
+// ---------- Terminal furniture (Jan 2, 2027): the command line, world clocks in the status bar, number keys for pages ----------
+{ const cl = document.getElementById('cmdLine'); if (cl) cl.onclick = () => qsOpen(); }
+{ const sb = document.getElementById('sbLeft'), ms = document.getElementById('mstatus'); if (sb && ms) sb.append(ms); }
+const CLOCKS = [['New York', 'America/New_York'], ['London', 'Europe/London'], ['Frankfurt', 'Europe/Berlin'], ['Tokyo', 'Asia/Tokyo'], ['Hong Kong', 'Asia/Hong_Kong']];
+function sbClock() {
+  const el = document.getElementById('sbClk'); if (!el || document.hidden) return;
+  const now = new Date();
+  el.innerHTML = CLOCKS.map(([n, tz], i) => { const x = EXCH[i]; const st = x ? exchState(x) : null; return `<span class="${st && st.open ? 'on' : ''}" title="${esc(st ? st.tip : n)}"><i></i>${n} <b>${now.toLocaleTimeString('en-US', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</b></span>`; }).join('');
+}
+sbClock(); setInterval(sbClock, 15e3);
+document.addEventListener('keydown', ev => {
+  if (ev.metaKey || ev.ctrlKey || ev.altKey || !/^[0-9]$/.test(ev.key)) return;
+  if (ev.target.closest && ev.target.closest('input,textarea,select,[contenteditable="true"]')) return;
+  if ((qsEl && !qsEl.hidden) || document.body.classList.contains('room-open')) return;
+  const links = [...document.querySelectorAll('#tabs a')].filter(a => a.offsetParent);
+  const a = links[(+ev.key + 9) % 10]; if (!a) return;
+  ev.preventDefault(); a.click();
+});
+
 
 // ---------- start ----------
 let calendarCache = null;

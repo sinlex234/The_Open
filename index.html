@@ -95,6 +95,7 @@ fetch('/api/data?fn=world').then(r => r.json()).then(d => {
   <div class="mast-row wrap">
     <a class="wordmark" href="/" aria-label="The Open One, front page">The Open One</a>
     <p class="mast-date" id="mastDate"></p>
+    <button type="button" class="cmd-line" id="cmdLine" aria-label="Search markets, news and pages (press /)"><span class="cl-go" aria-hidden="true">&gt;</span><span class="cl-ph">Type a market, topic or page: NQ, CPI, Fed, calendar</span><kbd>/</kbd></button>
     <div class="cmd-stats" id="cmdStats" aria-label="Key markets"></div>
     <ul class="exchanges" id="exchanges" aria-label="Which stock exchanges are open"></ul>
     <div class="mast-tools">
@@ -140,6 +141,7 @@ fetch('/api/data?fn=world').then(r => r.json()).then(d => {
 <div class="gate" id="gate" hidden></div>
 <div class="wizard" id="wizard" hidden></div>
 <div class="toast" id="toast" role="status" hidden></div>
+<div class="statusbar" id="statusBar" aria-label="Status"><div class="sb-left" id="sbLeft"></div><div class="sb-right"><span class="sb-clk" id="sbClk"></span><span class="sb-keys"><kbd>/</kbd> search <kbd>1</kbd>–<kbd>9</kbd> pages</span></div></div>
 <script src="/app.js" type="module"></script>
 </body>
 </html>
