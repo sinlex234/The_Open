@@ -601,3 +601,50 @@ html body .outlook:has(>:only-child){grid-template-columns:minmax(0,1fr)}
 @media (max-width:760px){html body .outlook,html body .outlook:is(*){grid-template-columns:minmax(0,1fr)!important}}
 /* the stock table stretches its rows to fill its window */
 @media (min-width:1200px){html body .desk .p-giants .pb{display:flex;flex-direction:column}html body .desk .p-giants .pb>.tt{flex:1 1 auto;height:100%}}
+/* ---------- Markets: windows (Jan 2, 2027) ---------- */
+.mk-desk{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap)}
+.mk-desk>.pnl{min-width:0}
+.mk-desk .pb{padding:var(--pad)}
+html body .mk-desk .mk-intro{margin:0 0 0.875rem;color:var(--ink-2);font-size:0.875rem;line-height:1.55}
+html body .mk-desk .stamp{margin:0.875rem 0 0}
+html body .mk-desk .hm-link{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1rem var(--pad);margin:0}
+@media (min-width:1024px){
+  .mk-desk{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+  .mk-desk>.mk-e{grid-column:1/-1}
+  /* the two price tables fill the same height: the shorter one's rows get a little taller */
+  html body .mk-desk>:is(.mk-a,.mk-b,.mk-c) .pb{display:flex;flex-direction:column}
+  html body .mk-desk>:is(.mk-a,.mk-b) .pb>.tt,html body .mk-desk>.mk-c #giants{flex:1 1 auto}
+  html body .mk-desk>:is(.mk-a,.mk-b) .pb>.tt,html body .mk-desk>.mk-c #giants>.tt{height:100%}
+  html body .mk-desk>.mk-c #giants{display:flex;flex-direction:column}
+  html body .mk-desk>.mk-c #giants>.tt{flex:1 1 auto}
+}
+html body .mk-desk>a.hm-link{flex-direction:row;align-items:center;justify-content:space-between;text-align:left}
+html body .mk-desk>a.hm-link>span:first-child{display:block}
+html body .mk-desk>.mk-c .tt-foot{display:none}
+@media (min-width:1024px){
+  /* the sector bars spread down their window to line up with the stock table beside them */
+  html body .mk-desk>.mk-d .pb{display:flex;flex-direction:column}
+  html body .mk-desk>.mk-d #sectors{flex:1 1 auto;display:flex;flex-direction:column}
+  html body .mk-desk>.mk-d #sectors>.gbar{flex:1 1 auto;display:flex;flex-direction:column;justify-content:space-between}
+}
+/* ---------- Heatmaps: windows (Jan 2, 2027) ---------- */
+html body .hm-win{margin:0 0 var(--gap)}
+html body .hm-win>.pb{padding:var(--pad)}
+html body .hm-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.75rem 1.5rem;margin:0 0 0.875rem}
+html body .hm-bar>.chips{margin:0!important;padding:0!important;min-width:0;max-width:100%;overflow-x:auto}
+html body .hm-win .hm-about{margin:0 0 0.875rem;max-width:none}
+html body .hm-win .hm-box{border:0;border-radius:0;background:transparent}
+html body .hm-read{margin:0;gap:var(--gap);align-items:stretch}
+html body .hm-read>.pnl>.pb{padding:var(--pad)}
+html body .hm-read>section.pnl{padding:0!important;border:1px solid var(--rule)!important;background:var(--panel)!important}
+.mk-desk #giants{container-type:inline-size;overflow-x:auto;min-width:0}
+.mk-desk :is(.mk-a,.mk-b) .pb{container-type:inline-size}
+@media (max-width:760px){html body .mk-desk .ph .pn{display:none}}
+/* Levels: on wide screens the level list sits in two columns beside the read, so neither side leaves a hole */
+@media (min-width:1400px){
+  html body .leader:has(>.ladder){gap:2rem}
+  html body .leader:has(>.ladder)>div:first-child{flex:1 1 0;min-width:0}
+  html body .leader>.ladder{flex:0 0 min(50rem,50%)!important;width:auto;max-width:none!important;columns:2;column-gap:1.5rem}
+  html body .leader>.ladder>p{column-span:all}
+  html body .leader>.ladder>.lrow{break-inside:avoid}
+}

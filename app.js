@@ -1904,6 +1904,7 @@ const KSYM = {
   crypto: ['BTC-USD', 'ETH-USD', 'SOL-USD', 'NQ=F', 'DX-Y.NYB', '^VIX'],
   memes: ['BTC-USD', 'ETH-USD', 'SOL-USD', 'NQ=F', 'DX-Y.NYB', '^VIX'],
   options: ['^VIX', 'ES=F', 'NQ=F', '^GSPC', '^IXIC', '^TNX'],
+  markets: ['^GSPC', '^IXIC', '^DJI', '^VIX', '^TNX', 'DX-Y.NYB', 'GC=F', 'BTC-USD'],
 };
 function kpiSyms() {
   const m = myMarkets(), out = [], ids = myAssets().map(a => a.id);
@@ -2179,8 +2180,8 @@ function ecoHTML([res, cal]) {
     return `${head}<tr class="${+e.time < now && !e.actual ? 'tt-past' : ''}${next ? ' tt-next' : ''}"><td class="tt-t num">${tHM(e.time)}</td><td class="tt-c"><span class="tt-lv lv-${lv}" title="${esc(e.impact)} impact"><i></i><i></i><i></i></span>${esc(e.country)}</td><td class="tt-e">${esc(e.title || e.name)}</td><td class="r num">${act}</td><td class="r num">${esc(e.forecast || '')}</td><td class="r num faint">${esc(e.previous || '')}</td></tr>`; }).join('')}</tbody></table>`;
 }
 // What's moving NQ: the biggest Nasdaq stocks, how much each has added to or taken from the index today
-function deskGiantsHTML(d) {
-  const g = (d.giants || []).slice(0, 10);
+function deskGiantsHTML(d, n = 10) {
+  const g = (d.giants || []).slice(0, n);
   if (!g.length) return '<p class="empty">No stock prices right now.</p>';
   const mx = Math.max(...g.map(x => Math.abs(x.nqPts || 0)), 1);
   return `<table class="tt tt-giants"><thead><tr><th>Stock</th><th class="r">Price</th><th class="r">Today</th><th>Points for NQ</th><th class="sp-h"></th></tr></thead><tbody>${g.map(x => `<tr class="tt-go" data-qc="${esc('NASDAQ:' + x.sym)}" data-qct="${esc(x.name)}" tabindex="0"><td class="tt-n"><b>${esc(x.sym)}</b> <span class="faint">${esc(x.name)}</span></td><td class="r num">${esc(num(x.price, 2))}</td><td class="r num ${updn(x.pct)}">${tPct(x.pct)}</td><td class="tt-bar"><span class="tt-b ${x.nqPts >= 0 ? 'up' : 'down'}" style="width:${(Math.abs(x.nqPts || 0) / mx * 100).toFixed(0)}%"></span><span class="num ${x.nqPts >= 0 ? 'up' : 'down'}">${x.nqPts >= 0 ? '+' : '−'}${Math.abs(x.nqPts || 0).toFixed(1)}</span></td><td class="sp">${sparkSVG(x.spark, x.pct)}</td></tr>`).join('')}</tbody></table>${(d.lines || [])[0] ? `<p class="tt-foot">${esc(d.lines[0])}</p>` : ''}`;
@@ -2611,18 +2612,26 @@ function sectorsHTML(s) {
   return `<div class="gbar">${s.map(x => { const w = Math.abs(x.pct) / mx * 50, up = x.pct >= 0; return `<div class="gb${x.sym ? ' qc-row' : ''}"${x.sym ? ` data-qc="AMEX:${esc(x.sym)}" data-qct="${esc(x.name)} (${esc(x.sym)})" role="button" tabindex="0" title="Open the ${esc(x.name)} fund chart"` : ''}><span>${esc(x.name)}</span><span class="bar"><i class="${up ? 'up' : 'down'}" style="${up ? `left:50%;width:${w}%` : `left:${50 - w}%;width:${w}%`}"></i></span><span class="v ${up ? 'up' : 'down'}">${up ? '+' : '−'}${Math.abs(x.pct).toFixed(2)}%</span></div>`; }).join('')}</div>`;
 }
 PAGES.markets = () => {
-  layout(`<h1 class="page-h">Markets</h1>
-    <p class="page-intro">Prices across the world’s main markets, what’s driving US stocks, and heatmaps. Your markets are highlighted.</p>
-    <div id="world"></div>
-    <div class="grid2 block">
-      <section><h2 class="sec">What’s driving US stocks</h2><p class="muted" id="mvIntro"></p><div id="giants"></div></section>
-      <section><h2 class="sec">Sectors today</h2><div id="sectors"></div></section>
-    </div>
-    <a class="hm-link block" href="/heatmaps"><span><b>Heatmaps</b><small>See the whole S&amp;P 500, Nasdaq 100, crypto, currencies and ETFs at a glance.</small></span><span aria-hidden="true">→</span></a>`);
-  fill('world', 'world markets', api('world', 120e3), d => worldHTML(d) + stamp(d));
+  // Jan 2, 2027: the terminal look. Prices in two windows whose tables fill the same height, then what's driving US stocks and the sectors
+  const A = ['us', 'fut', 'eu', 'asia', 'vol'], B = ['rates', 'fx', 'cmd', 'crypto'];
+  const part = (d, ids) => ({ groups: ids.map(id => (d.groups || []).find(g => g.id === id)).filter(g => g && (g.rows || []).length) });
+  layout(`<div class="today-head"><h1 class="page-h">Markets</h1>
+    <p class="page-intro">Prices across the world’s main markets, what’s driving US stocks, and heatmaps. Your markets are highlighted.</p></div>
+    <section class="pnl p-kpi" id="kpiRow" aria-label="Markets">${kpiSkel(KSYM.markets)}</section>
+    <div class="mk-desk">
+      <section class="pnl mk-a"><header class="ph"><h2>Stock markets</h2><span class="pn">US, Europe and Asia</span></header><div class="pb" id="wmA">${skel(6, 'Loading prices…')}</div></section>
+      <section class="pnl mk-b"><header class="ph"><h2>Rates, currencies and more</h2><span class="pn">Commodities and crypto</span></header><div class="pb" id="wmB">${skel(6, 'Loading prices…')}</div></section>
+      <section class="pnl mk-c"><header class="ph"><h2>What’s driving US stocks</h2><span class="pn">The biggest Nasdaq stocks</span></header><div class="pb"><p class="mk-intro" id="mvIntro"></p><div class="t-scroll" id="giants"></div></div></section>
+      <section class="pnl mk-d"><header class="ph"><h2>Sectors today</h2><span class="pn">US stock sectors</span></header><div class="pb" id="sectors"></div></section>
+      <a class="pnl hm-link mk-e" href="/heatmaps"><span><b>Heatmaps</b><small>See the whole S&amp;P 500, Nasdaq 100, crypto, currencies and ETFs at a glance.</small></span><span aria-hidden="true">→</span></a>
+    </div>`);
+  const w = api('world', 120e3);
+  fill('kpiRow', 'markets', w, d => kpiHTML(d, KSYM.markets));
+  fill('wmA', 'stock markets', w, d => monHTML(part(d, A)));
+  fill('wmB', 'rates, currencies and commodities', w, d => monHTML(part(d, B)) + stamp(d));
   const mv = api('movers', 2 * 60e3);
   fill('mvIntro', 'summary', mv, x => esc(x.lines.slice(0, 2).join(' ')));
-  fill('giants', 'the biggest stocks', mv, x => `<p class="small faint">How many Nasdaq 100 points each of the biggest companies is adding or taking away, based on approximate index weights.</p>` + giantsHTML(x.giants));
+  fill('giants', 'the biggest stocks', mv, x => deskGiantsHTML(x, 12));
   fill('sectors', 'sectors', mv, x => sectorsHTML(x.sectors) + sectorReadHTML(x.sectors));
 };
 // Dec 6: under the sector bars, what they add up to (facts from the bars, in plain words)
@@ -2672,15 +2681,17 @@ PAGES.heatmaps = () => {
   const tf = HM_COLOR[st.tf] ? st.tf : 'd';
   const h = HEATMAPS.find(x => x.id === pickId);
   const shut = h.id !== 'crypto' && marketShut(h.id === 'fx' ? 'forex' : 'stocks');
-  if (!layout(`<h1 class="page-h">Heatmaps</h1>
-    <p class="page-intro">The whole market on one screen. Each box is a company, coin or currency. Bigger boxes are bigger, green is up and red is down.</p>
-    <div class="chips" role="group" aria-label="Market"><span class="chips-label">Map</span>${HEATMAPS.map(x => `<button class="chip" data-map="${x.id}" aria-pressed="${x.id === pickId}">${x.label}</button>`).join('')}</div>
+  if (!layout(`<div class="today-head"><h1 class="page-h">Heatmaps</h1>
+    <p class="page-intro">The whole market on one screen. Each box is a company, coin or currency. Bigger boxes are bigger, green is up and red is down.</p></div>
+    <section class="pnl hm-win"><header class="ph"><h2>${esc(h.label)} heatmap</h2><span class="pn">${shut && tf === 'd' ? 'Last session' : 'Live'}</span></header><div class="pb">
+    <div class="hm-bar"><div class="chips" role="group" aria-label="Market"><span class="chips-label">Map</span>${HEATMAPS.map(x => `<button class="chip" data-map="${x.id}" aria-pressed="${x.id === pickId}">${x.label}</button>`).join('')}</div>
     ${h.tfFixed ? '' : `<div class="chips" role="group" aria-label="Time frame"><span class="chips-label">Change over</span>${HM_TF.map(([k, l]) => `<button class="chip" data-tf="${k}" aria-pressed="${k === tf}">${l}</button>`).join('')}</div>`}
+    </div>
     <p class="hm-about">${esc(h.about)}${shut && tf === 'd' ? ' The market is closed, so this shows the last session.' : ''}</p>
-    <div id="hmMap" class="tvbox hm-box"></div>
+    <div id="hmMap" class="tvbox hm-box"></div></div></section>
     <div class="grid2 block hm-read">
-      <section><h2 class="sec">What the map is saying</h2><div id="hmSay"></div></section>
-      <section><h2 class="sec">How to read it</h2><ul class="hm-tips">
+      <section class="pnl hm-say"><header class="ph"><h2>What the map is saying</h2></header><div class="pb"><div id="hmSay"></div></div></section>
+      <section class="pnl hm-how"><header class="ph"><h2>How to read it</h2></header><div class="pb"><ul class="hm-tips">
         <li><b>Look at the biggest boxes first.</b> A handful of giant companies move the index more than hundreds of small ones.</li>
         <li><b>Index green, most boxes red?</b> Only a few giants are holding it up. Moves like that are fragile and can reverse.</li>
         <li><b>One sector a different color from the rest?</b> Money is rotating. Check the news for that sector.</li>
@@ -2690,13 +2701,13 @@ PAGES.heatmaps = () => {
         h.tfFixed || tf === 'w' ? null : ['tf', 'w', 'Switch to the week', 'Is today’s move part of a bigger trend, or a one-day blip?'],
         pickId === 'crypto' ? ['map', 'ndx', 'Open the Nasdaq 100', 'See which giant companies are moving the index.'] : ['map', 'crypto', 'Open the crypto map', 'Is the whole crypto market moving together?'],
         pickId === 'fx' ? ['map', 'spx', 'Open the S&P 500', 'See which sectors are leading.'] : ['map', 'fx', 'Open the currency map', 'Which currency is strongest right now?']
-      ].filter(Boolean).map(([k, v, l, why]) => `<button type="button" class="hm-try-b" data-${k}="${v}"><b>${l}</b><span>${why}</span></button>`).join('')}</div></section>
+      ].filter(Boolean).map(([k, v, l, why]) => `<button type="button" class="hm-try-b" data-${k}="${v}"><b>${l}</b><span>${why}</span></button>`).join('')}</div></div></section>
     </div>`)) return;
   const save = (k, v) => { store.set('hm', { ...store.get('hm', {}), map: pickId, tf, [k]: v }); refreshing = false; PAGES.heatmaps(); };
   main.querySelectorAll('[data-map]').forEach(b => b.onclick = () => save('map', b.dataset.map));
   // "Try it" shows as many ideas as fit beside "What the map is saying"
   const say = document.getElementById('hmSay'), tries = () => [...main.querySelectorAll('.hm-try-b')];
-  keepFitted('hm', () => { const tr = tries(), hb = main.querySelector('.hm-try'); if (hb) hb.hidden = false; if (!say || !tr.length || Math.abs(say.parentElement.getBoundingClientRect().top - tr[0].closest('section').getBoundingClientRect().top) > 4) { tr.forEach(x => { x.hidden = false; }); return; } fitTo(tr, say, 0); const h = main.querySelector('.hm-try'); if (h) h.hidden = !tr.some(x => !x.hidden); }, say);
+  keepFitted('hm', () => { const tr = tries(), hb = main.querySelector('.hm-try'); if (hb) hb.hidden = false; if (!say || !tr.length || Math.abs(say.closest('section').getBoundingClientRect().top - tr[0].closest('section').getBoundingClientRect().top) > 4) { tr.forEach(x => { x.hidden = false; }); return; } fitTo(tr, say, 0); const h = main.querySelector('.hm-try'); if (h) h.hidden = !tr.some(x => !x.hidden); }, say);
   main.querySelectorAll('[data-tf]').forEach(b => b.onclick = () => save('tf', b.dataset.tf));
   const tall = Math.round((innerWidth < 640 ? 460 : 640) * remScale());
   tvWidget('hmMap', h.kind, { ...HM_BASE, ...h.cfg(tf), colorTheme: tvTheme() }, h.id === 'fx' ? Math.round((innerWidth < 640 ? 360 : 460) * remScale()) : tall);
