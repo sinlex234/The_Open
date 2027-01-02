@@ -1,0 +1,60 @@
+# The twice-daily look (Jan 2, Alex: "add a bug check like there is in Ecce"). Started by the scheduled bug check
+# (Claude), or by hand from the Actions tab. Opens every page with today's real data on an iPhone, a small Android,
+# a laptop and Safari's engine, scrolls through each page, opens every tab, taps the buttons that open something
+# (on the iPhone and laptop), and keeps the pictures as contact sheets plus a report of problems and load times.
+# Claude downloads the "look" artifact, looks at every sheet, fixes what's wrong and tells Alex.
+name: look
+on:
+  workflow_dispatch:
+    inputs:
+      screens:
+        description: "Screens (phone, small, laptop, monitor, safari, sideways)"
+        default: "phone,laptop,small,safari"
+      deep:
+        description: "Tap the buttons on the phone and laptop too (1 = yes)"
+        default: "1"
+permissions:
+  contents: read
+concurrency:
+  group: look
+  cancel-in-progress: false
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      LIVE_DATA: https://the-open-one.vercel.app
+      SITE: https://the-open-one.vercel.app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the browsers (Chrome's and Safari's engines)
+        run: npm i --no-save playwright@1.56.0 && npx playwright install --with-deps chromium webkit
+      - name: Live site and data feeds
+        continue-on-error: true
+        run: mkdir -p look && node tests/live.health.mjs > look/health.txt 2>&1; cat look/health.txt
+      - name: Load speed
+        continue-on-error: true
+        run: node tests/speed.mjs > look/speed.txt 2>&1; cat look/speed.txt
+      - name: Look at every page, tab and button
+        env:
+          SCREENS: ${{ github.event.inputs.screens || 'phone,laptop,small,safari' }}
+          DEEPLY: ${{ github.event.inputs.deep || '1' }}
+        run: |
+          deep=""; [ "$DEEPLY" = "1" ] && deep=1
+          for s in ${SCREENS//,/ }; do
+            d=""; case "$s" in phone|laptop) d=$deep;; esac
+            OUT=look/$s LOOK_SCREENS=$s DEEP=$d node tests/look.mjs > look/$s.txt 2>&1 || true
+            mv look/$s/report.txt look/$s-report.txt 2>/dev/null; rm -f look/$s/$s/*.png; tail -40 look/$s.txt
+          done
+      - name: Keep the pictures and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: look
+          path: |
+            look/*.txt
+            look/*/*/sheet-*.jpg
+          retention-days: 5

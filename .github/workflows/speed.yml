@@ -3,7 +3,7 @@ name: speed
 on:
   workflow_dispatch:
   push:
-    branches: [fix-speed-underline]
+    branches: [speed-test]
 jobs:
   speed:
     runs-on: ubuntu-24.04
