@@ -3154,23 +3154,23 @@ PAGES.calendar = () => {
   const today = nyParts().date;
   if (!CAL.sel) { CAL.sel = today; CAL.month = monthKey(today); }
   const ce = { on: store.get('calEarnings', true), all: store.get('calEarnAll', false), data: null };
-  layout(`<h1 class="page-h">Calendar</h1>
-    <p class="page-intro">Every economic release and central-bank event, with what it is, how markets usually react and what it means for your markets. Pick a day on the calendar, or see the whole week. Times are ${esc(tzCity())} time (${esc(tzAbbr())}); change it in your account menu.</p>
+  layout(`<div class="today-head"><h1 class="page-h">Calendar</h1>
+    <p class="page-intro">Every economic release and central-bank event, with what it is, how markets usually react and what it means for your markets. Pick a day on the calendar, or see the whole week. Times are ${esc(tzCity())} time (${esc(tzAbbr())}); change it in your account menu.</p></div>
     <div class="cal-grid">
       <aside class="cal-side">
-        <div class="mcal" id="mcal"></div>
-        <div class="cal-filters">
+        <section class="pnl cal-w"><header class="ph"><h2>Pick a day</h2></header><div class="pb"><div class="mcal" id="mcal"></div></div></section>
+        <section class="pnl cal-w"><header class="ph"><h2>Filters</h2></header><div class="pb"><div class="cal-filters">
           <div class="chips" role="group" aria-label="Impact"><span class="chips-label">Impact</span>${['High', 'Medium', 'Low', 'Holiday'].map(k => `<button class="chip ffchip" data-fi="${k}" aria-pressed="${f.imp.includes(k)}">${ffIcon(k)}${k === 'Holiday' ? 'Other' : k}</button>`).join('')}</div>
           <div class="chips" role="group" aria-label="Currency"><span class="chips-label">Currency</span>${FF_CCY.map(c => `<button class="chip" data-fc="${c}" aria-pressed="${f.ccy.includes(c)}">${c}</button>`).join('')}</div>
           <button type="button" class="linkbtn" id="ffMine">Just my currencies</button>
-        </div>
-        <div class="ce-side">
-          <div class="ce-sw-row"><div><b>Earnings</b><small>Big company reports and how the stock reacted</small></div>
+        </div></div></section>
+        <section class="pnl cal-w"><header class="ph"><h2>Earnings</h2></header><div class="pb"><div class="ce-side">
+          <div class="ce-sw-row"><div><b>Show earnings</b><small>Big company reports and how the stock reacted</small></div>
             <button type="button" class="sw" role="switch" id="ceSw" aria-checked="${ce.on}" aria-label="Show earnings in the calendar"><i></i></button></div>
           <div class="seg ce-scope" role="group" aria-label="Which companies"${ce.on ? '' : ' hidden'}><button type="button" data-ce="movers" aria-pressed="${!ce.all}">Index movers</button><button type="button" data-ce="all" aria-pressed="${ce.all}">All big companies</button></div>
-        </div>
+        </div></div></section>
       </aside>
-      <section class="cal-main"><section class="tn tn-cal" id="calTn"><p class="loading">Checking the week’s news…</p></section><div class="ce" id="ce"${ce.on ? '' : ' hidden'}></div><div class="ff" id="ff"><p class="loading">Loading the calendar…</p></div></section>
+      <section class="cal-main"><section class="tn tn-cal" id="calTn"><p class="loading">Checking the week’s news…</p></section><div class="ce pnl" id="ce"${ce.on ? '' : ' hidden'}></div><div class="ff pnl" id="ff"><p class="loading">Loading the calendar…</p></div></section>
     </div>`);
   const rer = () => { store.set('ffFilter', f); draw(); };
   main.querySelectorAll('[data-fi]').forEach(b => b.onclick = () => { const k = b.dataset.fi; f.imp = f.imp.includes(k) ? f.imp.filter(x => x !== k) : [...f.imp, k]; b.setAttribute('aria-pressed', f.imp.includes(k)); rer(); });
