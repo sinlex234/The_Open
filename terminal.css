@@ -697,6 +697,9 @@ html body .cal-w .chips[role=group]{margin-left:0!important;margin-right:0!impor
 html body .cal-main>:is(#ce,#ff).pnl{display:block}
 /* ---------- Glossary: each group is a window and its terms use the full width (Jan 2, 2027) ---------- */
 html body section.gl-cat.pnl{padding:0 var(--pad) 0.25rem!important;margin-top:var(--gap)!important;display:block}
+/* the last term keeps room under its name, and its text keeps room above the window edge */
+html body dl.gl>dt:nth-last-child(2){padding-bottom:0.6875rem!important}
+html body section.gl-cat.pnl dl.gl>dd:last-child{padding-bottom:0.75rem!important}
 html body .gl-cat>h2.sec{margin:0 calc(var(--pad) * -1) 0.25rem!important;padding:0 var(--pad)!important;min-height:var(--ph);display:flex;align-items:center;gap:0.5rem;background:var(--tbar);border-bottom:1px solid var(--rule);border-radius:var(--r) var(--r) 0 0;font:500 0.75rem/1.2 var(--sans)!important;color:var(--ink)}
 html body .gl-cat>h2.sec::before{content:"";flex:none;width:0.375rem;height:0.375rem;border-radius:50%;background:var(--acc);box-shadow:0 0 0.5rem var(--acc-line)}
 @media (min-width:1200px){

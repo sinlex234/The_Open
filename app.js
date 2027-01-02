@@ -5074,7 +5074,11 @@ function mStatus() {
     el.innerHTML = `<div class="wrap ms-row"><span class="ms-state"><i></i>${esc(who)} closed for the weekend</span><span>Prices from ${esc(fri)} close</span><span>Reopens ${esc(day)} ${fmtTime(reopen)} ${tzAbbr(reopen)}, in ${h ? h + 'h ' : ''}${m}m</span>${upd}</div>`;
   } else {
     el.className = 'mstatus';
-    el.innerHTML = `<div class="wrap ms-row"><span class="ms-state"><i></i>Markets open</span><span>Prices update live; futures and stocks can lag up to 15 min</span>${upd}</div>`;
+    const nm = m => MS_NAME[m] || (m === 'crypto' || m === 'memes' ? 'Crypto' : '');
+    const names = on => [...new Set(mk.filter(m => (marketShut(m) == null) === on).map(nm).filter(Boolean))];
+    const open = names(true), shut = names(false);
+    const state = shut.length && open.length && open.length <= 2 ? `${open.join(' and ')} open · ${shut.length > 2 ? 'the rest' : shut.join(' and ')} closed` : 'Markets open';
+    el.innerHTML = `<div class="wrap ms-row"><span class="ms-state"><i></i>${esc(state)}</span><span>Prices update live; futures and stocks can lag up to 15 min</span>${upd}</div>`;
   }
   el.hidden = false;
 }

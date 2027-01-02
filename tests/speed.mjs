@@ -34,6 +34,9 @@ try {
     const onReq = (r) => { if (r.url().includes("/api/data")) reqs.set(r, { t0: Date.now(), url: r.url().split("fn=")[1] || r.url() }); };
     const onDone = async (r) => { const e = reqs.get(r); if (!e) return; e.ms = Date.now() - e.t0; try { const h = await r.response(); e.cache = h && (h.headers()["x-vercel-cache"] || ""); e.status = h && h.status(); } catch {} };
     pg.on("request", onReq); pg.on("requestfinished", onDone); pg.on("requestfailed", onDone);
+    // Jan 2 bug check: a real return visit comes later, not while the first visit's background loading is still running.
+    // The test server is one process, so timing it straight away measured the server's queue, not the site.
+    if (visit === "return visit") { await pg.waitForTimeout(7000); await pg.waitForLoadState("networkidle", { timeout: 20000 }).catch(() => {}); }
     const t0 = Date.now();
     await pg.goto(BASE + p);
     const shown = await pg.waitForFunction(() => !document.getElementById("boot"), null, { timeout: 40000, polling: 50 }).then(() => (Date.now() - t0) / 1000, () => 99);
