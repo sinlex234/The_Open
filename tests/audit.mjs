@@ -2,7 +2,7 @@
 // Each function runs inside the page (Playwright's page.evaluate) and returns a list of problems in plain words.
 // Rows allowed to scroll sideways: each shows a fade on the side that has more (see HSCROLL in app.js).
 // .strip is the moving price ticker; .skip is the keyboard "Skip to content" link, hidden until focused.
-export const SCROLLERS = ".strip, .cmd-stats, .statusbar, .ph .chips, .chart-h .chips, .pb:has(> .tt), .map-pb, .mf-map, .chips[role=group], .skip, .nav, .tfbar, .tn-strip, .th-row, .tv, .tv-wrap, .tvw, iframe, .tbl-wrap, .t-scroll, pre, code";
+export const SCROLLERS = ".strip, .cmd-stats, .statusbar, .ph .chips, .chart-h .chips, .pb:has(> .tt), .map-pb, .mf-map, .tm-chart, .chips[role=group], .skip, .nav, .tfbar, .tn-strip, .th-row, .tv, .tv-wrap, .tvw, iframe, .tbl-wrap, .t-scroll, pre, code";
 export const AUDIT = ({ SCROLLERS }) => {
         const out = [], vw = innerWidth;
         if (document.documentElement.scrollWidth > vw + 1) out.push(`page scrolls sideways (${document.documentElement.scrollWidth}px wide on a ${vw}px screen)`);
